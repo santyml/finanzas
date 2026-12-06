@@ -6,7 +6,7 @@
 import { chromium } from 'playwright-core';
 import { readFileSync } from 'node:fs';
 
-const BASE = process.env.VIVO_URL ?? 'https://alejandroperez8.github.io/finanzas-tracker/';
+const BASE = process.env.VIVO_URL ?? 'https://santyml.github.io/finanzas/';
 const SALIDA = process.env.SMOKE_SALIDA ? `${process.env.SMOKE_SALIDA}/vivo` : null;
 const VERSION = /const VERSION = '([^']+)'/.exec(
   readFileSync(new URL('../../service-worker.js', import.meta.url), 'utf8'),
