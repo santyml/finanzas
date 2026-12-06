@@ -85,7 +85,7 @@ export function estadisticasMes(transacciones, mes) {
   const delMes = transacciones.filter((t) => cuenta(t) && String(t.date).slice(0, 7) === mes);
   let income = 0;
   let expense = 0;
-  const byCategory = {};
+  const byCategory = Object.create(null);
   for (const t of delMes) {
     const monto = aEntero(t.amount);
     if (t.type === 'income') income += monto;

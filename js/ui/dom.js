@@ -61,8 +61,15 @@ export function campo(etiqueta, control) {
   return h('label', { class: 'campo', for: id }, h('span', { class: 'campo-etiqueta' }, etiqueta), control);
 }
 
+/** Campo numérico de dinero. Acepta un texto como atajo del placeholder. */
 export const entradaMonto = (props = {}) =>
-  h('input', { type: 'number', inputmode: 'numeric', min: '0', step: '1000', ...props });
+  h('input', {
+    type: 'number',
+    inputmode: 'numeric',
+    min: '0',
+    step: '1000',
+    ...(typeof props === 'string' ? { placeholder: props } : props),
+  });
 
 /** Selector a partir de pares `[valor, texto]`. */
 export function selector(opciones, seleccionado, props = {}) {
@@ -90,19 +97,33 @@ export const encabezado = (titulo, etiqueta) =>
     etiqueta ? h('span', { class: 'tag' }, etiqueta) : null,
   );
 
-/** Ejecuta una acción de usuario y muestra cualquier error en lugar de perderlo. */
+/**
+ * Ejecuta una acción de usuario y muestra cualquier error en lugar de perderlo. Si la disparó un
+ * botón, lo marca con `aria-busy` (spinner en CSS) y lo deshabilita mientras dura.
+ */
 export function seguro(fn, avisar) {
   let enCurso = false;
   return async (...args) => {
     // Un doble toque no debe registrar dos veces un pago.
     if (enCurso) return;
     enCurso = true;
+    // globalThis: fuera del navegador (pruebas en Node) no existe HTMLButtonElement.
+    const Boton = globalThis.HTMLButtonElement;
+    const btn = Boton && args[0]?.currentTarget instanceof Boton ? args[0].currentTarget : null;
+    if (btn) {
+      btn.setAttribute('aria-busy', 'true');
+      btn.disabled = true;
+    }
     try {
       await fn(...args);
     } catch (err) {
       avisar(err.message || 'Ocurrió un error inesperado');
     } finally {
       enCurso = false;
+      if (btn?.isConnected) {
+        btn.removeAttribute('aria-busy');
+        btn.disabled = false;
+      }
     }
   };
 }

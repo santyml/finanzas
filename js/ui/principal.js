@@ -57,11 +57,25 @@ async function cargarRecursos(ctx) {
   return { patrones, comercios };
 }
 
-function crearNavegacion(alCambiar) {
+function crearNavegacion(alCambiar, alRegistrar) {
   let actual = 'inicio';
   const botones = new Map();
+  const marca = h(
+    'div',
+    { class: 'riel-marca' },
+    h('img', { src: './icons/icon-192.png', alt: '', width: '32', height: '32' }),
+    h('span', {}, 'Finanzas'),
+  );
+  const btnRegistrar = h(
+    'button',
+    { type: 'button', class: 'btn-accent riel-registrar', onclick: () => alRegistrar?.() },
+    icono('sumar'),
+    h('span', {}, 'Registrar'),
+  );
   const nav = montar(
     'navInferior',
+    marca,
+    btnRegistrar,
     PESTANAS.map(([id, texto, nombreIcono]) => {
       const badge = h('span', { class: 'nav-badge', hidden: true });
       const boton = h(
@@ -152,7 +166,12 @@ export async function iniciarInterfaz(interfaz, ctx) {
   const tarjetas = crearTarjetasUI(ctx);
   const panel = crearPanelUI(ctx, ingesta);
   const rapido = crearRapidoUI(ctx, recursos);
-  const nav = crearNavegacion();
+  const abrirRegistro = () => {
+    nav.ir('movimientos');
+    document.getElementById('seccionRegistrar')?.scrollIntoView();
+    document.getElementById('txAmount')?.focus();
+  };
+  const nav = crearNavegacion(null, abrirRegistro);
 
   interfaz.alEliminar = (mensaje, deshacer) => snackbar(mensaje, 'Deshacer', deshacer);
   interfaz.render = () => {
@@ -195,15 +214,24 @@ export async function iniciarInterfaz(interfaz, ctx) {
 
   document.addEventListener('ir-a', (e) => nav.ir(e.detail));
   document.getElementById('fabRegistrar').append(icono('sumar'));
+  document.getElementById('editModalCloseBtn')?.replaceChildren(icono('cerrar'));
   document.getElementById('bloquearBtn')?.addEventListener('click', () => panel.bloquearAhora());
+  document.getElementById('masIndice')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-ir-seccion]');
+    if (!btn) return;
+    document.querySelectorAll('#masIndice button').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+    document.getElementById(btn.dataset.irSeccion)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
   // En segundo plano ocultamos montos si hay bloqueo activo para proteger la miniatura del sistema.
   document.addEventListener('visibilitychange', () => {
     const s = ctx.datos().settings;
-    if (!tieneBloqueoActivo(s) || s.bloquearAlOcultar === false) return;
     if (document.hidden) {
-      document.body.classList.add('bloqueado');
-    } else if (document.getElementById('overlayPin')?.hidden) {
+      if (tieneBloqueoActivo(s) && s.bloquearAlOcultar !== false) document.body.classList.add('bloqueado');
+      return;
+    }
+    if (document.getElementById('overlayPin')?.hidden) {
       document.body.classList.remove('bloqueado');
+      rapido.generarFijosSiToca().catch(() => {});
     }
   });
   // El ojo de la portada alterna el modo discreto sin entrar a Ajustes.
@@ -217,11 +245,7 @@ export async function iniciarInterfaz(interfaz, ctx) {
     }
     ctx.renderAll();
   });
-  document.getElementById('fabRegistrar').addEventListener('click', () => {
-    nav.ir('movimientos');
-    document.getElementById('seccionRegistrar').scrollIntoView();
-    document.getElementById('txAmount').focus();
-  });
+  document.getElementById('fabRegistrar').addEventListener('click', abrirRegistro);
 
   await panel.exigirPin();
   panel.iniciarControlBloqueo();

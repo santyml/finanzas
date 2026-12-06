@@ -85,25 +85,26 @@
   <section data-tab="ahorro">
     <div class="section-head">
       <h2>Cuentas</h2>
-      <span class="tag">dinero disponible</span>
     </div>
     <div class="card">
       <div id="accountsList"></div>
       <div class="acc-total-row"><span class="lbl">Total en cuentas</span><span class="val" id="accountsTotal">$0</span></div>
       <div class="extra-toggle-row"><button type="button" class="enlace" id="accFormToggle">+ agregar cuenta</button></div>
-      <div class="extra-fields" id="accFormFields">
-        <input type="text" id="accName" placeholder="Nombre (ej. Bancolombia Ahorros)" aria-label="Nombre de la cuenta">
-        <div class="weight-input-row">
-          <select id="accType" aria-label="Tipo de cuenta">
+      <div class="extra-fields formulario" id="accFormFields">
+        <label class="campo"><span class="campo-etiqueta">Nombre de la cuenta</span><input type="text" id="accName" placeholder="Ej. Bancolombia Ahorros" aria-label="Nombre de la cuenta"></label>
+        <div class="fila-campos">
+          <label class="campo"><span class="campo-etiqueta">Tipo</span><select id="accType" aria-label="Tipo de cuenta">
             <option value="Ahorros">Ahorros</option>
             <option value="Corriente">Corriente</option>
             <option value="Efectivo">Efectivo</option>
             <option value="Digital">Billetera digital</option>
-          </select>
-          <input type="number" id="accBalance" placeholder="Saldo actual (COP)" aria-label="Saldo actual" min="0" step="1000">
+          </select></label>
+          <label class="campo"><span class="campo-etiqueta">Saldo inicial (COP)</span><input type="number" id="accBalance" placeholder="0" aria-label="Saldo actual" min="0" step="1000"></label>
         </div>
-        <input type="text" id="accUltimos4" inputmode="numeric" maxlength="4" aria-label="Últimos 4 dígitos de la cuenta" placeholder="Últimos 4 de la cuenta (ej. *1234)" autocomplete="off">
-        <input type="text" id="accUltimos4Debito" inputmode="numeric" maxlength="4" aria-label="Últimos 4 dígitos de la tarjeta débito" placeholder="Últimos 4 de la tarjeta débito (T.Deb **)" autocomplete="off">
+        <div class="fila-campos">
+          <label class="campo"><span class="campo-etiqueta">Últimos 4 de la cuenta</span><input type="text" id="accUltimos4" inputmode="numeric" maxlength="4" aria-label="Últimos 4 dígitos de la cuenta" placeholder="Ej. 1234" autocomplete="off"></label>
+          <label class="campo"><span class="campo-etiqueta">Últimos 4 tarjeta débito</span><input type="text" id="accUltimos4Debito" inputmode="numeric" maxlength="4" aria-label="Últimos 4 dígitos de la tarjeta débito" placeholder="Ej. 5678" autocomplete="off"></label>
+        </div>
         <div class="mini-hint">Los correos de compras y retiros traen los dígitos de la tarjeta débito; los de transferencias y pagos, los de la cuenta. Con ambos, la app los asocia sola.</div>
         <button class="btn-accent" id="addAccBtn">Guardar cuenta</button>
       </div>
@@ -113,17 +114,16 @@
   <section data-tab="ahorro">
     <div class="section-head">
       <h2>Bolsillos</h2>
-      <span class="tag">dinero separado</span>
     </div>
     <div class="card">
       <div id="pocketsList"></div>
       <div class="acc-total-row"><span class="lbl">Total en bolsillos</span><span class="val" id="pocketsTotal">$0</span></div>
       <div class="extra-toggle-row"><button type="button" class="enlace" id="pocketFormToggle">+ agregar bolsillo</button></div>
-      <div class="extra-fields" id="pocketFormFields">
-        <input type="text" id="pocketName" placeholder="Nombre (ej. Viaje, Arriendo, Emergencias)" aria-label="Nombre del bolsillo">
-        <div class="weight-input-row">
-          <select id="pocketAccount" aria-label="Cuenta asociada"></select>
-          <input type="number" id="pocketBalance" placeholder="Saldo inicial (COP, opcional)" aria-label="Saldo inicial" min="0" step="1000">
+      <div class="extra-fields formulario" id="pocketFormFields">
+        <label class="campo"><span class="campo-etiqueta">Nombre del bolsillo</span><input type="text" id="pocketName" placeholder="Ej. Viaje, Arriendo, Emergencias" aria-label="Nombre del bolsillo"></label>
+        <div class="fila-campos">
+          <label class="campo"><span class="campo-etiqueta">Cuenta asociada</span><select id="pocketAccount" aria-label="Cuenta asociada"></select></label>
+          <label class="campo"><span class="campo-etiqueta">Saldo inicial (opcional)</span><input type="number" id="pocketBalance" placeholder="0" aria-label="Saldo inicial" min="0" step="1000"></label>
         </div>
         <button class="btn-accent" id="addPocketBtn">Guardar bolsillo</button>
       </div>
@@ -161,40 +161,39 @@
   <section data-tab="movimientos" id="seccionRegistrar">
     <div class="section-head">
       <h2>Registrar</h2>
-      <span class="tag">a mano</span>
     </div>
-    <div class="card">
-      <div class="type-toggle" id="typeToggle" role="tablist" aria-label="Tipo de movimiento">
+    <div class="card formulario">
+      <div class="type-toggle" id="typeToggle" role="group" aria-label="Tipo de movimiento">
         <button type="button" class="type-pill active income" data-type="income">Ingreso</button>
         <button type="button" class="type-pill expense" data-type="expense">Gasto</button>
         <button type="button" class="type-pill transfer" data-type="transfer">Traslado</button>
       </div>
-      <div class="weight-input-row">
-        <input type="number" id="txAmount" inputmode="numeric" aria-label="Monto en pesos" placeholder="Monto (COP)" min="0" step="1000">
-        <input type="text" id="txCategory" list="expenseCategoryList" placeholder="Categoría" aria-label="Categoría (escribe o elige)">
+      <div class="fila-campos">
+        <label class="campo"><span class="campo-etiqueta">Monto (COP)</span><input type="number" id="txAmount" inputmode="numeric" aria-label="Monto en pesos" placeholder="Ej. 25000" min="0" step="1000"></label>
+        <label class="campo"><span class="campo-etiqueta">Categoría</span><input type="text" id="txCategory" list="expenseCategoryList" placeholder="Escribe o elige" aria-label="Categoría (escribe o elige)"></label>
       </div>
-      <div class="weight-input-row">
-        <select id="txAccount" aria-label="Medio de pago"></select>
-        <input type="date" id="txDate" aria-label="Fecha del movimiento">
+      <div class="fila-campos">
+        <label class="campo"><span class="campo-etiqueta">Cuenta o tarjeta</span><select id="txAccount" aria-label="Medio de pago"></select></label>
+        <label class="campo"><span class="campo-etiqueta">Fecha</span><input type="date" id="txDate" aria-label="Fecha del movimiento"></label>
       </div>
-      <div class="weight-input-row" id="txDestinoFila" hidden>
-        <select id="txDestino" aria-label="Cuenta de destino"></select>
+      <div class="fila-campos" id="txDestinoFila" hidden>
+        <label class="campo"><span class="campo-etiqueta">Cuenta de destino</span><select id="txDestino" aria-label="Cuenta de destino"></select></label>
       </div>
-      <div class="weight-input-row" id="txDetalleFila">
-        <input type="text" id="txComercio" list="listaComercios" aria-label="Comercio" placeholder="Comercio" autocomplete="off">
-        <input type="number" id="txCuotas" inputmode="numeric" aria-label="Número de cuotas" placeholder="Cuotas (tarjeta)" min="1" max="60" step="1">
+      <div class="fila-campos" id="txDetalleFila">
+        <label class="campo"><span class="campo-etiqueta">Comercio</span><input type="text" id="txComercio" list="listaComercios" aria-label="Comercio" placeholder="Ej. D1, Uber" autocomplete="off"></label>
+        <label class="campo"><span class="campo-etiqueta">Cuotas (si es tarjeta)</span><input type="number" id="txCuotas" inputmode="numeric" aria-label="Número de cuotas" placeholder="1" min="1" max="60" step="1"></label>
       </div>
       <datalist id="listaComercios"></datalist>
       <div class="extra-toggle-row"><button type="button" class="enlace" id="txExtraToggle">+ agregar método o nota</button></div>
-      <div class="extra-fields" id="txExtraFields">
-        <select id="txMethod" aria-label="Método de pago">
-          <option value="">Método de pago</option>
+      <div class="extra-fields formulario" id="txExtraFields">
+        <label class="campo"><span class="campo-etiqueta">Método de pago</span><select id="txMethod" aria-label="Método de pago">
+          <option value="">Sin especificar</option>
           <option value="Efectivo">Efectivo</option>
           <option value="Débito">Débito</option>
           <option value="Crédito">Crédito</option>
           <option value="Transferencia">Transferencia</option>
-        </select>
-        <textarea id="txNote" placeholder="Nota (opcional)" aria-label="Nota"></textarea>
+        </select></label>
+        <label class="campo"><span class="campo-etiqueta">Nota</span><textarea id="txNote" placeholder="Detalle adicional (opcional)" aria-label="Nota"></textarea></label>
       </div>
       <button class="btn-accent boton-ancho" id="addTxBtn">Guardar movimiento</button>
     </div>
@@ -221,16 +220,15 @@
   <section data-tab="ahorro">
     <div class="section-head">
       <h2>Metas de ahorro</h2>
-      <span class="tag">plan mensual</span>
     </div>
     <div class="card">
       <div id="goalsList"></div>
       <div class="extra-toggle-row"><button type="button" class="enlace" id="goalFormToggle">+ nueva meta</button></div>
-      <div class="extra-fields" id="goalFormFields">
-        <input type="text" id="goalName" placeholder="Nombre de la meta" aria-label="Nombre de la meta">
-        <div class="weight-input-row">
-          <input type="number" id="goalTarget" placeholder="Monto objetivo (COP)" aria-label="Monto objetivo" min="0" step="10000">
-          <input type="date" id="goalDate" aria-label="Fecha objetivo">
+      <div class="extra-fields formulario" id="goalFormFields">
+        <label class="campo"><span class="campo-etiqueta">Nombre de la meta</span><input type="text" id="goalName" placeholder="Ej. Fondo de emergencia" aria-label="Nombre de la meta"></label>
+        <div class="fila-campos">
+          <label class="campo"><span class="campo-etiqueta">Monto objetivo (COP)</span><input type="number" id="goalTarget" placeholder="Ej. 5000000" aria-label="Monto objetivo" min="0" step="10000"></label>
+          <label class="campo"><span class="campo-etiqueta">Fecha objetivo</span><input type="date" id="goalDate" aria-label="Fecha objetivo"></label>
         </div>
         <div class="goal-source-box">
           <div class="goal-source-title">¿Qué dinero cuenta para esta meta?</div>
@@ -249,41 +247,46 @@
   <section data-tab="ahorro">
     <div class="section-head">
       <h2>Inversiones</h2>
-      <span class="tag">CDT</span>
     </div>
     <div class="card">
       <div id="investList"></div>
       <div class="extra-toggle-row"><button type="button" class="enlace" id="invFormToggle">+ nuevo CDT</button></div>
-      <div class="extra-fields" id="invFormFields">
-        <input type="text" id="invEntity" placeholder="Entidad (ej. Banco AV Villas)" aria-label="Entidad">
-        <div class="weight-input-row">
-          <input type="number" id="invAmount" placeholder="Monto invertido (COP)" aria-label="Monto invertido" min="0" step="10000">
-          <input type="number" id="invRate" placeholder="Tasa EA (%)" aria-label="Tasa efectiva anual" min="0" step="0.01">
+      <div class="extra-fields formulario" id="invFormFields">
+        <label class="campo"><span class="campo-etiqueta">Entidad</span><input type="text" id="invEntity" placeholder="Ej. Banco AV Villas" aria-label="Entidad"></label>
+        <div class="fila-campos">
+          <label class="campo"><span class="campo-etiqueta">Monto invertido (COP)</span><input type="number" id="invAmount" placeholder="Ej. 3000000" aria-label="Monto invertido" min="0" step="10000"></label>
+          <label class="campo"><span class="campo-etiqueta">Tasa EA (%)</span><input type="number" id="invRate" placeholder="Ej. 10.5" aria-label="Tasa efectiva anual" min="0" step="0.01"></label>
         </div>
-        <div class="weight-input-row">
-          <input type="number" id="invTerm" placeholder="Plazo (meses)" aria-label="Plazo en meses" min="1" step="1">
-          <input type="date" id="invStart" aria-label="Fecha de apertura">
+        <div class="fila-campos">
+          <label class="campo"><span class="campo-etiqueta">Plazo (meses)</span><input type="number" id="invTerm" placeholder="12" aria-label="Plazo en meses" min="1" step="1"></label>
+          <label class="campo"><span class="campo-etiqueta">Fecha de apertura</span><input type="date" id="invStart" aria-label="Fecha de apertura"></label>
         </div>
         <button class="btn-accent" id="addInvBtn">Registrar CDT</button>
       </div>
     </div>
   </section>
 
+  <nav class="mas-indice filtros" data-tab="mas" id="masIndice" aria-label="Secciones de Más">
+    <button type="button" class="filtro" data-ir-seccion="vistaPresupuesto" aria-pressed="true">Planear</button>
+    <button type="button" class="filtro" data-ir-seccion="seccionCopias" aria-pressed="false">Datos y copias</button>
+    <button type="button" class="filtro" data-ir-seccion="vistaAjustes" aria-pressed="false">App y seguridad</button>
+  </nav>
+
   <section data-tab="mas" id="vistaPresupuesto" aria-label="Presupuesto"></section>
   <section data-tab="mas" id="vistaFijos" aria-label="Gastos fijos programados"></section>
   <section data-tab="mas">
     <div class="section-head">
       <h2>Reportes mensuales</h2>
-      <span class="tag">cierre de mes</span>
     </div>
     <div class="card">
-      <p class="rest-note">Al cerrar cada mes se genera un análisis local automático (sin conexión) con tu historial y capacidad de ahorro. Si quieres algo más a fondo, puedes copiar un prompt listo y pedírselo a Claude. No reemplaza asesoría financiera profesional.</p>
-      <button class="btn-accent boton-ancho margen-abajo-chico" id="genReportBtn">Generar reporte de este mes</button>
+      <p class="rest-note">Cada mes se genera un análisis local, sin conexión. Para algo más a fondo, copia un prompt listo para Claude.</p>
+      <p class="nota">Informativo; no reemplaza asesoría financiera profesional.</p>
+      <button class="btn-accent boton-ancho margen-arriba-chico margen-abajo-chico" id="genReportBtn">Generar reporte de este mes</button>
       <div id="reportsList"></div>
     </div>
   </section>
 
-  <section data-tab="mas">
+  <section data-tab="mas" id="seccionCopias">
     <div class="section-head">
       <h2>Recordatorios y copias</h2>
     </div>
@@ -310,7 +313,7 @@
       </div>
       <div class="settings-row sin-borde-inferior">
         <div class="btn-row boton-ancho">
-          <input type="password" id="exportClave" autocomplete="new-password" aria-label="Clave de la copia (opcional)" placeholder="Clave para cifrar o abrir la copia (opcional)" class="flex-ancho-total">
+          <input type="password" id="exportClave" autocomplete="new-password" aria-label="Clave de la copia (opcional)" placeholder="Clave para cifrar copia (opcional)" class="flex-ancho-total">
           <button class="btn-ghost flex-uno" id="exportBtn">Descargar copia</button>
           <button class="btn-ghost flex-uno" id="importBtn">Restaurar copia</button>
           <input type="file" id="importFile" accept=".json" class="archivo-oculto">
@@ -331,7 +334,7 @@
   <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="editModalTitle">
     <div class="modal-header">
       <h3 id="editModalTitle">Editar</h3>
-      <button class="modal-close" id="editModalCloseBtn" aria-label="Cerrar">✕</button>
+      <button class="modal-close" id="editModalCloseBtn" type="button" aria-label="Cerrar"></button>
     </div>
     <div id="editModalFields"></div>
     <div class="modal-actions">

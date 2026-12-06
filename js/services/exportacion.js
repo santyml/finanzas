@@ -7,8 +7,10 @@ import { saldoCuenta, saldoDeuda } from '../domain/movimientos.js';
 
 /** Escapa una celda; neutraliza fórmulas para que abrirla en Excel no ejecute nada. */
 export function celdaCsv(valor) {
-  let t = valor == null ? '' : String(valor);
-  if (typeof valor === 'string' && /^[=+\-@\t\r]/.test(t)) t = `'${t}`;
+  if (valor == null || typeof valor === 'object') return '';
+  if (Number.isFinite(valor)) return String(valor);
+  let t = String(valor);
+  if (/^[\s\u0000-\u001F]*[=+\-@]/.test(t)) t = `'${t}`;
   return /[",\n\r;]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
 }
 

@@ -3,7 +3,7 @@
 import { h, s, montar, monto, campo, entradaMonto, selector, vacio, encabezado, seguro } from './dom.js';
 import { icono } from './iconos.js';
 import { aEntero, formatear } from '../domain/money.js';
-import { diaBogota, ultimoDiaMes } from '../domain/fechas.js';
+import { diaBogota, ultimoDiaMes, plural } from '../domain/fechas.js';
 import {
   patrimonio,
   avancePresupuestos,
@@ -28,11 +28,12 @@ import {
   crearControlBloqueo,
 } from '../services/seguridad.js';
 import { subirRespaldoNube, descargarRespaldoNube } from '../services/nube.js';
+import { prepararRestauracion } from '../services/backup.js';
 import { tamanoDatos } from '../db.js';
 import { migrar, VERSION_ACTUAL } from '../services/migraciones.js';
 import { CATEGORIAS_GASTO } from '../domain/categorias.js';
 
-export const VERSION_APP = '7.0.0';
+export const VERSION_APP = '7.1.0';
 const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 // Colores de la composición del patrimonio (distintos entre sí también para daltonismo).
 const COLOR_ACTIVO = { cuentas: '#199E70', bolsillos: '#3987E5', metas: '#C98500', inversiones: '#8A63D2' };
@@ -92,6 +93,7 @@ export function crearPanelUI(ctx, ingesta) {
   let biometriaDisponible = null;
   let controlBloqueo = null;
   let promesaBloqueo = null;
+  let operacionNube = false;
 
   soportaBiometria().then((ok) => {
     biometriaDisponible = ok;
@@ -134,7 +136,7 @@ export function crearPanelUI(ctx, ingesta) {
                     'p',
                     { class: 'nota' },
                     ritmo.disponible > 0
-                      ? `Te quedan ${formatear(ritmo.disponible)} ${ritmo.base === 'presupuesto' ? 'de tus presupuestos' : `para cerrar el mes ahorrando el ${meta} %`} y ${ritmo.dias} día(s).`
+                      ? `Te quedan ${formatear(ritmo.disponible)} ${ritmo.base === 'presupuesto' ? 'de tus presupuestos' : `para cerrar el mes ahorrando el ${meta} %`} y ${plural(ritmo.dias, 'día', 'días')}.`
                       : ritmo.base === 'presupuesto'
                         ? `Ya usaste todos tus presupuestos (${formatear(-ritmo.disponible)} de más). Lo que gastes ahora sale del ahorro.`
                         : `Ya gastaste ${formatear(-ritmo.disponible)} más de lo que permite ahorrar el ${meta} % este mes.`,
@@ -171,7 +173,7 @@ export function crearPanelUI(ctx, ingesta) {
                     class: 'btn-ghost boton-ancho margen-arriba-chico',
                     onclick: () => document.dispatchEvent(new CustomEvent('ir-a', { detail: 'movimientos' })),
                   },
-                  `${porRevisar} movimiento(s) por revisar`,
+                  `Revisar ${plural(porRevisar, 'movimiento', 'movimientos')}`,
                 )
               : null,
           )
@@ -258,7 +260,7 @@ export function crearPanelUI(ctx, ingesta) {
 
     montar(
       'vistaPanel',
-      encabezado('Salud financiera', 'qué hacer'),
+      encabezado('Salud financiera'),
       h(
         'div',
         { class: 'card' },
@@ -279,7 +281,7 @@ export function crearPanelUI(ctx, ingesta) {
                 h(
                   'span',
                   { class: 'nota' },
-                  `Puntaje de 0 a 100 con ${nota.evaluados} indicador(es). Abajo, qué mueve cada uno.`,
+                  `Puntaje de 0 a 100 con ${plural(nota.evaluados, 'indicador', 'indicadores')}. Abajo, qué mueve cada uno.`,
                 ),
               ),
             )
@@ -414,7 +416,7 @@ export function crearPanelUI(ctx, ingesta) {
                         ctx.renderAll();
                       }),
                     },
-                    '✕',
+                    icono('cerrar'),
                   ),
                 ),
                 h(
@@ -506,6 +508,9 @@ export function crearPanelUI(ctx, ingesta) {
     });
     const guardarPin = accion(async () => {
       if (!/^\d{4,8}$/.test(pin.value)) throw new Error('El PIN debe tener de 4 a 8 dígitos');
+      if (tieneBloqueoActivo(s)) {
+        await exigirPin({ forzar: true, titulo: 'Verifica tu identidad para activar el PIN' });
+      }
       const { hash, sal, iteraciones } = await hashPin(pin.value);
       Object.assign(s, { pinHash: hash, pinSal: sal, pinIteraciones: iteraciones });
       limpiarIntentos(s);
@@ -529,6 +534,9 @@ export function crearPanelUI(ctx, ingesta) {
     const activarBiometria = accion(async () => {
       if (!(await soportaBiometria()))
         throw new Error('Tu navegador o dispositivo no tiene huella/Face ID disponible (requiere HTTPS o localhost)');
+      if (tieneBloqueoActivo(s)) {
+        await exigirPin({ forzar: true, titulo: 'Verifica tu identidad para activar biometría' });
+      }
       const cred = await registrarBiometria({ nombreUsuario: 'Finanzas personales' });
       s.biometria = cred;
       await ctx.guardar();
@@ -589,39 +597,45 @@ export function crearPanelUI(ctx, ingesta) {
     });
     const conexionLista = Boolean(s.ingesta?.url && s.ingesta?.token);
     const subirNube = accion(async () => {
-      const r = await subirRespaldoNube({
-        url: s.ingesta.url,
-        token: s.ingesta.token,
-        datos: ctx.datos(),
-        clave: claveNube.value,
-      });
-      s.nube = { ultimoRespaldo: r.updatedAt ?? new Date().toISOString() };
-      claveNube.value = '';
-      await ctx.guardar();
-      ctx.toast(`Copia cifrada subida (${Math.ceil(r.bytes / 1024)} KB)`);
-      ctx.renderAll();
+      if (operacionNube) return;
+      operacionNube = true;
+      try {
+        const r = await subirRespaldoNube({
+          url: s.ingesta.url,
+          token: s.ingesta.token,
+          datos: ctx.datos(),
+          clave: claveNube.value,
+        });
+        s.nube = { ultimoRespaldo: r.updatedAt ?? new Date().toISOString() };
+        await ctx.guardar();
+        ctx.toast(`Copia cifrada subida (${Math.ceil(r.bytes / 1024)} KB)`);
+        ctx.renderAll();
+      } finally {
+        operacionNube = false;
+        claveNube.value = '';
+      }
     });
     const bajarNube = accion(async () => {
-      const r = await descargarRespaldoNube({
-        url: s.ingesta.url,
-        token: s.ingesta.token,
-        clave: claveNube.value,
-      });
-      if (!r.encontrado) throw new Error('Aún no hay copia guardada en Google Drive');
-      if (!(await ctx.preguntar('Esto reemplazará los datos actuales de este dispositivo por la copia en Drive. ¿Continuar?')))
-        return;
-      const conexion = structuredClone(s.ingesta);
-      const biometriaLocal = s.biometria ? structuredClone(s.biometria) : null;
-      const nuevos = migrar(r.datos).datos;
-      nuevos.reports.forEach((rep) => {
-        delete rep.aiHtml;
-      });
-      nuevos.settings.ingesta = { ...nuevos.settings.ingesta, url: conexion.url, token: conexion.token };
-      if (biometriaLocal) nuevos.settings.biometria = biometriaLocal;
-      nuevos.settings.nube = { ultimoRespaldo: r.updatedAt };
-      claveNube.value = '';
-      await ctx.reemplazarDatos(nuevos);
-      ctx.toast('Datos restaurados desde Google Drive');
+      if (operacionNube) return;
+      operacionNube = true;
+      try {
+        const r = await descargarRespaldoNube({
+          url: s.ingesta.url,
+          token: s.ingesta.token,
+          clave: claveNube.value,
+        });
+        if (!r.encontrado) throw new Error('Aún no hay copia guardada en Google Drive');
+        if (!(await ctx.preguntar('Esto reemplazará los datos actuales de este dispositivo por la copia en Drive. ¿Continuar?')))
+          return;
+        const nuevos = prepararRestauracion(ctx.datos(), r.datos, migrar);
+        nuevos.settings.nube = { ultimoRespaldo: r.updatedAt };
+        await ctx.reemplazarDatos(nuevos);
+        iniciarControlBloqueo();
+        ctx.toast('Datos restaurados desde Google Drive');
+      } finally {
+        operacionNube = false;
+        claveNube.value = '';
+      }
     });
 
     const exportarCsv = accion(async () => {
@@ -690,9 +704,15 @@ export function crearPanelUI(ctx, ingesta) {
     });
     const tieneBio = Boolean(s.biometria?.credentialId);
     const tienePin = Boolean(s.pinHash);
+    const estadoIngesta = s.ingesta?.activa ? 'Activa' : 'Apagada';
+    const estadoDrive = !conexionLista
+      ? 'Sin configurar'
+      : s.nube?.ultimoRespaldo
+        ? `Última copia ${s.nube.ultimoRespaldo.slice(0, 10)}`
+        : 'Lista para subir';
     montar(
       'vistaAjustes',
-      encabezado('Preferencias', 'a tu medida'),
+      encabezado('Preferencias'),
       h(
         'div',
         { class: 'card formulario' },
@@ -704,28 +724,43 @@ export function crearPanelUI(ctx, ingesta) {
           'La meta de ahorro define cuánto puedes gastar hoy y cómo se califica tu tasa de ahorro. 20 % es la referencia más usada; súbela si quieres llegar antes a tus metas.',
         ),
       ),
-      encabezado('Ingesta automática', 'correos de bancos'),
-      h('div', { class: 'card', id: 'vistaAjustesIngesta' }),
-      encabezado('Respaldo cifrado en Drive', 'extremo a extremo'),
+      encabezado('Conexión y respaldo'),
       h(
         'div',
         { class: 'card formulario' },
         h(
-          'p',
-          { class: 'nota' },
-          conexionLista
-            ? `Cifra tus datos en el navegador (AES-256-GCM) antes de guardarlos en tu Google Drive privado. Última copia: ${s.nube?.ultimoRespaldo ? s.nube.ultimoRespaldo.slice(0, 16).replace('T', ' ') : 'nunca'}.`
-            : 'Configura arriba la URL y el token de Google Apps Script para sincronizar copias cifradas en tu Drive.',
+          'details',
+          { class: 'detalle', open: !s.ingesta?.activa },
+          h('summary', {}, `Ingesta automática · ${estadoIngesta}`),
+          h('div', { id: 'vistaAjustesIngesta', class: 'margen-arriba-chico' }),
         ),
-        campo('Clave de cifrado', claveNube),
         h(
-          'div',
-          { class: 'btn-row' },
-          h('button', { class: 'btn-accent flex-uno', onclick: subirNube, disabled: !conexionLista }, 'Subir a Drive'),
-          h('button', { class: 'btn-ghost flex-uno', onclick: bajarNube, disabled: !conexionLista }, 'Restaurar de Drive'),
+          'details',
+          { class: 'detalle separador-bloque' },
+          h('summary', {}, `Respaldo cifrado en Drive · ${estadoDrive}`),
+          h(
+            'div',
+            { class: 'formulario margen-arriba-chico' },
+            h(
+              'p',
+              { class: 'nota' },
+              conexionLista
+                ? 'Cifra tus datos en el navegador (AES-256-GCM) antes de guardarlos en tu Google Drive privado.'
+                : 'Configura arriba la ingesta automática para habilitar el respaldo cifrado en tu Google Drive.',
+            ),
+            conexionLista ? campo('Clave de cifrado', claveNube) : null,
+            conexionLista
+              ? h(
+                  'div',
+                  { class: 'btn-row' },
+                  h('button', { class: 'btn-accent flex-uno', onclick: subirNube, disabled: operacionNube }, 'Subir a Drive'),
+                  h('button', { class: 'btn-ghost flex-uno', onclick: bajarNube, disabled: operacionNube }, 'Restaurar de Drive'),
+                )
+              : null,
+          ),
         ),
       ),
-      encabezado('Seguridad', 'huella, Face ID y PIN'),
+      encabezado('Seguridad'),
       h(
         'div',
         { class: 'card formulario' },
@@ -745,31 +780,25 @@ export function crearPanelUI(ctx, ingesta) {
               icono('huella'),
               'Desactivar huella / Face ID',
             )
-          : h(
-              'button',
-              {
-                class: 'btn-accent btn-biometria',
-                onclick: activarBiometria,
-                disabled: biometriaDisponible === false,
-              },
-              icono('huella'),
-              biometriaDisponible === false
-                ? 'Huella / Face ID no disponible aquí'
-                : 'Activar huella o Face ID',
-            ),
-        biometriaDisponible === false
+          : biometriaDisponible !== false
+            ? h(
+                'button',
+                { class: 'btn-accent btn-biometria', onclick: activarBiometria },
+                icono('huella'),
+                'Activar huella o Face ID',
+              )
+            : h(
+                'p',
+                { class: 'nota' },
+                'El lector de huellas o Face ID requiere abrir la app en HTTPS (como GitHub Pages) o localhost desde un dispositivo con biometría configurada.',
+              ),
+        tieneBio && !tienePin
           ? h(
               'p',
               { class: 'nota' },
-              'El lector de huellas o Face ID requiere abrir la app en HTTPS (como GitHub Pages) o localhost desde un dispositivo con biometría configurada.',
+              'Recomendado: activa también un PIN de respaldo por si cambias la biometría del celular.',
             )
-          : tieneBio && !tienePin
-            ? h(
-                'p',
-                { class: 'nota' },
-                'Recomendado: activa también un PIN de respaldo por si cambias la biometría del celular.',
-              )
-            : null,
+          : null,
         tienePin
           ? h('button', { class: 'btn-ghost', onclick: quitarPin }, 'Quitar PIN')
           : h(
@@ -799,7 +828,7 @@ export function crearPanelUI(ctx, ingesta) {
         ),
         campo('Guía inicial', uso),
       ),
-      encabezado('Exportar', 'Power BI'),
+      encabezado('Exportar'),
       h(
         'div',
         { class: 'card formulario' },
@@ -811,31 +840,40 @@ export function crearPanelUI(ctx, ingesta) {
         'div',
         { class: 'card' },
         h(
-          'dl',
-          { class: 'diagnostico' },
-          h('dt', {}, 'Versión'),
-          h('dd', {}, VERSION_APP),
-          h('dt', {}, 'Esquema'),
-          h('dd', {}, String(datos.schemaVersion ?? VERSION_ACTUAL)),
-          h('dt', {}, 'Última sincronización'),
-          h('dd', {}, s.sync?.ultima ?? 'nunca'),
-          h('dt', {}, 'Tamaño de la base'),
-          h('dd', {}, `${Math.ceil(tamanoDatos(datos) / 1024)} KB`),
-          h('dt', {}, 'Movimientos'),
-          h('dd', {}, String(datos.transactions.length)),
-          h('dt', {}, 'Gastos fijos'),
-          h('dd', {}, String(datos.gastosFijos?.length ?? 0)),
-          h('dt', {}, 'Reglas aprendidas'),
-          h('dd', {}, String(datos.reglas.length + datos.reglasParser.length)),
+          'details',
+          { class: 'detalle' },
+          h('summary', {}, `Estado técnico · ${plural(datos.transactions.length, 'movimiento', 'movimientos')}`),
+          h(
+            'div',
+            { class: 'margen-arriba-chico' },
+            h(
+              'dl',
+              { class: 'diagnostico' },
+              h('dt', {}, 'Versión'),
+              h('dd', {}, VERSION_APP),
+              h('dt', {}, 'Esquema'),
+              h('dd', {}, String(datos.schemaVersion ?? VERSION_ACTUAL)),
+              h('dt', {}, 'Última sincronización'),
+              h('dd', {}, s.sync?.ultima ?? 'nunca'),
+              h('dt', {}, 'Tamaño de la base'),
+              h('dd', {}, `${Math.ceil(tamanoDatos(datos) / 1024)} KB`),
+              h('dt', {}, 'Movimientos'),
+              h('dd', {}, String(datos.transactions.length)),
+              h('dt', {}, 'Gastos fijos'),
+              h('dd', {}, String(datos.gastosFijos?.length ?? 0)),
+              h('dt', {}, 'Reglas aprendidas'),
+              h('dd', {}, String(datos.reglas.length + datos.reglasParser.length)),
+            ),
+            h('h3', {}, 'Errores recientes'),
+            errores.length
+              ? h(
+                  'ul',
+                  { class: 'lista-errores' },
+                  errores.map((e) => h('li', {}, `${e.fecha.slice(0, 16)}: ${e.mensaje}`)),
+                )
+              : h('p', { class: 'nota' }, 'Sin errores.'),
+          ),
         ),
-        h('h3', {}, 'Errores recientes'),
-        errores.length
-          ? h(
-              'ul',
-              { class: 'lista-errores' },
-              errores.map((e) => h('li', {}, `${e.fecha.slice(0, 16)}: ${e.mensaje}`)),
-            )
-          : h('p', { class: 'nota' }, 'Sin errores.'),
       ),
     );
     ingesta.renderAjustes();
@@ -862,10 +900,11 @@ export function crearPanelUI(ctx, ingesta) {
           h(
             'button',
             {
-              class: `btn-ghost ancho${hecho ? ' hecho' : ''}`,
+              class: `btn-ghost ancho paso-onboarding${hecho ? ' hecho' : ''}`,
               onclick: () => document.dispatchEvent(new CustomEvent('ir-a', { detail: tab })),
             },
-            `${hecho ? '✓' : '○'} ${texto}`,
+            h('span', { class: 'paso-icono' }, icono(hecho ? 'check' : 'circulo')),
+            h('span', {}, texto),
           ),
         ),
         h(
@@ -890,30 +929,55 @@ export function crearPanelUI(ctx, ingesta) {
     if (!tieneBloqueoActivo(settings)) return Promise.resolve();
     if (promesaBloqueo && !forzar) return promesaBloqueo;
 
-    const p = new Promise((resolve) => {
+    const p = new Promise((resolve, reject) => {
       const caja = document.getElementById('overlayPin');
       const tieneBio = Boolean(settings.biometria?.credentialId);
       const tienePin = Boolean(settings.pinHash);
       const mensaje = h('p', { role: 'alert', class: 'nota' });
       let relojEspera = null;
+      let verificando = false;
+      let resuelto = false;
 
-      const terminar = async () => {
+      if (!forzar) ctx.marcarSesion?.(false);
+
+      const cerrarPantalla = () => {
         clearInterval(relojEspera);
-        limpiarIntentos(settings);
-        await ctx.guardar().catch(() => {});
         caja.hidden = true;
         document.body.classList.remove('bloqueado');
+      };
+
+      const terminar = async () => {
+        if (resuelto) return;
+        resuelto = true;
+        limpiarIntentos(settings);
+        await ctx.guardar().catch(() => {});
+        cerrarPantalla();
+        if (!forzar) {
+          promesaBloqueo = null;
+          ctx.marcarSesion?.(true);
+        }
         controlBloqueo?.reiniciar();
         resolve();
       };
 
+      const cancelarForzado = () => {
+        if (resuelto) return;
+        resuelto = true;
+        cerrarPantalla();
+        reject(new Error('Verificación cancelada'));
+      };
+
       const probarBiometria = async () => {
+        if (verificando || resuelto) return;
+        verificando = true;
         mensaje.textContent = 'Esperando huella o Face ID…';
         try {
           await verificarBiometria(settings.biometria);
           await terminar();
         } catch (err) {
-          mensaje.textContent = err.message || 'No se pudo verificar con biometría';
+          if (!resuelto) mensaje.textContent = err.message || 'No se pudo verificar con biometría';
+        } finally {
+          verificando = false;
         }
       };
 
@@ -936,7 +1000,9 @@ export function crearPanelUI(ctx, ingesta) {
             autocomplete: 'off',
           })
         : null;
-      const btnPin = tienePin ? h('button', { type: 'button', class: tieneBio ? 'btn-ghost' : 'btn-accent' }, 'Entrar con PIN') : null;
+      const btnPin = tienePin
+        ? h('button', { type: 'button', class: tieneBio ? 'btn-ghost' : 'btn-accent' }, 'Entrar con PIN')
+        : null;
 
       const actualizarEspera = () => {
         if (!tienePin) return false;
@@ -954,26 +1020,31 @@ export function crearPanelUI(ctx, ingesta) {
       };
 
       const validarPin = async () => {
-        if (actualizarEspera()) return;
-        const ok = await verificarPin(entrada.value, settings);
-        if (ok) {
-          await terminar();
-          return;
-        }
-        const { intentos, esperaMs } = registrarIntentoFallido(settings);
-        await ctx.guardar().catch(() => {});
-        entrada.value = '';
-        if (esperaMs > 0) {
-          actualizarEspera();
-          clearInterval(relojEspera);
-          relojEspera = setInterval(() => {
-            if (!actualizarEspera()) {
-              mensaje.textContent = '';
-              clearInterval(relojEspera);
-            }
-          }, 1000);
-        } else {
-          mensaje.textContent = `PIN incorrecto (${intentos}/3)`;
+        if (verificando || resuelto || actualizarEspera()) return;
+        verificando = true;
+        try {
+          const ok = await verificarPin(entrada.value, settings);
+          if (ok) {
+            await terminar();
+            return;
+          }
+          const { intentos, esperaMs } = registrarIntentoFallido(settings);
+          await ctx.guardar().catch(() => {});
+          entrada.value = '';
+          if (esperaMs > 0) {
+            actualizarEspera();
+            clearInterval(relojEspera);
+            relojEspera = setInterval(() => {
+              if (!actualizarEspera()) {
+                mensaje.textContent = '';
+                clearInterval(relojEspera);
+              }
+            }, 1000);
+          } else {
+            mensaje.textContent = `PIN incorrecto (${intentos}/3)`;
+          }
+        } finally {
+          verificando = false;
         }
       };
 
@@ -998,6 +1069,7 @@ export function crearPanelUI(ctx, ingesta) {
           tieneBio && tienePin ? h('div', { class: 'pin-divisor' }, 'o con PIN') : null,
           entrada,
           btnPin,
+          forzar ? h('button', { type: 'button', class: 'btn-ghost', onclick: cancelarForzado }, 'Cancelar') : null,
           mensaje,
         ),
       );
@@ -1018,7 +1090,7 @@ export function crearPanelUI(ctx, ingesta) {
     if (!forzar) {
       promesaBloqueo = p;
       p.finally(() => {
-        promesaBloqueo = null;
+        if (promesaBloqueo === p) promesaBloqueo = null;
       });
     }
     return p;

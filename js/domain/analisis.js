@@ -8,6 +8,7 @@ import { sumarMeses, ultimoDiaMes, diaDelMes, diasEntre } from './fechas.js';
 import { cuenta, estadisticasMes, saldoDeuda, TIPOS_GASTO } from './movimientos.js';
 import { detectarRecurrentes, patrimonio } from './presupuesto.js';
 import { normalizarComercio } from './categorias.js';
+import { diaEfectivoDelMes } from './fijos.js';
 import { promediosMensuales } from './salud.js';
 import { saldoTarjeta, proximasFechas, pagoMinimoEstimado, cicloVigente } from './tarjetas.js';
 import { proyeccionCdt } from './deudas.js';
@@ -111,7 +112,7 @@ export function vencimientoCdt(inv) {
  * Pagos y vencimientos de los próximos días, en orden: tarjetas (pago mínimo), cobros recurrentes
  * que aún no llegan, cuotas de otras deudas y CDT que vencen (esos son dinero que entra).
  * @param {string} hoy `AAAA-MM-DD`
- * @returns {Array<{tipo:'tarjeta'|'recurrente'|'deuda'|'cdt', fecha:string|null, dias:number|null,
+ * @returns {Array<{tipo:'tarjeta'|'fijo'|'recurrente'|'deuda'|'cdt', fecha:string|null, dias:number|null,
  *   titulo:string, monto:number, detalle:string, entra:boolean}>}
  */
 export function proximosCompromisos(datos, hoy, horizonte = 30) {
@@ -141,8 +142,31 @@ export function proximosCompromisos(datos, hoy, horizonte = 30) {
     });
   }
 
+  const comerciosFijos = new Set();
+  const mesesCobro = [mes, sumarMeses(mes, 1)];
+  for (const fijo of datos.gastosFijos ?? []) {
+    if (fijo.activo === false || fijo.tipo === 'income') continue;
+    comerciosFijos.add(normalizarComercio(fijo.nombre));
+    comerciosFijos.add(normalizarComercio(fijo.comercio));
+    for (const mesCobro of mesesCobro) {
+      const fecha = diaEfectivoDelMes(mesCobro, fijo.diaMes);
+      if (fecha < hoy) continue;
+      const registrado = tx.some(
+        (t) => t.fijoId === fijo.id && t.estado !== 'descartado' && String(t.date).slice(0, 7) === mesCobro,
+      );
+      if (!registrado)
+        agregar({
+          tipo: 'fijo',
+          fecha,
+          titulo: fijo.nombre,
+          monto: aEntero(fijo.monto),
+          detalle: 'gasto fijo programado',
+        });
+    }
+  }
   const cobrados = comerciosDelMes(tx, mes);
   for (const r of detectarRecurrentes(tx, mes)) {
+    if (comerciosFijos.has(r.comercio)) continue;
     // Si ya llegó este mes, el siguiente cobro es el del mes entrante.
     const mesCobro = cobrados.has(r.comercio) ? sumarMeses(mes, 1) : mes;
     agregar({

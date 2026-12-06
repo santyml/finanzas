@@ -5,18 +5,19 @@
  */
 import { chromium } from 'playwright-core';
 import { readFileSync } from 'node:fs';
+import { diaBogota } from '../../js/domain/fechas.js';
 
 const BASE = process.env.VIVO_URL ?? 'https://santyml.github.io/finanzas/';
 const SALIDA = process.env.SMOKE_SALIDA ? `${process.env.SMOKE_SALIDA}/vivo` : null;
 const VERSION = /const VERSION = '([^']+)'/.exec(
   readFileSync(new URL('../../service-worker.js', import.meta.url), 'utf8'),
 )[1];
+const HOY_ISO = diaBogota();
+const HOY_DMY = `${HOY_ISO.slice(8, 10)}/${HOY_ISO.slice(5, 7)}/${HOY_ISO.slice(0, 4)}`;
 const RETIRO_REAL =
   'Bancolombia: Retiraste $150.000,00 en METR_BELLO6 de tu T.Deb **2436 el 28/10/2026 a las 18:14. ¿Dudas?, llamanos al 6045109095. Estamos cerca';
-const RETIRO_HOY =
-  'Bancolombia: Retiraste $50.000,00 en CAJERO CENTRO de tu T.Deb **2436 el 12/11/2026 a las 08:30. ¿Dudas?, llamanos al 6045109095. Estamos cerca';
-const COMPRA_CON =
-  'Bancolombia: Compraste $89,900.00 con tu Tarjeta Debito *2436 en EXITO CALLE 80 el 11/11/2026 a las 19:05.';
+const RETIRO_HOY = `Bancolombia: Retiraste $50.000,00 en CAJERO CENTRO de tu T.Deb **2436 el ${HOY_DMY} a las 08:30. ¿Dudas?, llamanos al 6045109095. Estamos cerca`;
+const COMPRA_CON = `Bancolombia: Compraste $89,900.00 con tu Tarjeta Debito *2436 en EXITO CALLE 80 el ${HOY_DMY} a las 19:05.`;
 
 const resultados = [];
 const ok = (nombre, cond, detalle = '') => {

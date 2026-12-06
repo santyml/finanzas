@@ -221,6 +221,38 @@ test('compromisos: el extracto fija el mínimo, y lo ya pagado o cobrado desapar
   assert.deepEqual(proximosCompromisos(d, '2026-11-20', 7), []);
 });
 
+test('compromisos: el fijo explícito sustituye al inferido por nombre o comercio', () => {
+  for (const nombres of [{ nombre: 'Arriendo' }, { nombre: 'Vivienda', comercio: 'Arriendo' }]) {
+    const fijo = { ...nombres, id: 'f1', diaMes: 15, monto: 1100000 };
+    const datos = persona({ gastosFijos: [fijo] });
+    const cobros = () => proximosCompromisos(datos, '2026-11-15', 30).map((c) => [c.tipo, c.fecha, c.monto]);
+    assert.deepEqual(cobros(), [
+      ['fijo', '2026-11-15', fijo.monto],
+      ['fijo', '2026-12-15', fijo.monto],
+    ]);
+    datos.mov({ fijoId: fijo.id, date: '2026-11-01', estado: 'pendiente_revision' });
+    assert.deepEqual(cobros(), [['fijo', '2026-12-15', fijo.monto]]);
+  }
+});
+
+test('compromisos: ajusta el día 31 y excluye pausados, ingresos y fechas fuera del horizonte', () => {
+  const fijo = { id: 'f', nombre: 'Gas', monto: 5000, diaMes: 31 };
+  const datos = persona({
+    transactions: [{ fijoId: 'f', date: '2027-02-01', estado: 'descartado' }],
+    gastosFijos: [fijo, { ...fijo, activo: false }, { ...fijo, tipo: 'income' }],
+  });
+  assert.deepEqual(
+    proximosCompromisos(datos, '2027-02-02', 26).map((c) => c.fecha),
+    ['2027-02-28'],
+  );
+  assert.deepEqual(proximosCompromisos(datos, '2027-02-02', 25), []);
+  fijo.diaMes = 1;
+  assert.deepEqual(
+    proximosCompromisos(datos, '2027-02-02').map((c) => c.fecha),
+    ['2027-03-01'],
+  );
+});
+
 test('patrimonio histórico: reconstruye cada cierre y no inventa meses sin datos', () => {
   const d = persona({
     investments: [

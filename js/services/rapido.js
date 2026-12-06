@@ -72,6 +72,47 @@ const CATEGORIA_POR_PALABRA = Object.fromEntries(
 const SUFIJOS_MILES = { k: 1e3, mil: 1e3, m: 1e6, millon: 1e6, millones: 1e6, palo: 1e6, palos: 1e6 };
 const RE_MONTO = /^(\+)?\$?(\d[\d.,]*)(k|mil|m|millon|millones)?$/;
 
+const CARDINALES = new Map(
+  'cero un dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciseis diecisiete dieciocho diecinueve veinte veintiun veintidos veintitres veinticuatro veinticinco veintiseis veintisiete veintiocho veintinueve'
+    .split(' ')
+    .map((palabra, valor) => [palabra, valor]),
+);
+for (const [i, decena] of 'treinta cuarenta cincuenta sesenta setenta ochenta noventa'.split(' ').entries()) {
+  const base = (i + 3) * 10;
+  CARDINALES.set(decena, base);
+  for (const [unidad, n] of CARDINALES) {
+    if (n >= 1 && n <= 9) CARDINALES.set(`${decena} y ${unidad}`, base + n);
+  }
+}
+const CENTENAS = new Map(
+  'ciento doscientos trescientos cuatrocientos quinientos seiscientos setecientos ochocientos novecientos'
+    .split(' ')
+    .map((palabra, i) => [palabra, (i + 1) * 100]),
+);
+
+/** Solo convierte palabras junto a una escala monetaria; conserva la grafía original del comercio. */
+function normalizarMontosDictados(tokens) {
+  for (let i = 1; i < tokens.length; i++) {
+    const escala = tokens[i].n;
+    if (!['mil', 'millon', 'millones'].includes(escala)) continue;
+    for (let inicio = Math.max(0, i - 4); inicio < i; inicio++) {
+      const palabras = tokens.slice(inicio, i).map((t) => t.n);
+      const centena = CENTENAS.get(palabras[0]);
+      if (centena) palabras.shift();
+      const frase = palabras.join(' ');
+      let valor = CARDINALES.get(frase);
+      if (!frase) valor = 0;
+      if (frase === 'cien' && !centena) valor = 100;
+      if (frase === 'medio' && escala === 'millon' && !centena) valor = 0.5;
+      if (valor === undefined) continue;
+      const n = String(((centena ?? 0) + valor) * SUFIJOS_MILES[escala]);
+      tokens.splice(inicio, i - inicio + 1, { orig: n, n, usado: false });
+      i = inicio;
+      break;
+    }
+  }
+}
+
 /** Interpreta un monto con sufijo opcional. Devuelve entero de pesos o null. */
 function montoDe(numero, sufijo) {
   if (!sufijo) return interpretarMonto(numero);
@@ -254,6 +295,7 @@ export function parsearEntradaRapida(texto, datos = {}, { diccionario = {}, hoy 
     .filter(Boolean)
     .map((orig) => ({ orig, n: normalizar(orig), usado: false }));
 
+  normalizarMontosDictados(tokens);
   const date = extraerFecha(tokens, dia);
   const cuotas = extraerCuotas(tokens);
   const monto = extraerMonto(tokens);

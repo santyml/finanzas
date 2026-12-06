@@ -12,6 +12,7 @@ import {
   seguro,
   graficoLineas,
 } from './dom.js';
+import { icono } from './iconos.js';
 import { aEntero, formatear } from '../domain/money.js';
 import { diaBogota } from '../domain/fechas.js';
 import {
@@ -543,7 +544,7 @@ export function crearTarjetasUI(ctx) {
                         ctx.renderAll();
                       }),
                     },
-                    '✕',
+                    icono('cerrar'),
                   ),
                 ),
                 pagado > 0

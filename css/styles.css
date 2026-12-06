@@ -48,8 +48,25 @@
   --sombra: 0 1px 2px rgba(15, 26, 21, 0.04), 0 8px 24px rgba(15, 26, 21, 0.06);
   --sombra-alta: 0 18px 48px rgba(15, 26, 21, 0.22);
   --velo: rgba(15, 26, 21, 0.45);
-  --radius: 20px;
-  --radius-control: 14px;
+  /* Elevación única: en claro la tarjeta flota con sombra; en oscuro (sin sombra) la marca el borde. */
+  --card-border: transparent;
+  /* Radios anidados: el de dentro siempre menor que el contenedor (card 16 → pozo 12 → píldora). */
+  --radius-hero: 24px; /* héroe, cara de tarjeta, modal */
+  --radius-card: 16px; /* .card */
+  --radius-inner: 12px; /* pozos dentro de una card: kpi, sum-card, preview, banner */
+  --radius-control: 12px; /* inputs y botones */
+  --radius-pill: 999px;
+  --radius: var(--radius-card);
+  /* Escala tipográfica por rol, no por valor. */
+  --t-micro: 11.5px; /* nav inferior, ejes de gráfico, badge */
+  --t-meta: 12.5px; /* .meta, .tag, etiquetas de KPI, notas al pie */
+  --t-small: 13.5px; /* .nota, etiqueta de campo, chips, botones compactos */
+  --t-body: 15px; /* cuerpo, inputs, filas */
+  --t-lead: 17px; /* montos destacados, títulos de card */
+  --t-h2: 20px; /* .section-head h2 */
+  --t-h1: 28px; /* .titulo-pagina h1 */
+  --t-display: clamp(34px, 11vw, 46px); /* saldo del héroe */
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --font: 'Manrope', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: var(--font);
   /* Alias que usa el código existente. */
@@ -86,6 +103,7 @@
     --sombra: none;
     --sombra-alta: 0 18px 48px rgba(0, 0, 0, 0.6);
     --velo: rgba(0, 0, 0, 0.62);
+    --card-border: var(--border);
   }
 }
 :root[data-theme='dark'] {
@@ -115,6 +133,7 @@
   --sombra: none;
   --sombra-alta: 0 18px 48px rgba(0, 0, 0, 0.6);
   --velo: rgba(0, 0, 0, 0.62);
+  --card-border: var(--border);
 }
 
 /* ---------- Lienzo ---------- */
@@ -129,17 +148,34 @@ body {
 }
 html {
   -webkit-text-size-adjust: 100%;
+  scrollbar-color: var(--border-strong) transparent;
+  scrollbar-gutter: stable;
 }
 body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font);
-  font-size: 15px;
+  font-size: var(--t-body);
   line-height: 1.45;
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
   min-height: 100vh;
   padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+}
+/* El texto claro sobre fondo oscuro se ve más apretado: un poco más de aire. */
+:root[data-theme='dark'] body {
+  line-height: 1.5;
+  letter-spacing: 0.005em;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) body {
+    line-height: 1.5;
+    letter-spacing: 0.005em;
+  }
+}
+/* Mientras hay un modal abierto, el fondo no se desplaza. */
+body.con-modal {
+  overflow: hidden;
 }
 h1,
 h2,
@@ -159,6 +195,51 @@ p {
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+/* El foco verde no se ve sobre el héroe verde. */
+.hero :focus-visible {
+  outline-color: var(--hero-acento);
+}
+
+/* Superficies del navegador: que hasta la selección y el cursor hablen el idioma de la marca. */
+::selection {
+  background: var(--accent-dim);
+  color: var(--text-main);
+}
+input,
+textarea {
+  caret-color: var(--accent);
+}
+input[type='checkbox'],
+input[type='radio'],
+input[type='range'],
+progress {
+  accent-color: var(--accent);
+}
+a {
+  color: var(--accent);
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+}
+
+/* Titulares sin viudas; párrafos sin una palabra suelta al final. */
+h1,
+h2,
+h3,
+.vacio-titulo,
+.week-summary .headline,
+.modal-header h3 {
+  text-wrap: balance;
+}
+p,
+.nota,
+.mini-hint,
+.fila-detalle,
+.rest-note,
+.salud-consejo,
+.goal-plan,
+.texto-confirmacion {
+  text-wrap: pretty;
 }
 .mono {
   font-family: var(--font-mono);
@@ -180,10 +261,10 @@ section {
   margin: 0 4px 12px;
 }
 .section-head h2 {
-  font-size: 20px;
+  font-size: var(--t-h2);
 }
 .section-head .tag {
-  font-size: 12px;
+  font-size: var(--t-meta);
   font-weight: 600;
   color: var(--muted);
   white-space: nowrap;
@@ -197,8 +278,8 @@ section {
 }
 .card {
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-card);
   padding: 16px;
   box-shadow: var(--sombra);
 }
@@ -224,7 +305,7 @@ header.top {
   padding: calc(26px + env(safe-area-inset-top, 0px)) 20px 8px;
 }
 .titulo-pagina h1 {
-  font-size: 28px;
+  font-size: var(--t-h1);
 }
 .titulo-pagina p {
   color: var(--muted);
@@ -271,8 +352,40 @@ textarea {
   resize: vertical;
   line-height: 1.4;
 }
-input[type='checkbox'] {
-  accent-color: var(--accent);
+/* Control compacto (selector de mes, filtros de una fila). Con :is() iguala la especificidad de
+   input[type=…] y gana por orden, sin !important. .mes-compacto se conserva como alias. */
+:is(input, select, button):is(.control-compacto, .mes-compacto) {
+  width: auto;
+  min-height: 40px;
+  padding: 6px 12px;
+  font-size: var(--t-small);
+  font-weight: 600;
+}
+/* Safari en iOS hace zoom al enfocar un campo de menos de 16 px. */
+@supports (-webkit-touch-callout: none) {
+  input,
+  select,
+  textarea,
+  input[type='number'],
+  input[type='date'],
+  input[type='month'],
+  input[type='text'],
+  input[type='time'],
+  input[type='search'],
+  input[type='password'],
+  input[type='url'],
+  :is(input, select):is(.control-compacto, .mes-compacto) {
+    font-size: 16px;
+  }
+}
+/* Fila de 2 campos con etiqueta visible: <div class="fila-campos"><label class="campo">… */
+.fila-campos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+}
+.fila-campos > * {
+  min-width: 0;
 }
 
 button {
@@ -291,10 +404,54 @@ button {
 button:active {
   transform: scale(0.98);
 }
-button:disabled {
-  opacity: 0.5;
-  cursor: default;
+/* Deshabilitado con tokens, no con opacidad: el texto sigue siendo legible (≈5:1) en ambos temas.
+   Mientras carga (aria-busy) el botón conserva su aspecto y muestra el spinner. */
+button:disabled:not([aria-busy='true']),
+button[aria-disabled='true'] {
+  opacity: 1;
+  cursor: not-allowed;
   transform: none;
+  background: var(--surface-2);
+  color: var(--text-muted);
+  border-color: var(--border);
+}
+/* Estado de carga: lo pone seguro() en dom.js. El texto se oculta y queda un aro girando. */
+button[aria-busy='true'] {
+  position: relative;
+  color: transparent !important;
+  opacity: 1;
+  cursor: progress;
+  transform: none;
+}
+button[aria-busy='true'] > * {
+  visibility: hidden;
+}
+button[aria-busy='true']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 18px;
+  height: 18px;
+  margin: auto;
+  border-radius: 50%;
+  border: 2px solid var(--spinner, var(--accent));
+  border-right-color: transparent;
+  animation: girar 0.7s linear infinite;
+}
+:is(.btn-accent, .btn-bonus, .fab, .riel-registrar)[aria-busy='true'] {
+  --spinner: var(--on-accent);
+}
+@keyframes girar {
+  to {
+    transform: rotate(360deg);
+  }
+}
+/* Sin movimiento: el aro queda quieto y abierto, que sigue diciendo "trabajando". */
+@media (prefers-reduced-motion: reduce) {
+  button[aria-busy='true']::after {
+    animation: none;
+    border-right-color: transparent;
+  }
 }
 .btn-accent {
   background: var(--accent);
@@ -331,11 +488,28 @@ button:disabled {
 }
 /* Botón con apariencia de enlace: abre formularios dentro de una tarjeta. */
 .enlace {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
   min-height: 44px;
   padding: 8px 4px;
   background: none;
   color: var(--accent);
   font-size: 14px;
+  /* Un enlace es texto: si no cabe, parte línea en vez de empujar la pantalla. */
+  white-space: normal;
+  text-align: left;
+}
+.enlace svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+@media (hover: hover) {
+  .enlace:hover {
+    color: var(--accent-strong);
+  }
 }
 /* Acciones de una fila (editar, duplicar, eliminar). */
 .btn-mini {
@@ -348,17 +522,23 @@ button:disabled {
   color: var(--text);
   font-size: 13px;
   font-weight: 600;
-  border-radius: 12px;
+  border-radius: var(--radius-control);
 }
-.btn-mini:hover {
-  background: var(--surface-3);
+@media (hover: hover) {
+  .btn-mini:hover:not(:disabled) {
+    background: var(--surface-3);
+  }
+  .btn-mini.peligro:hover:not(:disabled) {
+    background: var(--warn-dim);
+  }
 }
 .btn-mini.peligro {
   color: var(--warn);
 }
 .btn-mini svg {
-  width: 16px;
-  height: 16px;
+  flex: none;
+  width: 15px;
+  height: 15px;
 }
 
 .weight-input-row {
@@ -382,6 +562,9 @@ button:disabled {
   flex-direction: column;
   gap: 10px;
   margin: 4px 0 10px;
+}
+.extra-fields:not(.show) {
+  display: none;
 }
 .extra-fields.show {
   display: flex;
@@ -407,14 +590,14 @@ button:disabled {
   padding: 4px;
   margin-bottom: 14px;
   background: var(--surface-2);
-  border-radius: 16px;
+  border-radius: calc(var(--radius-control) + 4px);
 }
 .type-pill {
   min-height: 44px;
   padding: 8px 6px;
   background: transparent;
   color: var(--muted);
-  border-radius: 12px;
+  border-radius: var(--radius-control);
   font-size: 14px;
 }
 .type-pill.active {
@@ -435,7 +618,7 @@ button:disabled {
   min-height: 48px;
   padding: 0;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: none;
 }
 /* El botón mide 48 px de alto para el dedo; el riel visible sigue siendo de 32 px. */
@@ -443,10 +626,12 @@ button:disabled {
   content: '';
   position: absolute;
   inset: 8px 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--surface-3);
   border: 1px solid var(--border-strong);
+  transition: background-color 0.2s var(--ease-out), border-color 0.2s var(--ease-out);
 }
+/* La perilla se mueve con transform (compuesto en GPU), no con left. */
 .switch .knob {
   position: absolute;
   top: 12px;
@@ -456,14 +641,14 @@ button:disabled {
   border-radius: 50%;
   background: var(--surface);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-  transition: left 0.15s ease;
+  transition: transform 0.22s var(--ease-out);
 }
 .switch.on::before {
   background: var(--accent);
   border-color: var(--accent);
 }
 .switch.on .knob {
-  left: 24px;
+  transform: translateX(20px);
 }
 .hour-input {
   width: 76px !important;
@@ -497,7 +682,7 @@ button:disabled {
   gap: 12px;
   padding: 12px 14px;
   margin-bottom: 12px;
-  border-radius: 16px;
+  border-radius: var(--radius-card);
   font-size: 14px;
   line-height: 1.4;
 }
@@ -536,24 +721,40 @@ button:disabled {
 }
 .modal-overlay.show {
   display: flex;
+  animation: velo-entra 0.2s ease-out;
 }
 .modal-box {
   width: 100%;
   max-width: 520px;
   max-height: 88vh;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 20px;
   padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
   background: var(--surface);
-  border-radius: 24px 24px 0 0;
+  border-radius: var(--radius-hero) var(--radius-hero) 0 0;
   box-shadow: var(--sombra-alta);
+}
+.modal-overlay.show .modal-box {
+  animation: modal-entra 0.22s var(--ease-out);
+}
+@keyframes velo-entra {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes modal-entra {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
 }
 @media (min-width: 560px) {
   .modal-overlay {
     align-items: center;
   }
   .modal-box {
-    border-radius: 24px;
+    border-radius: var(--radius-hero);
     max-height: 82vh;
   }
 }
@@ -570,10 +771,22 @@ button:disabled {
   min-height: 40px;
   min-width: 40px;
   padding: 0;
+  display: inline-grid;
+  place-items: center;
   background: var(--surface-2);
   color: var(--muted);
   border-radius: 50%;
   font-size: 15px;
+}
+.modal-close svg {
+  width: 18px;
+  height: 18px;
+}
+@media (hover: hover) {
+  .modal-close:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
 }
 .modal-field {
   margin-bottom: 12px;
@@ -602,23 +815,27 @@ button:disabled {
   font-size: 14px;
 }
 
+/* En móvil el toast sube por encima del FAB (84 + 58 px) para no tapar ni chocar con él.
+   En escritorio componentes.css lo centra en la columna de contenido. */
 .toast {
   position: fixed;
   left: 50%;
-  bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(152px + env(safe-area-inset-bottom, 0px));
   z-index: 210;
+  width: max-content;
   max-width: calc(100vw - 32px);
   padding: 12px 18px;
   background: var(--text);
   color: var(--bg);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-size: 14px;
   font-weight: 600;
   text-align: center;
   opacity: 0;
   pointer-events: none;
+  text-wrap: balance;
   transform: translateX(-50%) translateY(12px);
-  transition: opacity 0.2s ease, transform 0.2s ease;
+  transition: opacity 0.2s ease, transform 0.25s var(--ease-out);
 }
 .toast.show {
   opacity: 1;
@@ -687,13 +904,6 @@ button:disabled {
 }
 .archivo-oculto {
   display: none;
-}
-.mes-compacto {
-  width: auto !important;
-  min-height: 40px !important;
-  padding: 6px 12px !important;
-  font-size: 13px !important;
-  font-weight: 600;
 }
 .rest-note {
   margin: 0 0 12px;

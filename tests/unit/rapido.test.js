@@ -47,6 +47,39 @@ test('rápido: formatos de monto', () => {
   for (const [texto, monto] of Object.entries(casos)) assert.equal(p(texto).amount, monto, texto);
 });
 
+test('rápido: el dictado conserva todos los datos de la entrada numérica equivalente', () => {
+  for (const [texto, numero] of [
+    ['quince mil almuerzo efectivo', '15000 almuerzo efectivo'],
+    ['treinta y cinco mil uber', '35000 uber'],
+    ['medio millon arriendo', '500000 arriendo'],
+    ['dos millones nomina', '2000000 nomina'],
+    ['ciento veinte mil mercado', '120000 mercado'],
+    ['Café medio millón visa 3 cuotas ayer', 'Café 500000 visa 3 cuotas ayer'],
+  ])
+    assert.deepEqual(p(texto), p(numero), texto);
+  for (const [frase, miles] of Object.entries({
+    'cinco mil': 5,
+    'ocho mil': 8,
+    'diez mil': 10,
+    'doce mil': 12,
+    'veinte mil': 20,
+    'veinticinco mil': 25,
+    'treinta mil': 30,
+    'cuarenta mil': 40,
+    'cincuenta mil': 50,
+    'sesenta mil': 60,
+    'setenta mil': 70,
+    'ochenta mil': 80,
+    'noventa mil': 90,
+    'cien mil': 100,
+    'doscientos mil': 200,
+    'quinientos mil': 500,
+    'un millón': 1000,
+    'un millon': 1000,
+  }))
+    assert.equal(p(frase).amount, miles * 1000, frase);
+});
+
 test('rápido: sin monto válido devuelve error', () => {
   for (const texto of ['hola', '', null, 'almuerzo 0', 'almuerzo $0']) {
     const r = p(texto);

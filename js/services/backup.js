@@ -24,13 +24,80 @@ export function exportable(datos) {
 export function validarCopia(obj) {
   if (!obj || typeof obj !== 'object' || Array.isArray(obj))
     throw new Error('La copia no tiene el formato esperado');
-  for (const campo of ['accounts', 'transactions']) {
+  for (const campo of [
+    'accounts',
+    'pockets',
+    'transactions',
+    'goals',
+    'investments',
+    'reports',
+    'tarjetas',
+    'ciclos',
+    'comprasDiferidas',
+    'deudas',
+    'ingesta',
+    'reglas',
+    'reglasParser',
+    'presupuestos',
+    'gastosFijos',
+    'plantillas',
+    'log',
+  ]) {
     if (obj[campo] !== undefined && !Array.isArray(obj[campo]))
       throw new Error(`El campo ${campo} no es una lista`);
   }
+  if (obj.settings !== undefined && !esObjetoPlano(obj.settings))
+    throw new Error('El campo settings no es un objeto plano');
   if (obj.schemaVersion !== undefined && !Number.isInteger(obj.schemaVersion))
     throw new Error('schemaVersion inválido');
   return obj;
+}
+
+function esObjetoPlano(val) {
+  return (
+    val !== null && typeof val === 'object' && [null, Object.prototype].includes(Object.getPrototypeOf(val))
+  );
+}
+
+function sanitizarObjeto(val) {
+  if (Array.isArray(val)) return val.map(sanitizarObjeto);
+  if (val === null || typeof val !== 'object') return val;
+  const limpio = {};
+  for (const [clave, valor] of Object.entries(val)) {
+    if (!['__proto__', 'constructor', 'prototype'].includes(clave)) limpio[clave] = sanitizarObjeto(valor);
+  }
+  return limpio;
+}
+
+/** Restaura el libro sin importar credenciales ni políticas de otro dispositivo. */
+export function prepararRestauracion(datosActuales, copiaImportada, migrarFn) {
+  const limpia = sanitizarObjeto(validarCopia(copiaImportada));
+  const { datos: nuevos } = migrarFn(limpia);
+  for (const r of nuevos.reports ?? []) delete r?.aiHtml;
+  const settings = (nuevos.settings ??= {});
+  const locales = datosActuales.settings ?? {};
+  delete settings.apiKey;
+  delete settings.nube?.clave;
+  for (const clave of [
+    'pinHash',
+    'pinSal',
+    'pinIteraciones',
+    'pinIntentos',
+    'pinBloqueoHasta',
+    'biometria',
+    'bloqueoAutoMin',
+    'bloquearAlOcultar',
+    'segundosGraciaOculto',
+  ]) {
+    delete settings[clave];
+    if (Object.hasOwn(locales, clave)) settings[clave] = structuredClone(locales[clave]);
+  }
+  if (!esObjetoPlano(settings.ingesta)) settings.ingesta = {};
+  for (const clave of ['url', 'token']) {
+    delete settings.ingesta[clave];
+    if (Object.hasOwn(locales.ingesta ?? {}, clave)) settings.ingesta[clave] = locales.ingesta[clave];
+  }
+  return nuevos;
 }
 
 function b64(bytes) {

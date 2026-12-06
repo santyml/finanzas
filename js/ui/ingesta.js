@@ -35,6 +35,97 @@ const TIPOS_PARSER = [
   ['rechazo', 'Transacción rechazada'],
 ];
 
+const CLASES = [
+  ['expense', 'Gasto'],
+  ['income', 'Ingreso'],
+  ['transferencia', 'Transferencia a cuenta propia'],
+  ['pago_tarjeta', 'Pago de tarjeta'],
+  ['cuota_manejo', 'Cuota de manejo'],
+  ['interes', 'Intereses'],
+  ['avance', 'Avance'],
+];
+const NOMBRE_CLASE = Object.fromEntries(CLASES);
+NOMBRE_CLASE.transferencia = 'Transferencia';
+
+/** Tamaño máximo de un extracto: más que esto congelaría el navegador al leerlo y analizarlo. */
+const MAX_CSV_BYTES = 5 * 1024 * 1024;
+
+/** Plural natural: `pl(1, 'mensaje', 'mensajes')` → "1 mensaje". */
+const pl = (n, s, p) => `${n} ${Math.abs(n) === 1 ? s : p}`;
+
+/** De dónde salió un pendiente, en palabras del usuario. Se usa igual en el chip y en el filtro. */
+export function etiquetaOrigen(t) {
+  if (t.origen === 'fijo') return 'Gasto fijo';
+  if (t.origen === 'gmail') return 'Correo';
+  if (t.origen === 'plantilla') return 'Atajo';
+  if (t.fuentes?.some((f) => f.fuente === 'csv')) return 'Extracto';
+  if (t.origen === 'importacion') return 'Pegado';
+  return 'A mano';
+}
+
+/**
+ * Valida la edición de un pendiente antes de confirmarlo. Devuelve el mensaje de error o `''`.
+ * Una transferencia necesita dos cuentas propias existentes y distintas (si no, se acreditaría el
+ * destino sin debitar nada); el pago de tarjeta y el avance necesitan la tarjeta y la cuenta.
+ */
+export function validarEdicionPendiente(
+  clase,
+  medioVal,
+  destinoVal,
+  tarjetaVal,
+  cuentas,
+  tarjetas,
+  monto = 1,
+) {
+  if (!(Number(monto) > 0)) return 'El monto debe ser mayor que cero';
+  const esCuenta = (id) => !!id && cuentas.some((a) => a.id === id);
+  const esTarjeta = (id) => !!id && tarjetas.some((c) => c.id === id);
+  const medio = String(medioVal ?? '');
+  const medioTarjeta = medio.startsWith('tarjeta:') ? medio.slice(8) : '';
+  if (clase === 'transferencia') {
+    if (!esCuenta(medio)) return 'Elige la cuenta de origen de la transferencia';
+    if (!esCuenta(destinoVal)) return 'Elige la cuenta de destino (para un retiro, tu cuenta de Efectivo)';
+    if (destinoVal === medio) return 'El origen y el destino deben ser distintos';
+    return '';
+  }
+  if (clase === 'pago_tarjeta' || clase === 'avance') {
+    if (!esTarjeta(tarjetaVal)) return 'Elige la tarjeta';
+    if (!esCuenta(medio))
+      return clase === 'avance'
+        ? 'Elige la cuenta que recibe el avance'
+        : 'Elige la cuenta desde la que pagaste';
+    return '';
+  }
+  if (medioTarjeta && !esTarjeta(medioTarjeta)) return 'La tarjeta elegida ya no existe';
+  if (medio && !medioTarjeta && !esCuenta(medio)) return 'La cuenta elegida ya no existe';
+  return '';
+}
+
+/** Valor del selector "Cuenta o tarjeta" que corresponde a un movimiento guardado. */
+function medioDe(t) {
+  if (['pago_tarjeta', 'avance'].includes(t.type)) return t.accountId ?? '';
+  return t.tarjetaId ? `tarjeta:${t.tarjetaId}` : (t.accountId ?? '');
+}
+
+/**
+ * Un pendiente está listo para confirmarse sin tocarlo si no espera conciliación, tiene monto,
+ * está asociado a una cuenta o tarjeta y pasa la misma validación que la confirmación individual.
+ */
+export function esListoParaLote(t, datos) {
+  if (t.conciliarCon || !(t.amount > 0)) return false;
+  const medio = medioDe(t);
+  if (!medio) return false;
+  return !validarEdicionPendiente(
+    t.type,
+    medio,
+    t.cuentaDestinoId ?? '',
+    t.tarjetaId ?? '',
+    datos.accounts,
+    datos.tarjetas ?? [],
+    t.amount,
+  );
+}
+
 /** Separa un pegado en mensajes: por líneas en blanco o por cada cabecera de banco. */
 export function separarMensajes(texto) {
   const limpio = String(texto).trim();
@@ -55,6 +146,8 @@ export function crearIngestaUI(ctx, recursos) {
   let reloj = null;
   let subtab = 'pendientes';
   let ultimoResultado = '';
+  let filtroOrigen = 'Todos';
+  let botonSync = null;
 
   const avisar = ctx.toast;
   const accion = (fn) => seguro(fn, avisar);
@@ -89,6 +182,7 @@ export function crearIngestaUI(ctx, recursos) {
       return;
     }
     sincronizando = true;
+    pintarBotonSync();
     try {
       const cliente = crearCliente({ url: c.url, token: c.token });
       const r = await sincronizar({
@@ -106,9 +200,14 @@ export function crearIngestaUI(ctx, recursos) {
       const dias = c.diasTexto ?? 30;
       purgarTextos(datos, dias);
       ultimoResultado = r.nuevos
-        ? `${r.nuevos} nuevo(s): ${r.confirmados} confirmados, ${r.pendientes} por revisar, ${r.noReconocidos} sin reconocer.`
+        ? `${pl(r.nuevos, 'mensaje nuevo', 'mensajes nuevos')}: ${pl(r.confirmados, 'confirmado', 'confirmados')}, ${r.pendientes} por revisar, ${r.noReconocidos} sin reconocer.`
         : 'Sin mensajes nuevos.';
-      if (r.invalidos) registrar(datos.log, 'error', `${r.invalidos} mensaje(s) inválidos rechazados`);
+      if (r.invalidos)
+        registrar(
+          datos.log,
+          'error',
+          `${pl(r.invalidos, 'mensaje inválido rechazado', 'mensajes inválidos rechazados')}`,
+        );
       registrar(datos.log, 'info', `Sincronización: ${ultimoResultado}`);
       if (r.nuevos || manual) avisar(ultimoResultado);
       await ctx.guardar();
@@ -122,7 +221,45 @@ export function crearIngestaUI(ctx, recursos) {
       refrescarSinInterrumpir();
     } finally {
       sincronizando = false;
+      pintarBotonSync();
     }
+  }
+
+  /** Refleja la sincronización en el botón sin remontar la vista (no borra borradores). */
+  function pintarBotonSync() {
+    if (!botonSync?.isConnected) return;
+    botonSync.disabled = sincronizando;
+    botonSync.textContent = sincronizando ? 'Sincronizando…' : 'Sincronizar ahora';
+  }
+
+  /** Con la ingesta apagada no hay un botón gris: se explica y se ofrece el camino para activarla. */
+  function barraSincronizar() {
+    if (!conf().activa) {
+      botonSync = null;
+      return h(
+        'div',
+        { class: 'btn-row' },
+        h('p', { class: 'nota' }, 'La ingesta automática está apagada.'),
+        h(
+          'button',
+          {
+            class: 'enlace',
+            onclick: () => document.dispatchEvent(new CustomEvent('ir-a', { detail: 'mas' })),
+          },
+          'Activar en Más',
+        ),
+      );
+    }
+    botonSync = h(
+      'button',
+      {
+        class: 'btn-ghost ancho',
+        onclick: () => sincronizarAhora({ manual: true }),
+        disabled: sincronizando,
+      },
+      sincronizando ? 'Sincronizando…' : 'Sincronizar ahora',
+    );
+    return botonSync;
   }
 
   /** Una sincronización de fondo no debe borrar lo que el usuario está escribiendo. */
@@ -180,21 +317,7 @@ export function crearIngestaUI(ctx, recursos) {
     montar(
       'vistaIngesta',
       encabezado('Por revisar', conf().activa ? 'ingesta activa' : 'ingesta apagada'),
-      h(
-        'div',
-        { class: 'card' },
-        h(
-          'button',
-          {
-            class: 'btn-ghost ancho',
-            onclick: () => sincronizarAhora({ manual: true }),
-            disabled: !conf().activa,
-          },
-          'Sincronizar ahora',
-        ),
-        lista,
-        vistas[subtab](),
-      ),
+      h('div', { class: 'card' }, barraSincronizar(), lista, vistas[subtab]()),
     );
   }
 
@@ -205,10 +328,142 @@ export function crearIngestaUI(ctx, recursos) {
         'Nada por revisar',
         'Los movimientos nuevos que necesiten tu visto bueno aparecerán aquí.',
       );
-    return h('div', {}, lista.map(filaPendiente));
+    const origenes = [...new Set(lista.map(etiquetaOrigen))];
+    if (filtroOrigen !== 'Todos' && !origenes.includes(filtroOrigen)) filtroOrigen = 'Todos';
+    const visibles =
+      filtroOrigen === 'Todos' ? lista : lista.filter((t) => etiquetaOrigen(t) === filtroOrigen);
+    return h(
+      'div',
+      {},
+      lista.length >= 2 ? barraLote(visibles, origenes) : null,
+      visibles.map((t) => filaPendiente(t, lista.length >= 2)),
+    );
   }
 
-  function filaPendiente(t) {
+  /** Acciones sobre la tanda visible (p. ej. los 71 mensajes de la primera sincronización). */
+  function barraLote(visibles, origenes) {
+    const datos = ctx.datos();
+    const listos = visibles.filter((t) => esListoParaLote(t, datos));
+    const gastos = visibles.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+    const ingresos = visibles.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
+    const opciones = [
+      'Todos',
+      ...['Correo', 'Gasto fijo', 'Extracto', 'Pegado', 'Atajo', 'A mano'].filter((o) =>
+        origenes.includes(o),
+      ),
+    ];
+
+    /** Copia de lo que tocan confirmar/descartar: si el guardado falla, saldos y cola quedan intactos. */
+    const conRespaldo = async (fn) => {
+      const claves = ['transactions', 'comprasDiferidas', 'reglas', 'accounts'];
+      const copia = Object.fromEntries(claves.map((k) => [k, structuredClone(datos[k])]));
+      try {
+        const n = fn();
+        await ctx.guardar();
+        return n;
+      } catch (err) {
+        Object.assign(datos, copia);
+        throw err;
+      }
+    };
+    // Solo los IDs capturados al pulsar: un correo que llegue mientras se confirma no entra al lote.
+    const vigentes = (ids) =>
+      ids.filter((id) => datos.transactions.some((t) => t.id === id && t.estado === 'pendiente_revision'));
+
+    const confirmarListos = accion(async () => {
+      const ids = listos.map((t) => t.id);
+      const quedan = visibles.length - ids.length;
+      if (
+        ids.length > 5 &&
+        !(await ctx.preguntar(
+          `¿Confirmar ${pl(ids.length, 'movimiento listo', 'movimientos listos')}?${quedan ? ` ${pl(quedan, 'queda', 'quedan')} por completar o conciliar.` : ''}`,
+        ))
+      )
+        return;
+      const n = await conRespaldo(() => {
+        const actuales = vigentes(ids).filter((id) =>
+          esListoParaLote(
+            datos.transactions.find((t) => t.id === id),
+            datos,
+          ),
+        );
+        for (const id of actuales) confirmar(datos, id, {}, contexto());
+        return actuales.length;
+      });
+      ctx.renderAll();
+      avisar(
+        `${pl(n, 'movimiento confirmado', 'movimientos confirmados')}${quedan ? `; ${pl(quedan, 'queda', 'quedan')} por revisar` : ''}.`,
+      );
+    });
+
+    const descartarVisibles = accion(async () => {
+      const ids = visibles.map((t) => t.id);
+      if (
+        !(await ctx.preguntar(
+          `¿Descartar ${pl(ids.length, 'pendiente', 'pendientes')}? No afectan tus saldos y el mensaje no volverá a aparecer.`,
+        ))
+      )
+        return;
+      const n = await conRespaldo(() => {
+        const actuales = vigentes(ids);
+        for (const id of actuales) {
+          const mov = datos.transactions.find((t) => t.id === id);
+          if (!mov.note) mov.note = 'Descartado en lote';
+          descartar(datos, id);
+        }
+        return actuales.length;
+      });
+      ctx.renderAll();
+      avisar(`${pl(n, 'pendiente descartado', 'pendientes descartados')}.`);
+    });
+
+    return h(
+      'div',
+      { class: 'lote-barra' },
+      opciones.length > 2
+        ? h(
+            'div',
+            { class: 'filtros', role: 'group', 'aria-label': 'Filtrar por origen' },
+            opciones.map((o) =>
+              h(
+                'button',
+                {
+                  class: 'filtro',
+                  'aria-pressed': String(filtroOrigen === o),
+                  onclick: () => {
+                    filtroOrigen = o;
+                    render();
+                  },
+                },
+                o,
+              ),
+            ),
+          )
+        : null,
+      h(
+        'p',
+        { class: 'lote-resumen con-cifras' },
+        `${pl(visibles.length, 'pendiente', 'pendientes')} · gastos `,
+        monto(gastos),
+        ' · ingresos ',
+        monto(ingresos),
+      ),
+      listos.length
+        ? h(
+            'button',
+            { class: 'btn-accent ancho', onclick: confirmarListos },
+            `Confirmar ${pl(listos.length, 'listo', 'listos')}`,
+          )
+        : h('p', { class: 'nota' }, 'Ninguno está listo: completa la cuenta o concilia antes de confirmar.'),
+      h(
+        'button',
+        { class: 'btn-ghost ancho', onclick: descartarVisibles },
+        `Descartar visibles (${visibles.length})`,
+      ),
+    );
+  }
+
+  function filaPendiente(t, enTanda = false) {
     const datos = ctx.datos();
     const esIngreso = t.type === 'income';
     const categorias = esIngreso ? CATEGORIAS_INGRESO : CATEGORIAS_GASTO;
@@ -218,27 +473,17 @@ export function crearIngestaUI(ctx, recursos) {
       list: esIngreso ? 'incomeCategoryList' : 'expenseCategoryList',
       placeholder: categorias[0],
     });
-    const medioValor = t.tarjetaId ? `tarjeta:${t.tarjetaId}` : (t.accountId ?? '');
+    // Un cobro fijo puede venir distinto este mes: el monto se ajusta antes de confirmar.
+    const montoIn = entradaMonto({ value: String(t.amount), 'aria-label': 'Monto' });
     const medio = selector(
       [
         ['', 'Sin asociar'],
         ...datos.accounts.map((a) => [a.id, a.name]),
         ...datos.tarjetas.map((c) => [`tarjeta:${c.id}`, `Tarjeta ${c.alias}`]),
       ],
-      medioValor,
+      medioDe(t),
     );
-    const clase = selector(
-      [
-        ['expense', 'Gasto'],
-        ['income', 'Ingreso'],
-        ['transferencia', 'Transferencia a cuenta propia'],
-        ['pago_tarjeta', 'Pago de tarjeta'],
-        ['cuota_manejo', 'Cuota de manejo'],
-        ['interes', 'Intereses'],
-        ['avance', 'Avance'],
-      ],
-      t.type,
-    );
+    const clase = selector(CLASES, t.type);
     const destino = selector(
       [['', 'Sin cuenta de destino'], ...datos.accounts.map((a) => [a.id, a.name])],
       t.cuentaDestinoId ?? '',
@@ -251,23 +496,42 @@ export function crearIngestaUI(ctx, recursos) {
     const zonaDestino = campo('Cuenta de destino', destino);
     const zonaTarjeta = campo('Tarjeta', tarjetaPago);
     const zonaCategoria = campo('Categoría', categoria);
+    const zonaMedio = campo('Cuenta o tarjeta', medio);
     // Los campos extra dependen del tipo elegido; se ocultan sin perder lo ya escrito.
     const ajustarCampos = () => {
+      const conTarjeta = ['pago_tarjeta', 'avance'].includes(clase.value);
       zonaDestino.hidden = clase.value !== 'transferencia';
-      zonaTarjeta.hidden = !['pago_tarjeta', 'avance'].includes(clase.value);
+      zonaTarjeta.hidden = !conTarjeta;
       // Mover dinero entre cuentas propias o pagar la tarjeta no es gasto: no lleva categoría.
       zonaCategoria.hidden = ['transferencia', 'pago_tarjeta'].includes(clase.value);
+      zonaMedio.querySelector('.campo-etiqueta').textContent =
+        clase.value === 'transferencia'
+          ? 'Cuenta de origen'
+          : conTarjeta
+            ? 'Cuenta bancaria'
+            : 'Cuenta o tarjeta';
     };
     clase.addEventListener('change', ajustarCampos);
     ajustarCampos();
 
     const confirmarMov = accion(async () => {
-      const cambios = { category: categoria.value.trim() || t.category, type: clase.value };
       const valorMedio = medio.value;
+      const nuevoMonto = aEntero(montoIn.value);
+      const error = validarEdicionPendiente(
+        clase.value,
+        valorMedio,
+        destino.value,
+        tarjetaPago.value,
+        datos.accounts,
+        datos.tarjetas,
+        nuevoMonto,
+      );
+      if (error) throw new Error(error);
+      const cambios = { category: categoria.value.trim() || t.category, type: clase.value };
+      if (nuevoMonto > 0) cambios.amount = nuevoMonto;
       if (['pago_tarjeta', 'avance'].includes(clase.value)) {
-        if (!tarjetaPago.value) throw new Error('Elige la tarjeta');
         cambios.tarjetaId = tarjetaPago.value;
-        cambios.accountId = valorMedio.startsWith('tarjeta:') ? null : valorMedio || null;
+        cambios.accountId = valorMedio;
       } else if (valorMedio.startsWith('tarjeta:')) {
         cambios.tarjetaId = valorMedio.slice(8);
         cambios.accountId = null;
@@ -275,14 +539,7 @@ export function crearIngestaUI(ctx, recursos) {
         cambios.tarjetaId = null;
         cambios.accountId = valorMedio || null;
       }
-      if (clase.value === 'transferencia') {
-        // Sin destino el dinero saldría de la cuenta sin llegar a ninguna parte ni contar como gasto.
-        if (!destino.value)
-          throw new Error('Elige la cuenta de destino (para un retiro, tu cuenta de Efectivo)');
-        if (destino.value === cambios.accountId)
-          throw new Error('El origen y el destino deben ser distintos');
-        cambios.cuentaDestinoId = destino.value;
-      }
+      cambios.cuentaDestinoId = clase.value === 'transferencia' ? destino.value : null;
       confirmar(datos, t.id, cambios, contexto());
       await ctx.guardar();
       ctx.renderAll();
@@ -330,15 +587,57 @@ export function crearIngestaUI(ctx, recursos) {
         ),
       );
     };
+
+    // Divulgación progresiva en tandas: lo que ya está completo se confirma con un toque; lo
+    // incompleto (o un pendiente suelto) muestra el formulario abierto para ver y ajustar todo.
+    const listo = enTanda && esListoParaLote(t, datos);
+    const formulario = h(
+      'div',
+      { class: 'formulario', hidden: listo },
+      campo('Tipo', clase),
+      campo('Monto', montoIn),
+      zonaCategoria,
+      zonaMedio,
+      zonaDestino,
+      zonaTarjeta,
+    );
+    const nombreCuenta = (id) => datos.accounts.find((a) => a.id === id)?.name;
+    const nombreTarjeta = (id) => datos.tarjetas.find((c) => c.id === id)?.alias;
+    const partesResumen = [NOMBRE_CLASE[t.type] ?? t.type];
+    if (t.type === 'transferencia')
+      partesResumen.push(`${nombreCuenta(t.accountId)} → ${nombreCuenta(t.cuentaDestinoId)}`);
+    else if (['pago_tarjeta', 'avance'].includes(t.type))
+      partesResumen.push(`Tarjeta ${nombreTarjeta(t.tarjetaId)}`, nombreCuenta(t.accountId));
+    else
+      partesResumen.push(
+        t.category || 'Sin categoría',
+        t.tarjetaId ? `Tarjeta ${nombreTarjeta(t.tarjetaId)}` : nombreCuenta(t.accountId),
+      );
+    const resumen = listo
+      ? h(
+          'div',
+          { class: 'fp-resumen' },
+          h('span', {}, partesResumen.filter(Boolean).join(' · ')),
+          h(
+            'button',
+            {
+              class: 'enlace',
+              'aria-expanded': 'false',
+              onclick: (e) => {
+                formulario.hidden = !formulario.hidden;
+                e.currentTarget.setAttribute('aria-expanded', String(!formulario.hidden));
+                e.currentTarget.textContent = formulario.hidden ? 'Cambiar' : 'Ocultar';
+              },
+            },
+            'Cambiar',
+          ),
+        )
+      : null;
+
     return h(
       'article',
       { class: 'fila-pendiente' },
-      h(
-        'div',
-        { class: 'fp-monto' },
-        monto(t.amount),
-        h('span', { class: 'chip' }, t.origen === 'gmail' ? 'correo' : 'pegado'),
-      ),
+      h('div', { class: 'fp-monto' }, monto(t.amount), h('span', { class: 'chip' }, etiquetaOrigen(t))),
       h(
         'div',
         { class: 'fp-detalle' },
@@ -347,23 +646,20 @@ export function crearIngestaUI(ctx, recursos) {
       t.conciliarCon
         ? h('div', { class: 'chip chip-aviso' }, 'Puede estar ya registrado a mano: revisa Conciliar.')
         : null,
-      h(
-        'div',
-        { class: 'formulario' },
-        campo('Tipo', clase),
-        zonaCategoria,
-        campo('Cuenta o tarjeta', medio),
-        zonaDestino,
-        zonaTarjeta,
-      ),
+      resumen,
+      formulario,
       zonaDividir,
       h(
         'div',
         { class: 'fp-acciones' },
-        h('button', { class: 'btn-accent', onclick: confirmarMov }, 'Confirmar'),
-        h('button', { class: 'btn-ghost', onclick: abrirDividir }, 'Dividir'),
-        h('button', { class: 'btn-ghost', onclick: descartarMov('No es mío') }, 'No es mío'),
-        h('button', { class: 'btn-ghost', onclick: descartarMov() }, 'Descartar'),
+        h('button', { class: 'btn-accent ancho', onclick: confirmarMov }, 'Confirmar'),
+        h(
+          'div',
+          { class: 'fp-secundarias' },
+          h('button', { class: 'btn-ghost', onclick: abrirDividir }, 'Dividir'),
+          h('button', { class: 'btn-ghost', onclick: descartarMov('No es mío') }, 'No es mío'),
+          h('button', { class: 'btn-ghost peligro', onclick: descartarMov() }, 'Descartar'),
+        ),
       ),
     );
   }
@@ -517,7 +813,7 @@ export function crearIngestaUI(ctx, recursos) {
       await ctx.guardar();
       caja.value = '';
       avisar(
-        `${mensajes.length} mensaje(s): ${conteo.confirmado} confirmados, ${conteo.pendiente} por revisar, ${conteo.no_reconocido} sin reconocer, ${conteo.repetido + conteo.duplicado} ya existían.`,
+        `${pl(mensajes.length, 'mensaje', 'mensajes')}: ${pl(conteo.confirmado, 'confirmado', 'confirmados')}, ${conteo.pendiente} por revisar, ${conteo.no_reconocido} sin reconocer, ${conteo.repetido + conteo.duplicado} ya existían.`,
       );
       ctx.renderAll();
     });
@@ -569,29 +865,31 @@ export function crearIngestaUI(ctx, recursos) {
         h(
           'div',
           { class: 'csv-resumen' },
-          `${nuevos} nuevo(s), ${duplicados} ya existían${omitidas ? `, ${omitidas} fila(s) omitidas` : ''}.`,
+          `${pl(nuevos, 'nuevo', 'nuevos')}, ${duplicados} ya existían${omitidas ? `, ${pl(omitidas, 'fila omitida', 'filas omitidas')}` : ''}.`,
         ),
         filas.length
           ? h(
               'div',
               { class: 'csv-lista' },
-              filas.slice(0, 40).map((f) =>
-                h(
-                  'div',
-                  { class: `csv-fila${f.duplicado ? ' csv-dup' : ''}` },
+              filas
+                .slice(0, 40)
+                .map((f) =>
                   h(
                     'div',
-                    { class: 'csv-fila-info' },
-                    h('div', { class: 'csv-fila-titulo' }, f.descripcion || 'Sin descripción'),
+                    { class: `csv-fila${f.duplicado ? ' csv-dup' : ''}` },
                     h(
                       'div',
-                      { class: 'csv-fila-sub' },
-                      `${f.fecha} · ${f.category || 'Sin categoría'}${f.duplicado ? ' · duplicado' : ''}`,
+                      { class: 'csv-fila-info' },
+                      h('div', { class: 'csv-fila-titulo' }, f.descripcion || 'Sin descripción'),
+                      h(
+                        'div',
+                        { class: 'csv-fila-sub' },
+                        `${f.fecha} · ${f.category || 'Sin categoría'}${f.duplicado ? ' · duplicado' : ''}`,
+                      ),
                     ),
+                    monto(f.type === 'expense' ? -f.amount : f.amount),
                   ),
-                  monto(f.type === 'expense' ? -f.amount : f.amount),
                 ),
-              ),
             )
           : null,
         nuevos > 0
@@ -610,11 +908,13 @@ export function crearIngestaUI(ctx, recursos) {
                   await ctx.guardar();
                   textoCsvActual = '';
                   analisisActual = null;
-                  avisar(`${r.importados} movimiento(s) importados del extracto.`);
+                  avisar(
+                    `${pl(r.importados, 'movimiento importado', 'movimientos importados')} del extracto.`,
+                  );
                   ctx.renderAll();
                 }),
               },
-              `Importar ${nuevos} movimiento${nuevos === 1 ? '' : 's'}`,
+              `Importar ${pl(nuevos, 'movimiento', 'movimientos')}`,
             )
           : null,
       );
@@ -629,6 +929,9 @@ export function crearIngestaUI(ctx, recursos) {
       const f = e.target.files?.[0];
       e.target.value = '';
       if (!f) return;
+      // Se valida antes de leerlo: un archivo enorme congelaría el navegador.
+      if (f.size > MAX_CSV_BYTES)
+        throw new Error('El archivo pesa más de 5 MB. Exporta un rango de fechas más corto.');
       textoCsvActual = await f.text();
       pintarPreview();
     });
@@ -651,8 +954,18 @@ export function crearIngestaUI(ctx, recursos) {
         'Ideal para cobros que no llegan por correo (4×1000, cuota de manejo, billeteras o extractos mensuales). Detecta y evita duplicados.',
       ),
       campo('Cuenta o tarjeta del extracto', medioCsv),
-      h('label', { class: 'campo-check' }, invertir, 'Invertir signo (extractos de tarjeta con compras positivas)'),
-      h('label', { class: 'campo-check' }, comoPendiente, 'Dejar en "Pendientes" para revisar antes de confirmar'),
+      h(
+        'label',
+        { class: 'campo-check' },
+        invertir,
+        'Invertir signo (extractos de tarjeta con compras positivas)',
+      ),
+      h(
+        'label',
+        { class: 'campo-check' },
+        comoPendiente,
+        'Dejar en "Pendientes" para revisar antes de confirmar',
+      ),
       archivoCsv,
       h('button', { class: 'btn-ghost', onclick: () => archivoCsv.click() }, 'Seleccionar archivo CSV'),
       zonaPreview,
@@ -674,7 +987,9 @@ export function crearIngestaUI(ctx, recursos) {
     const token = h('input', {
       type: 'password',
       value: '',
-      placeholder: c.token ? `Guardado (termina en ${c.token.slice(-4)})` : 'Token de al menos 32 caracteres',
+      placeholder: c.token
+        ? 'Token guardado (escribe uno nuevo para cambiarlo)'
+        : 'Token de al menos 32 caracteres',
       autocomplete: 'off',
     });
     const intervalo = selector(
@@ -729,7 +1044,7 @@ export function crearIngestaUI(ctx, recursos) {
       Object.assign(c, nueva, { activa: true });
       await ctx.guardar();
       programar();
-      avisar(`Conectado. ${r.pendientes ?? 0} mensaje(s) en espera.`);
+      avisar(`Conectado. ${pl(r.pendientes ?? 0, 'mensaje', 'mensajes')} en espera.`);
       await sincronizarAhora();
       ctx.renderAll();
     });

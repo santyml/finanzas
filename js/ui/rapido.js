@@ -19,8 +19,8 @@ import { registrarDiferida } from '../services/ingesta.js';
 export function crearRapidoUI(ctx, recursos) {
   const accion = (fn) => seguro(fn, ctx.toast);
   const hoy = () => diaBogota();
-  let mostrarFormAtajo = false;
   let mostrarFormFijo = false;
+  let editandoFijoId = null;
 
   /** Genera pendientes de los gastos fijos cuyo día de cobro ya llegó este mes. */
   async function generarFijosSiToca() {
@@ -29,7 +29,9 @@ export function crearRapidoUI(ctx, recursos) {
     const { cantidad } = generarPendientesFijos(datos, hoy(), () => ctx.uid('m'));
     if (cantidad > 0) {
       await ctx.guardar();
-      ctx.toast(`${cantidad} cobro${cantidad === 1 ? '' : 's'} fijo${cantidad === 1 ? '' : 's'} listo${cantidad === 1 ? '' : 's'} en Por revisar`);
+      ctx.toast(
+        `${cantidad} cobro${cantidad === 1 ? '' : 's'} fijo${cantidad === 1 ? '' : 's'} listo${cantidad === 1 ? '' : 's'} en Por revisar`,
+      );
     }
     return cantidad;
   }
@@ -54,16 +56,51 @@ export function crearRapidoUI(ctx, recursos) {
     return '';
   }
 
+  function camposClasificacion(datos, inicial, categoriaDefault) {
+    const tipo = selector(
+      [
+        ['expense', 'Gasto'],
+        ['income', 'Ingreso'],
+      ],
+      inicial?.tipo ?? 'expense',
+    );
+    const cat = selector([]);
+    const cargarCategorias = (actual) => {
+      const lista = tipo.value === 'income' ? CATEGORIAS_INGRESO : CATEGORIAS_GASTO;
+      const opciones = actual && !lista.includes(actual) ? [...lista, actual] : lista;
+      cat.replaceChildren(...opciones.map((c) => h('option', { value: c, selected: c === actual }, c)));
+    };
+    cargarCategorias(inicial?.categoria ?? categoriaDefault);
+    tipo.onchange = () => cargarCategorias();
+    const opciones = opcionesMedios(datos);
+    let seleccionado = opciones[1]?.[0] ?? '';
+    if (inicial) {
+      seleccionado = inicial.tarjetaId
+        ? `t:${inicial.tarjetaId}`
+        : inicial.accountId
+          ? `c:${inicial.accountId}`
+          : '';
+      if (!opciones.some(([v]) => v === seleccionado)) {
+        opciones.push([
+          seleccionado,
+          nombreMedio(datos, inicial.accountId, inicial.tarjetaId) || 'Medio anterior',
+        ]);
+      }
+    }
+    return { tipo, cat, medio: selector(opciones, seleccionado) };
+  }
+
   function renderRapido() {
     const datos = ctx.datos();
     const entrada = h('input', {
       type: 'text',
       id: 'entradaRapidaInput',
       'aria-label': 'Gasto o ingreso rápido en una línea',
-      placeholder: 'Ej: 18500 almuerzo efectivo · 35k uber nequi · +450k venta',
+      placeholder: '18.500 almuerzo efectivo',
       autocomplete: 'off',
     });
     const preview = h('div', { class: 'rapido-preview', hidden: true });
+    const panelAtajo = h('div');
     let ultimoParse = null;
 
     const actualizarPreview = () => {
@@ -88,7 +125,7 @@ export function crearRapidoUI(ctx, recursos) {
       const etiqueta = [
         r.comercio || r.categoriaSugerida,
         r.categoriaSugerida,
-        medio,
+        medio ? (r.cuentaDetectada ? medio : `Sugerida: ${medio}`) : 'Sin cuenta (solo estadísticas)',
         r.cuotas > 1 ? `${r.cuotas} cuotas` : '',
         r.date !== hoy() ? r.date : '',
       ]
@@ -96,11 +133,32 @@ export function crearRapidoUI(ctx, recursos) {
         .join(' · ');
       preview.replaceChildren(
         h('span', {}, etiqueta),
-        h('b', { class: `monto ${r.type === 'income' ? 'income' : 'expense'}` }, `${r.type === 'income' ? '+' : '−'}${formatear(r.amount)}`),
+        h(
+          'b',
+          { class: `monto ${r.type === 'income' ? 'income' : 'expense'}` },
+          `${r.type === 'income' ? '+' : '−'}${formatear(r.amount)}`,
+        ),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'btn-mini',
+            onclick: () =>
+              abrirFormAtajo({
+                nombre: r.comercio || r.categoriaSugerida,
+                monto: r.amount,
+                tipo: r.type,
+                categoria: r.categoriaSugerida,
+                accountId: r.accountId,
+                tarjetaId: r.tarjetaId,
+              }),
+          },
+          'Guardar atajo',
+        ),
       );
     };
 
-    const guardarRapido = accion(async () => {
+    const guardarRapido = accion(async (desdeTeclado = false) => {
       actualizarPreview();
       if (!ultimoParse) throw new Error('Escribe al menos un monto, ej: 15000 almuerzo efectivo');
       const r = ultimoParse;
@@ -119,24 +177,26 @@ export function crearRapidoUI(ctx, recursos) {
         origen: 'manual',
         estado: 'confirmado',
         fuentes: [],
-        esCuota: false,
+        esCuota: r.cuotas > 1,
+        cuotaInfo: r.cuotas > 1 ? { nCuotas: r.cuotas } : null,
       };
       d.transactions.push(mov);
       if (mov.tarjetaId && r.cuotas > 1) {
-        registrarDiferida(d, mov, r.cuotas, () => ctx.uid('cd'));
+        registrarDiferida(d, mov, () => ctx.uid('cd'));
       }
       await ctx.guardar();
       entrada.value = '';
       ultimoParse = null;
       ctx.toast(`${r.type === 'income' ? 'Ingreso' : 'Gasto'} de ${formatear(r.amount)} guardado`);
       ctx.renderAll();
+      if (desdeTeclado) document.getElementById('entradaRapidaInput')?.focus();
     });
 
     entrada.addEventListener('input', actualizarPreview);
     entrada.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
-        guardarRapido();
+        guardarRapido(true);
       }
     });
 
@@ -144,18 +204,32 @@ export function crearRapidoUI(ctx, recursos) {
     const plantillas = datos.plantillas ?? [];
     const usarPlantilla = (p) =>
       accion(async () => {
-        const montoFinal = p.monto;
-        if (!montoFinal) {
-          entrada.value = `${p.nombre} `;
-          entrada.focus();
-          ctx.toast('Escribe el monto y pulsa Guardar');
-          return;
+        async function registrar(montoFinal) {
+          const mov = movimientoDesdePlantilla(p, {
+            id: ctx.uid('m'),
+            fecha: hoy(),
+            montoOverride: montoFinal,
+          });
+          ctx.datos().transactions.push(mov);
+          await ctx.guardar();
+          ctx.toast(`${p.nombre}: ${formatear(mov.amount)} guardado`);
+          ctx.renderAll();
         }
-        const mov = movimientoDesdePlantilla(p, { id: ctx.uid('m'), fecha: hoy(), montoOverride: montoFinal });
-        ctx.datos().transactions.push(mov);
-        await ctx.guardar();
-        ctx.toast(`${p.nombre}: ${formatear(mov.amount)} guardado`);
-        ctx.renderAll();
+        if (p.monto) return registrar(p.monto);
+        const importe = entradaMonto({ placeholder: 'Monto (COP)' });
+        panelAtajo.replaceChildren(
+          campo(`Monto para ${p.nombre}`, importe),
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'btn-accent',
+              onclick: accion(() => registrar(importe.value)),
+            },
+            'Guardar',
+          ),
+        );
+        importe.focus();
       });
 
     const borrarPlantilla = (id) =>
@@ -166,26 +240,14 @@ export function crearRapidoUI(ctx, recursos) {
         ctx.renderAll();
       });
 
-    const formAtajo = () => {
-      if (!mostrarFormAtajo) return null;
-      const nombre = h('input', { type: 'text', placeholder: 'Ej: Almuerzo, Pasaje, Café' });
-      const montoIn = entradaMonto('Monto (COP)');
-      const tipo = selector(
-        [
-          ['expense', 'Gasto'],
-          ['income', 'Ingreso'],
-        ],
-        'expense',
-      );
-      const cat = selector(
-        CATEGORIAS_GASTO.map((c) => [c, c]),
-        CATEGORIAS_GASTO[0],
-      );
-      tipo.onchange = () => {
-        const lista = tipo.value === 'income' ? CATEGORIAS_INGRESO : CATEGORIAS_GASTO;
-        cat.replaceChildren(...lista.map((c) => h('option', { value: c }, c)));
-      };
-      const medio = selector(opcionesMedios(datos), opcionesMedios(datos)[1]?.[0] ?? '');
+    function abrirFormAtajo(inicial) {
+      const nombre = h('input', {
+        type: 'text',
+        placeholder: 'Ej: Almuerzo, Pasaje, Café',
+        value: inicial?.nombre,
+      });
+      const montoIn = entradaMonto({ placeholder: 'Monto (COP)', value: inicial?.monto });
+      const { tipo, cat, medio } = camposClasificacion(datos, inicial, CATEGORIAS_GASTO[0]);
       const guardar = accion(async () => {
         const v = medio.value;
         const nueva = validarPlantilla({
@@ -199,29 +261,36 @@ export function crearRapidoUI(ctx, recursos) {
         });
         ctx.datos().plantillas ??= [];
         ctx.datos().plantillas.push(nueva);
-        mostrarFormAtajo = false;
         await ctx.guardar();
         ctx.toast('Atajo guardado');
         ctx.renderAll();
       });
-      return h(
-        'div',
-        { class: 'formulario separador-bloque' },
-        campo('Nombre del atajo', nombre),
-        campo('Tipo', tipo),
-        campo('Monto habitual', montoIn),
-        campo('Categoría', cat),
-        campo('Cuenta o tarjeta', medio),
-        h('button', { class: 'btn-accent', onclick: guardar }, 'Guardar atajo'),
+      panelAtajo.replaceChildren(
+        h(
+          'div',
+          { class: 'formulario separador-bloque' },
+          campo('Nombre del atajo', nombre),
+          campo('Tipo', tipo),
+          campo('Monto habitual', montoIn),
+          campo('Categoría', cat),
+          campo('Cuenta o tarjeta', medio),
+          h('button', { class: 'btn-accent', onclick: guardar }, 'Guardar atajo'),
+          h(
+            'button',
+            { type: 'button', class: 'btn-ghost', onclick: () => panelAtajo.replaceChildren() },
+            'Cancelar',
+          ),
+        ),
       );
-    };
+      nombre.focus();
+    }
 
     /* --- Cuadre de efectivo --- */
     const cuentaEfectivo = datos.accounts.find((a) => a.tipo === 'efectivo' || a.type === 'Efectivo');
     const bloqueEfectivo = () => {
       if (!cuentaEfectivo) return null;
       const actual = saldoCuenta(cuentaEfectivo, datos.transactions);
-      const realIn = entradaMonto('¿Cuánto tienes en efectivo ahora?');
+      const realIn = entradaMonto({ placeholder: 'Monto (COP)' });
       const cuadrar = accion(async () => {
         if (realIn.value === '') throw new Error('Escribe cuánto efectivo tienes ahora');
         const res = calcularAjusteEfectivo(ctx.datos(), aEntero(realIn.value), {
@@ -243,17 +312,64 @@ export function crearRapidoUI(ctx, recursos) {
         ctx.renderAll();
       });
       return h(
-        'div',
-        { class: 'cuadre-fila' },
-        h('span', { class: 'nota con-cifras' }, `${cuentaEfectivo.name}: ${formatear(actual)}`),
-        realIn,
-        h('button', { class: 'btn-ghost', onclick: cuadrar }, 'Cuadrar efectivo'),
+        'details',
+        { class: 'detalle' },
+        h('summary', {}, h('span', {}, 'Cuadrar efectivo · ', h('span', { class: 'con-cifras' }, formatear(actual)))),
+        h(
+          'div',
+          { class: 'cuadre-fila' },
+          campo('¿Cuánto tienes en efectivo ahora?', realIn),
+          h('button', { class: 'btn-ghost', onclick: cuadrar }, 'Cuadrar'),
+        ),
       );
     };
 
+    const filaAtajos = h('div', { class: 'atajos-grid' });
+    function mostrarChips(editando) {
+      filaAtajos.replaceChildren(
+        ...plantillas.map((p) =>
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'atajo-chip',
+              onclick: editando ? borrarPlantilla(p.id) : usarPlantilla(p),
+              'aria-label': editando ? `Eliminar atajo ${p.nombre}` : null,
+            },
+            p.nombre,
+            editando
+              ? icono('cerrar')
+              : p.monto > 0
+                ? h('span', { class: 'atajo-monto monto' }, formatear(p.monto))
+                : null,
+          ),
+        ),
+        h(
+          'button',
+          { type: 'button', class: 'atajo-chip atajo-chip--nuevo', onclick: () => abrirFormAtajo() },
+          icono('sumar'),
+          'Nuevo',
+        ),
+      );
+    }
+    mostrarChips(false);
+    let editandoAtajos = false;
+    const editar = h(
+      'button',
+      {
+        type: 'button',
+        class: 'enlace',
+        onclick: () => {
+          editandoAtajos = !editandoAtajos;
+          editar.textContent = editandoAtajos ? 'Listo' : 'Editar';
+          mostrarChips(editandoAtajos);
+        },
+      },
+      'Editar',
+    );
     montar(
       'vistaRapido',
-      encabezado('Registro rápido', 'sin correo · 1 línea'),
+      encabezado('Registro rápido'),
       h(
         'div',
         { class: 'card rapido-card' },
@@ -261,54 +377,16 @@ export function crearRapidoUI(ctx, recursos) {
           'div',
           { class: 'rapido-fila' },
           entrada,
-          h('button', { class: 'btn-accent', onclick: guardarRapido, 'aria-label': 'Guardar rápido' }, icono('rayo')),
-        ),
-        preview,
-        plantillas.length
-          ? h(
-              'div',
-              { class: 'atajos-grid' },
-              plantillas.map((p) =>
-                h(
-                  'div',
-                  { class: 'atajo-chip' },
-                  h(
-                    'span',
-                    { role: 'button', tabindex: '0', onclick: () => usarPlantilla(p) },
-                    `${p.nombre} `,
-                    p.monto > 0 ? h('span', { class: 'atajo-monto monto' }, formatear(p.monto)) : null,
-                  ),
-                  h(
-                    'button',
-                    {
-                      type: 'button',
-                      class: 'atajo-chip-borrar',
-                      'aria-label': `Eliminar atajo ${p.nombre}`,
-                      onclick: () => borrarPlantilla(p.id),
-                    },
-                    '×',
-                  ),
-                ),
-              ),
-            )
-          : null,
-        h(
-          'div',
-          { class: 'extra-toggle-row' },
           h(
             'button',
-            {
-              type: 'button',
-              class: 'enlace',
-              onclick: () => {
-                mostrarFormAtajo = !mostrarFormAtajo;
-                renderRapido();
-              },
-            },
-            mostrarFormAtajo ? '− cerrar atajo' : '+ agregar atajo de 1 toque',
+            { class: 'btn-accent', onclick: () => guardarRapido(), 'aria-label': 'Guardar rápido' },
+            icono('enviar'),
           ),
         ),
-        formAtajo(),
+        preview,
+        h('div', { class: 'atajos-cabecera' }, 'Atajos', plantillas.length ? editar : null),
+        filaAtajos,
+        panelAtajo,
         bloqueEfectivo(),
       ),
     );
@@ -321,36 +399,27 @@ export function crearRapidoUI(ctx, recursos) {
 
     const formFijo = () => {
       if (!mostrarFormFijo) return null;
-      const nombre = h('input', { type: 'text', placeholder: 'Ej: Arriendo, Internet, Plan celular' });
-      const montoIn = entradaMonto('Monto habitual (COP)');
+      const actual = lista.find((f) => f.id === editandoFijoId);
+      const nombre = h('input', {
+        type: 'text',
+        placeholder: 'Ej: Arriendo, Internet, Plan celular',
+        value: actual?.nombre,
+      });
+      const montoIn = entradaMonto({ placeholder: 'Monto habitual (COP)', value: actual?.monto });
       const diaIn = h('input', {
         type: 'number',
         inputmode: 'numeric',
         min: '1',
         max: '31',
-        value: '1',
+        value: actual?.diaMes ?? '1',
         placeholder: 'Día del mes (1-31)',
       });
-      const tipo = selector(
-        [
-          ['expense', 'Gasto fijo'],
-          ['income', 'Ingreso fijo'],
-        ],
-        'expense',
-      );
-      const cat = selector(
-        CATEGORIAS_GASTO.map((c) => [c, c]),
-        'Servicios',
-      );
-      tipo.onchange = () => {
-        const cats = tipo.value === 'income' ? CATEGORIAS_INGRESO : CATEGORIAS_GASTO;
-        cat.replaceChildren(...cats.map((c) => h('option', { value: c }, c)));
-      };
-      const medio = selector(opcionesMedios(datos), opcionesMedios(datos)[1]?.[0] ?? '');
+      const { tipo, cat, medio } = camposClasificacion(datos, actual, 'Servicios');
       const guardar = accion(async () => {
         const v = medio.value;
         const fijo = validarGastoFijo({
-          id: ctx.uid('fj'),
+          ...actual,
+          id: actual?.id ?? ctx.uid('fj'),
           nombre: nombre.value,
           tipo: tipo.value,
           monto: aEntero(montoIn.value),
@@ -359,12 +428,16 @@ export function crearRapidoUI(ctx, recursos) {
           accountId: v.startsWith('c:') ? v.slice(2) : null,
           tarjetaId: v.startsWith('t:') ? v.slice(2) : null,
         });
-        ctx.datos().gastosFijos ??= [];
-        ctx.datos().gastosFijos.push(fijo);
-        generarPendientesFijos(ctx.datos(), hoy(), () => ctx.uid('m'));
+        if (actual) Object.assign(actual, fijo);
+        else {
+          ctx.datos().gastosFijos ??= [];
+          ctx.datos().gastosFijos.push(fijo);
+          generarPendientesFijos(ctx.datos(), hoy(), () => ctx.uid('m'));
+        }
+        editandoFijoId = null;
         mostrarFormFijo = false;
         await ctx.guardar();
-        ctx.toast('Gasto fijo programado');
+        ctx.toast(actual ? 'Gasto fijo actualizado' : 'Gasto fijo programado');
         ctx.renderAll();
       });
       return h(
@@ -382,34 +455,44 @@ export function crearRapidoUI(ctx, recursos) {
 
     montar(
       'vistaFijos',
-      encabezado('Gastos fijos programados', 'sin correo'),
+      encabezado('Gastos fijos programados'),
       h(
         'div',
         { class: 'card' },
-        h(
-          'p',
-          { class: 'nota' },
-          'Cuando llega el día de cobro aparecen solos en Movimientos → Por revisar para confirmar con 1 toque (o ajustar el monto si varió).',
-        ),
+        h('p', { class: 'nota' }, 'El día del cobro aparecen en Por revisar para confirmarlos con un toque.'),
         lista.length
           ? lista.map((f) =>
               h(
                 'div',
-                { class: 'fijo-fila' },
+                { class: f.activo === false ? 'fijo-fila pausado' : 'fijo-fila' },
                 h(
                   'div',
                   { class: 'fijo-info' },
                   h('b', {}, f.nombre),
+                  f.activo === false ? h('span', { class: 'chip' }, 'Pausado') : null,
                   h(
                     'div',
                     { class: 'nota' },
-                    `Día ${f.diaMes} · ${f.categoria}${nombreMedio(datos, f.accountId, f.tarjetaId) ? ` · ${nombreMedio(datos, f.accountId, f.tarjetaId)}` : ''}${f.activo === false ? ' · pausado' : ''}`,
+                    `Día ${f.diaMes} · ${f.categoria}${nombreMedio(datos, f.accountId, f.tarjetaId) ? ` · ${nombreMedio(datos, f.accountId, f.tarjetaId)}` : ''}`,
                   ),
                 ),
+                monto(f.tipo === 'income' ? f.monto : -f.monto),
                 h(
                   'div',
                   { class: 'fijo-acciones' },
-                  monto(f.tipo === 'income' ? f.monto : -f.monto),
+                  h(
+                    'button',
+                    {
+                      class: 'btn-mini',
+                      onclick: () => {
+                        editandoFijoId = f.id;
+                        mostrarFormFijo = true;
+                        renderFijos();
+                      },
+                    },
+                    icono('editar'),
+                    'Editar',
+                  ),
                   h(
                     'button',
                     {
@@ -420,7 +503,8 @@ export function crearRapidoUI(ctx, recursos) {
                         ctx.renderAll();
                       }),
                     },
-                    f.activo === false ? 'Activar' : 'Pausar',
+                    icono(f.activo === false ? 'reanudar' : 'pausa'),
+                    f.activo === false ? 'Reanudar' : 'Pausar',
                   ),
                   h(
                     'button',
@@ -429,10 +513,15 @@ export function crearRapidoUI(ctx, recursos) {
                       onclick: accion(async () => {
                         if (!(await ctx.preguntar(`¿Eliminar el gasto fijo "${f.nombre}"?`))) return;
                         ctx.datos().gastosFijos = ctx.datos().gastosFijos.filter((x) => x.id !== f.id);
+                        if (editandoFijoId === f.id) {
+                          editandoFijoId = null;
+                          mostrarFormFijo = false;
+                        }
                         await ctx.guardar();
                         ctx.renderAll();
                       }),
                     },
+                    icono('eliminar'),
                     'Eliminar',
                   ),
                 ),
@@ -459,6 +548,7 @@ export function crearRapidoUI(ctx, recursos) {
               class: 'enlace',
               onclick: () => {
                 mostrarFormFijo = !mostrarFormFijo;
+                editandoFijoId = null;
                 renderFijos();
               },
             },

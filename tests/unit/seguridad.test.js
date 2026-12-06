@@ -1,7 +1,112 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as seguridad from '../../js/services/seguridad.js';
-import { cifrar, descifrar, exportable } from '../../js/services/backup.js';
+import {
+  cifrar,
+  descifrar,
+  exportable,
+  prepararRestauracion,
+  validarCopia,
+} from '../../js/services/backup.js';
+import { migrar } from '../../js/services/migraciones.js';
+import { celdaCsv } from '../../js/services/exportacion.js';
+import { estadisticasMes } from '../../js/domain/movimientos.js';
+import { plural, fechaCorta } from '../../js/domain/fechas.js';
+
+test('copia: comprueba el tipo de cada colección y exige ajustes planos', () => {
+  for (const campo of [
+    'accounts',
+    'pockets',
+    'transactions',
+    'goals',
+    'investments',
+    'reports',
+    'tarjetas',
+    'ciclos',
+    'comprasDiferidas',
+    'deudas',
+    'ingesta',
+    'reglas',
+    'reglasParser',
+    'presupuestos',
+    'gastosFijos',
+    'plantillas',
+    'log',
+  ]) {
+    assert.throws(() => prepararRestauracion({}, { [campo]: {} }, migrar), /no es una lista/);
+  }
+  for (const settings of [null, [], false, new Date()]) {
+    assert.throws(() => validarCopia({ settings }), /settings/);
+  }
+});
+
+test('restauración: conserva solo la seguridad del dispositivo, sin modificar los originales', () => {
+  const settings = {
+    pinHash: 'h',
+    pinSal: 's',
+    pinIteraciones: 310000,
+    pinIntentos: 2,
+    pinBloqueoHasta: 50,
+    biometria: { id: 'local' },
+    bloqueoAutoMin: 0,
+    bloquearAlOcultar: false,
+    segundosGraciaOculto: 0,
+    ingesta: { url: 'url local', token: 'token local' },
+  };
+  const copia = {
+    settings: {
+      ...Object.fromEntries(Object.keys(settings).map((k) => [k, 'importado'])),
+      apiKey: 'clave',
+      ingesta: { token: 'externo', url: 'externa', activa: true },
+    },
+    reports: [
+      JSON.parse('{"aiHtml":"html","datos":[{"__proto__":1,"constructor":2,"prototype":3,"valor":4}]}'),
+    ],
+  };
+  const originales = structuredClone({ settings, copia });
+  const resultado = prepararRestauracion({ settings }, copia, migrar);
+  assert.deepEqual(resultado.reports, [{ datos: [{ valor: 4 }] }]);
+  for (const clave of Object.keys(settings)) {
+    if (clave !== 'ingesta') assert.deepEqual(resultado.settings[clave], settings[clave]);
+  }
+  assert.deepEqual(resultado.settings.ingesta, { ...settings.ingesta, activa: true });
+  assert.ok(!Object.hasOwn(resultado.settings, 'apiKey'));
+  resultado.settings.biometria.id = 'cambiado';
+  assert.deepEqual({ settings, copia }, originales);
+  const sinSeguridad = prepararRestauracion({}, copia, migrar).settings;
+  for (const clave of Object.keys(settings)) {
+    if (clave !== 'ingesta') assert.ok(!Object.hasOwn(sinSeguridad, clave));
+  }
+  assert.deepEqual(sinSeguridad.ingesta, { activa: true });
+});
+
+test('CSV: trata fórmulas ocultas como texto y omite celdas compuestas', () => {
+  for (const valor of ['  =1', '\0\t+1', '\u001f-2', '\u00a0@x']) assert.equal(celdaCsv(valor), `'${valor}`);
+  assert.equal(celdaCsv('\r=1,2'), `"'\r=1,2"`);
+  assert.equal(celdaCsv(['=1']), '');
+  assert.equal(celdaCsv({ toString: '=1' }), '');
+});
+
+test('categorías: los nombres heredados se acumulan como cualquier gasto', () => {
+  const tx = ['constructor', '__proto__', 'constructor'].map((category) => ({
+    type: 'expense',
+    amount: 5,
+    date: '2026-12-05',
+    category,
+  }));
+  const { byCategory } = estadisticasMes(tx, '2026-12');
+  assert.equal(byCategory.constructor, 10);
+  assert.equal(byCategory.__proto__, 5);
+});
+
+test('plural y fecha corta en español', () => {
+  assert.equal(plural(1, 'día', 'días'), '1 día');
+  assert.equal(plural('-1', 'día', 'días'), '-1 día');
+  assert.equal(plural(5, 'movimiento', 'movimientos'), '5 movimientos');
+  assert.equal(fechaCorta('2026-12-05'), '5 de dic');
+  assert.equal(fechaCorta('2024-02-29'), '29 de feb');
+  for (const dia of ['2026-02-29', '2026-2-01', null]) assert.equal(fechaCorta(dia), dia ?? '');
+});
 
 test('igualdad: contenido completo, longitudes distintas y bytes cero', () => {
   for (const [a, b, esperado] of [

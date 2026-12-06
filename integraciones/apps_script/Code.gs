@@ -302,7 +302,9 @@ function archivarFilas_() {
     if (quedan.length) {
       // Texto plano en la columna del mensaje: uno que empiece por "=" no debe volverse fórmula.
       hoja.getRange(2, COL.texto + 1, quedan.length, 1).setNumberFormat('@');
-      hoja.getRange(2, 1, quedan.length, COLUMNAS.length).setValues(quedan);
+      hoja.getRange(2, 1, quedan.length, COLUMNAS.length).setValues(quedan.map(function (fila) {
+        return fila.map(literalHoja_);
+      }));
     }
     Logger.log('Archivadas ' + (filas.length - quedan.length) + ' filas.');
   });
@@ -336,6 +338,10 @@ function leerFilas_() {
   return n > 0 ? hoja.getRange(2, 1, n, COLUMNAS.length).getValues() : [];
 }
 
+function literalHoja_(v) {
+  return typeof v === 'string' && /^\s*[=+\-@]/.test(v) ? "'" + v : v;
+}
+
 /** Agrega la fila si su messageId no existe; devuelve el rowId (nuevo o existente). */
 function agregarFila_(fuente, messageId, fecha, senderTag, texto) {
   return conBloqueo_(function () {
@@ -346,7 +352,7 @@ function agregarFila_(fuente, messageId, fecha, senderTag, texto) {
     }
     const rowId = 'r_' + ('000000' + siguienteNumero_(filas)).slice(-6);
     // El apóstrofo inicial evita que la hoja interprete el texto como fórmula.
-    hoja.appendRow([rowId, fuente, messageId, aIso_(fecha), senderTag, "'" + texto, 'nuevo', '']);
+    hoja.appendRow([rowId, fuente, messageId, aIso_(fecha), senderTag, texto, 'nuevo', ''].map(literalHoja_));
     return rowId;
   });
 }
@@ -464,7 +470,8 @@ function responder_(accion) {
 function exigirToken_(token) {
   const esperado = PropertiesService.getScriptProperties().getProperty('TOKEN') || '';
   // Un token configurado de menos de 32 caracteres no autoriza nada.
-  if (esperado.length < 32 || !igualConstante_(String(token || ''), esperado)) {
+  if (typeof token !== 'string' || token.length < 32 || token.length > 128 ||
+      esperado.length < 32 || esperado.length > 128 || !igualConstante_(token, esperado)) {
     throw new ErrorApi_('unauthorized');
   }
 }

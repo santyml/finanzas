@@ -2,6 +2,18 @@
 
 const OFFSET_BOGOTA_MS = 5 * 3600 * 1000;
 const pad = (n) => String(n).padStart(2, '0');
+const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
+export function plural(n, singular, pluralForma) {
+  return `${n} ${Math.abs(Number(n)) === 1 ? singular : pluralForma}`;
+}
+
+export function fechaCorta(dia) {
+  const texto = String(dia ?? '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(texto)) return texto;
+  const [anio, mes, numero] = texto.split('-').map(Number);
+  return esDiaValido(anio, mes, numero) ? `${numero} de ${MESES_CORTOS[mes - 1]}` : texto;
+}
 
 /** Devuelve `AAAA-MM-DD` del instante dado, visto en Bogotá. */
 export function diaBogota(instante = new Date()) {
@@ -28,7 +40,8 @@ export function isoBogota(instante = new Date()) {
 
 /** ¿Es una fecha de calendario existente? Rechaza 31/02 y similares. */
 export function esDiaValido(a, m, d) {
-  const f = new Date(Date.UTC(a, m - 1, d));
+  const f = new Date(0);
+  f.setUTCFullYear(a, m - 1, d);
   return f.getUTCFullYear() === a && f.getUTCMonth() === m - 1 && f.getUTCDate() === d;
 }
 

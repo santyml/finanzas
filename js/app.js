@@ -7,11 +7,11 @@ import { CATEGORIAS_GASTO, CATEGORIAS_INGRESO } from './domain/categorias.js';
 import { saldoCuenta, estadisticasMes, cuenta as esVigente, textoTasaAhorro } from './domain/movimientos.js';
 import { patrimonio } from './domain/presupuesto.js';
 import { proyeccionCdt } from './domain/deudas.js';
-import { diaBogota } from './domain/fechas.js';
+import { diaBogota, plural } from './domain/fechas.js';
 import { sincronizarCiclos } from './domain/tarjetas.js';
 import { cargar, guardar as guardarDb } from './db.js';
 import { migrar } from './services/migraciones.js';
-import { exportable, validarCopia, cifrar, descifrar, estaCifrado } from './services/backup.js';
+import { exportable, cifrar, descifrar, estaCifrado, prepararRestauracion } from './services/backup.js';
 import { agregados, promptReporte } from './services/reportes.js';
 import { aprender } from './services/categorizacion.js';
 import { registrarDiferida } from './services/ingesta.js';
@@ -88,26 +88,81 @@ import { iconoHtml } from './ui/iconos.js';
     document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
   }
 
+  let sesionDesbloqueada = false;
+  let generacionDatos = 0;
+
+  let toastTimer = null;
   function showToast(msg){
     const t = document.getElementById('toast');
     t.textContent = msg; t.classList.add('show');
-    setTimeout(()=>t.classList.remove('show'), 1800);
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(()=>t.classList.remove('show'), 3600);
+  }
+
+  // ---- Helper accesible de modales: Escape, trampa de foco, clic en velo y retorno de foco ----
+  function abrirModal(overlay, { alCerrar } = {}){
+    const previo = document.activeElement;
+    overlay.classList.add('show');
+    document.body.classList.add('con-modal');
+    const enfocables = ()=>overlay.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]');
+    setTimeout(()=>{ (overlay.querySelector('[autofocus]') || enfocables()[0])?.focus(); }, 0);
+    let cerrado = false;
+    const tecla = (e)=>{
+      if(e.key==='Escape'){ e.preventDefault(); cerrar(); return; }
+      if(e.key==='Tab'){
+        const l = [...enfocables()];
+        if(!l.length) return;
+        const i = l.indexOf(document.activeElement);
+        if(e.shiftKey && i<=0){ e.preventDefault(); l[l.length-1].focus(); }
+        else if(!e.shiftKey && i===l.length-1){ e.preventDefault(); l[0].focus(); }
+      }
+    };
+    const velo = (e)=>{ if(e.target===overlay) cerrar(); };
+    function cerrar(omitirCallback = false){
+      if(cerrado) return;
+      cerrado = true;
+      overlay.classList.remove('show');
+      if(!document.querySelector('.modal-overlay.show')) document.body.classList.remove('con-modal');
+      document.removeEventListener('keydown', tecla);
+      overlay.removeEventListener('click', velo);
+      if(previo && previo.isConnected) previo.focus();
+      if(!omitirCallback) alCerrar?.();
+    }
+    document.addEventListener('keydown', tecla);
+    overlay.addEventListener('click', velo);
+    return cerrar;
   }
 
   // ---- Confirmación genérica (saldo insuficiente, etc.) ----
   let confirmResolver = null;
+  let cerrarConfirmModal = null;
   function askConfirm(text){
+    if(confirmResolver){
+      const prev = confirmResolver; confirmResolver = null;
+      cerrarConfirmModal?.(true); cerrarConfirmModal = null;
+      prev(false);
+    }
+    const overlay = document.getElementById('confirmOverlay');
     document.getElementById('confirmText').textContent = text;
-    document.getElementById('confirmOverlay').classList.add('show');
-    return new Promise(resolve=>{ confirmResolver = resolve; });
+    return new Promise(resolve=>{
+      confirmResolver = resolve;
+      cerrarConfirmModal = abrirModal(overlay, {
+        alCerrar: ()=>{
+          const fn = confirmResolver; confirmResolver = null; cerrarConfirmModal = null;
+          if(fn) fn(false);
+        }
+      });
+    });
   }
   document.getElementById('confirmCancelBtn').addEventListener('click', ()=>{
-    document.getElementById('confirmOverlay').classList.remove('show');
-    if(confirmResolver) confirmResolver(false); confirmResolver = null;
+    const fn = confirmResolver; confirmResolver = null;
+    cerrarConfirmModal?.(true); cerrarConfirmModal = null;
+    if(fn) fn(false);
   });
   document.getElementById('confirmOkBtn').addEventListener('click', ()=>{
-    document.getElementById('confirmOverlay').classList.remove('show');
-    if(confirmResolver) confirmResolver(true); confirmResolver = null;
+    const fn = confirmResolver; confirmResolver = null;
+    cerrarConfirmModal?.(true); cerrarConfirmModal = null;
+    if(fn) fn(true);
   });
 
   // ---- Transferencias vinculadas (abonos y retiros con doble contabilidad) ----
@@ -291,16 +346,15 @@ import { iconoHtml } from './ui/iconos.js';
     return String(str==null?'':str).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/'/g,'&#39;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
   }
   let editModalState = null;
+  let cerrarEditModalFn = null;
 
   function closeEditModal(){
     editModalState = null;
-    document.getElementById('editModalOverlay').classList.remove('show');
+    cerrarEditModalFn?.(true);
+    cerrarEditModalFn = null;
   }
   document.getElementById('editModalCloseBtn').addEventListener('click', closeEditModal);
   document.getElementById('editModalCancelBtn').addEventListener('click', closeEditModal);
-  document.getElementById('editModalOverlay').addEventListener('click', (e)=>{
-    if(e.target.id==='editModalOverlay') closeEditModal();
-  });
 
   function openEditModal(type, id){
     editModalState = { type, id };
@@ -316,7 +370,7 @@ import { iconoHtml } from './ui/iconos.js';
         <div class="modal-field"><label>Tipo</label><select id="editAccType">
           ${opts.map(o=>`<option value="${o}" ${acc.type===o?'selected':''}>${o==='Digital'?'Billetera digital':o}</option>`).join('')}
         </select></div>
-        <div class="modal-field"><label>Saldo inicial (COP)</label><input type="number" id="editAccBalance" value="${acc.startBalance||0}" min="0" step="1000"></div>
+        <div class="modal-field"><label>Saldo inicial (COP)</label><input type="number" id="editAccBalance" value="${escapeAttr(acc.startBalance||0)}" min="0" step="1000"></div>
         <div class="modal-field"><label>Últimos 4 dígitos de la cuenta</label><input type="text" inputmode="numeric" maxlength="4" id="editAccUltimos4" value="${escapeAttr(acc.ultimos4||'')}"></div>
         <div class="modal-field"><label>Últimos 4 de la tarjeta débito (T.Deb, para compras y retiros)</label><input type="text" inputmode="numeric" maxlength="4" id="editAccUltimos4Debito" value="${escapeAttr(acc.ultimos4Debito||'')}"></div>`;
 
@@ -327,7 +381,7 @@ import { iconoHtml } from './ui/iconos.js';
       fieldsEl.innerHTML = `
         <div class="modal-field"><label>Nombre</label><input type="text" id="editPocketName" value="${escapeAttr(p.name)}"></div>
         <div class="modal-field"><label>Cuenta asociada</label><select id="editPocketAccount"><option value="">Sin asociar</option>${accOptions}</select></div>
-        <div class="modal-field"><label>Saldo inicial (COP) — antes de abonos/retiros registrados</label><input type="number" id="editPocketBalance" value="${p.startBalance||0}" min="0" step="1000"></div>`;
+        <div class="modal-field"><label>Saldo inicial (COP) — antes de abonos/retiros registrados</label><input type="number" id="editPocketBalance" value="${escapeAttr(p.startBalance||0)}" min="0" step="1000"></div>`;
 
     } else if(type==='goal'){
       const g = data.goals.find(x=>x.id===id); if(!g) return;
@@ -336,8 +390,8 @@ import { iconoHtml } from './ui/iconos.js';
       const invOpts = data.investments.map(i=>`<label><input type="checkbox" class="edit-goal-investment-check" value="${escapeAttr(i.id)}" ${(g.investmentIds||[]).includes(i.id)?'checked':''}> ${escapeAttr(i.entity)} — ${formatCOP(investmentTotal(i))}</label>`).join('') || '<div class="empty vacio-compacto">No hay CDT registrados.</div>';
       fieldsEl.innerHTML = `
         <div class="modal-field"><label>Nombre</label><input type="text" id="editGoalName" value="${escapeAttr(g.name)}"></div>
-        <div class="modal-field"><label>Monto objetivo (COP)</label><input type="number" id="editGoalTarget" value="${g.target}" min="0" step="10000"></div>
-        <div class="modal-field"><label>Fecha objetivo</label><input type="date" id="editGoalDate" value="${g.targetDate||''}"></div>
+        <div class="modal-field"><label>Monto objetivo (COP)</label><input type="number" id="editGoalTarget" value="${escapeAttr(g.target)}" min="0" step="10000"></div>
+        <div class="modal-field"><label>Fecha objetivo</label><input type="date" id="editGoalDate" value="${escapeAttr(g.targetDate||'')}"></div>
         <div class="modal-field goal-source-box">
           <div class="goal-source-title">¿Qué dinero cuenta para esta meta?</div>
           <label><input type="checkbox" id="editGoalIncludeContributions" ${g.includeContributions!==false?'checked':''}> Abonos manuales</label>
@@ -352,10 +406,10 @@ import { iconoHtml } from './ui/iconos.js';
       titleEl.textContent = 'Editar CDT';
       fieldsEl.innerHTML = `
         <div class="modal-field"><label>Entidad</label><input type="text" id="editInvEntity" value="${escapeAttr(inv.entity)}"></div>
-        <div class="modal-field"><label>Monto invertido (COP)</label><input type="number" id="editInvAmount" value="${inv.amount}" min="0" step="10000"></div>
-        <div class="modal-field"><label>Tasa EA (%)</label><input type="number" id="editInvRate" value="${inv.rate}" min="0" step="0.01"></div>
-        <div class="modal-field"><label>Plazo (meses)</label><input type="number" id="editInvTerm" value="${inv.termMonths}" min="1" step="1"></div>
-        <div class="modal-field"><label>Fecha de apertura</label><input type="date" id="editInvStart" value="${inv.startDate}"></div>`;
+        <div class="modal-field"><label>Monto invertido (COP)</label><input type="number" id="editInvAmount" value="${escapeAttr(inv.amount)}" min="0" step="10000"></div>
+        <div class="modal-field"><label>Tasa EA (%)</label><input type="number" id="editInvRate" value="${escapeAttr(inv.rate)}" min="0" step="0.01"></div>
+        <div class="modal-field"><label>Plazo (meses)</label><input type="number" id="editInvTerm" value="${escapeAttr(inv.termMonths)}" min="1" step="1"></div>
+        <div class="modal-field"><label>Fecha de apertura</label><input type="date" id="editInvStart" value="${escapeAttr(inv.startDate)}"></div>`;
 
     } else if(type==='transaction'){
       const t = data.transactions.find(x=>x.id===id); if(!t) return;
@@ -364,11 +418,11 @@ import { iconoHtml } from './ui/iconos.js';
         const listId = t.type==='income' ? 'incomeCategoryList' : 'expenseCategoryList';
         const accOptions = '<option value="">Sin cuenta asociada</option>' + data.accounts.map(a=>`<option value="${escapeAttr(a.id)}" ${t.accountId===a.id?'selected':''}>${escapeAttr(a.name)}</option>`).join('');
         fieldsEl.innerHTML = `
-          <div class="modal-field"><label>Monto (COP)</label><input type="number" id="editTxAmount" value="${t.amount}" min="0" step="1000"></div>
+          <div class="modal-field"><label>Monto (COP)</label><input type="number" id="editTxAmount" value="${escapeAttr(t.amount)}" min="0" step="1000"></div>
           <div class="modal-field"><label>Categoría</label><input type="text" id="editTxCategory" list="${listId}" value="${escapeAttr(t.category||'')}"></div>
           <div class="modal-field"><label>Comercio</label><input type="text" id="editTxComercio" value="${escapeAttr(t.comercio||'')}" autocomplete="off"></div>
           <div class="modal-field"><label>Cuenta</label><select id="editTxAccount">${accOptions}</select></div>
-          <div class="modal-field"><label>Fecha</label><input type="date" id="editTxDate" value="${t.date}"></div>
+          <div class="modal-field"><label>Fecha</label><input type="date" id="editTxDate" value="${escapeAttr(t.date)}"></div>
           <div class="modal-field"><label>Nota</label><textarea id="editTxNote">${escapeAttr(t.note||'')}</textarea></div>`;
       } else {
         const isAbono = t.type==='transfer_in';
@@ -376,13 +430,16 @@ import { iconoHtml } from './ui/iconos.js';
         titleEl.textContent = esRecurso ? (isAbono ? 'Editar abono' : 'Editar retiro') : 'Editar movimiento';
         fieldsEl.innerHTML = `
           <div class="modal-field" ${esRecurso?'':'hidden'}><label>${isAbono?'Destino':'Origen del retiro'}</label><div class="texto-no-editable">${escapeAttr(targetLabel(t.targetType, t.targetId))} (no editable)</div></div>
-          <div class="modal-field"><label>Monto (COP)</label><input type="number" id="editTxAmount" value="${t.amount}" min="0" step="1000"></div>
-          <div class="modal-field"><label>Fecha</label><input type="date" id="editTxDate" value="${t.date}"></div>
+          <div class="modal-field"><label>Monto (COP)</label><input type="number" id="editTxAmount" value="${escapeAttr(t.amount)}" min="0" step="1000"></div>
+          <div class="modal-field"><label>Fecha</label><input type="date" id="editTxDate" value="${escapeAttr(t.date)}"></div>
           <div class="modal-field"><label>Nota</label><textarea id="editTxNote">${escapeAttr(t.note||'')}</textarea></div>`;
       }
     }
 
-    document.getElementById('editModalOverlay').classList.add('show');
+    cerrarEditModalFn?.(true);
+    cerrarEditModalFn = abrirModal(document.getElementById('editModalOverlay'), {
+      alCerrar: ()=>{ editModalState = null; cerrarEditModalFn = null; }
+    });
   }
 
   async function saveEditModal(){
@@ -973,12 +1030,24 @@ import { iconoHtml } from './ui/iconos.js';
         if(btn.dataset.act==='edit'){
           openEditModal('transaction', t.id);
         } else if(btn.dataset.act==='del'){
-          const copia = data.transactions.slice();
-          const copiaDiferidas = data.comprasDiferidas.slice();
+          const genAntes = generacionDatos;
+          const eliminadosTx = t.transferencia_id
+            ? data.transactions.filter(x=>x.transferencia_id===t.transferencia_id).map(x=>structuredClone(x))
+            : [structuredClone(t)];
+          const eliminadasDif = data.comprasDiferidas.filter(c=>c.movimientoId===t.id).map(c=>structuredClone(c));
           deleteTransaction(t);
           data.comprasDiferidas = data.comprasDiferidas.filter(c=>c.movimientoId!==t.id);
           await saveData(); renderAll();
-          interfaz.alEliminar('Movimiento eliminado', async ()=>{ data.transactions = copia; data.comprasDiferidas = copiaDiferidas; await saveData(); renderAll(); });
+          interfaz.alEliminar('Movimiento eliminado', async ()=>{
+            if(generacionDatos !== genAntes) return;
+            for(const tx of eliminadosTx){
+              if(!data.transactions.some(x=>x.id===tx.id)) data.transactions.push(tx);
+            }
+            for(const dif of eliminadasDif){
+              if(!data.comprasDiferidas.some(c=>c.id===dif.id)) data.comprasDiferidas.push(dif);
+            }
+            await saveData(); renderAll();
+          });
         } else if(btn.dataset.act==='dup'){
           duplicateTransaction(t);
           await saveData(); showToast('Movimiento duplicado'); renderAll();
@@ -1167,9 +1236,9 @@ import { iconoHtml } from './ui/iconos.js';
         <div class="inv-top"><span class="name">${escapeAttr(inv.entity)}</span><span class="inv-status ${statusCls}">${statusTxt}</span></div>
         <div class="inv-grid">
           <div>Monto invertido<b>${formatCOP(inv.amount)}</b></div>
-          <div>Tasa EA<b>${inv.rate}%</b></div>
-          <div>Vence<b>${maturityFmt}</b></div>
-          <div>${matured?'Venció hace':'Días restantes'}<b>${Math.abs(daysLeft)}</b></div>
+          <div>Tasa EA<b>${escapeAttr(inv.rate)}%</b></div>
+          <div>Vence<b>${escapeAttr(maturityFmt)}</b></div>
+          <div>${matured?'Venció hace':'Días restantes'}<b>${escapeAttr(plural(Math.abs(daysLeft), 'día', 'días'))}</b></div>
           ${extra ? `<div class="celda-ancha">Aportes adicionales<b>${formatCOP(extra)}</b></div>` : ''}
           <div>Rendimiento bruto<b>${formatCOP(rendimiento)}</b></div>
           <div>Retención (4 %)<b>−${formatCOP(retencion)}</b></div>
@@ -1375,24 +1444,23 @@ import { iconoHtml } from './ui/iconos.js';
     const sorted = data.reports.slice().sort((a,b)=>b.monthKey.localeCompare(a.monthKey));
     listEl.innerHTML = sorted.map(r=>{
       const hasAi = !!r.aiText;
+      const monthSafe = escapeAttr(r.monthKey);
       const analysisHtml = hasAi
-        ? `<div class="ai-box"><div class="ai-meta">Análisis de Claude · ${r.aiDate||''}</div>${simpleMarkdown(r.aiText)}</div>`
-        : (r.aiHtml
-          ? `<div class="ai-box"><div class="ai-meta">Análisis local (sin IA) · ${r.aiDate||''}</div>${r.aiHtml}</div>`
-          : `<button class="btn-ghost report-gen-btn boton-ancho-mt" data-month="${r.monthKey}">Generar análisis</button>`);
+        ? `<div class="ai-box"><div class="ai-meta">Análisis de Claude · ${escapeAttr(r.aiDate||'')}</div>${simpleMarkdown(r.aiText)}</div>`
+        : `<button type="button" class="btn-ghost report-gen-btn boton-ancho-mt" data-month="${monthSafe}">Generar análisis</button>`;
       return `<div class="report-card">
-        <div class="report-top"><span class="name">${monthLabel(r.monthKey)}</span><span class="rate">${r.savingsRate}% ahorro</span></div>
+        <div class="report-top"><span class="name">${escapeAttr(monthLabel(r.monthKey))}</span><span class="rate">${escapeAttr(r.savingsRate)}% ahorro</span></div>
         <div class="report-stats">
           <div class="stat"><div class="v color-ingreso">${formatCOP(r.income)}</div><div class="l">Ingresos</div></div>
           <div class="stat"><div class="v color-gasto">${formatCOP(r.expense)}</div><div class="l">Gastos</div></div>
           <div class="stat"><div class="v">${formatCOP(r.balance)}</div><div class="l">Balance</div></div>
         </div>
         ${analysisHtml}
-        <div class="extra-toggle-row espacio-arriba"><span class="report-copy-toggle" data-month="${r.monthKey}">${hasAi ? '↻ pedir un análisis nuevo con Claude' : '✨ pedir análisis más completo con Claude'}</span></div>
-        <div class="extra-fields" id="reportExtra-${r.monthKey}">
-          <button class="btn-ghost report-copy-btn alineado-inicio" data-month="${r.monthKey}">Copiar prompt para Claude</button>
-          <textarea class="report-paste-box" data-month="${r.monthKey}" rows="4" placeholder="Pega aquí la respuesta de Claude…"></textarea>
-          <button class="btn-ghost report-save-btn alineado-inicio" data-month="${r.monthKey}">Guardar respuesta</button>
+        <div class="extra-toggle-row espacio-arriba"><button type="button" class="enlace report-copy-toggle" data-month="${monthSafe}">${hasAi ? `${iconoHtml('recargar')}Pedir análisis nuevo con Claude` : `${iconoHtml('chispa')}Pedir análisis más completo con Claude`}</button></div>
+        <div class="extra-fields" id="reportExtra-${monthSafe}">
+          <button type="button" class="btn-ghost report-copy-btn alineado-inicio" data-month="${monthSafe}">Copiar prompt para Claude</button>
+          <textarea class="report-paste-box" data-month="${monthSafe}" rows="4" placeholder="Pega aquí la respuesta de Claude…"></textarea>
+          <button type="button" class="btn-ghost report-save-btn alineado-inicio" data-month="${monthSafe}">Guardar respuesta</button>
         </div>
       </div>`;
     }).join('');
@@ -1426,11 +1494,13 @@ import { iconoHtml } from './ui/iconos.js';
     const notifBtn = document.getElementById('notifBtn');
     if(!('Notification' in window)){
       notifDesc.textContent = 'Tu navegador no soporta notificaciones — usa el aviso dentro de la app.';
-      notifBtn.style.display = 'none';
+      notifBtn.hidden = true;
     } else if(Notification.permission==='granted'){
       notifDesc.textContent = 'Notificaciones activadas mientras la pestaña esté abierta.';
+      notifBtn.hidden = false;
       notifBtn.textContent = 'Activado'; notifBtn.disabled = true;
     } else {
+      notifBtn.hidden = false;
       notifDesc.textContent = 'Notificaciones del navegador (solo con la pestaña abierta).';
     }
   }
@@ -1446,33 +1516,39 @@ import { iconoHtml } from './ui/iconos.js';
   });
 
   document.getElementById('exportBtn').addEventListener('click', async ()=>{
+    if(!sesionDesbloqueada){ showToast('Desbloquea la app primero'); return; }
+    const claveEl = document.getElementById('exportClave');
     try{
-      const clave = document.getElementById('exportClave').value;
+      const clave = claveEl.value;
       const contenido = clave ? await cifrar(exportable(data), clave) : exportable(data);
       descargar(`finanzas-backup-${hoyKey()}${clave ? '.cifrado' : ''}.json`, JSON.stringify(contenido, null, 2), 'application/json');
-      document.getElementById('exportClave').value='';
       showToast('Copia descargada');
     }catch(err){ showToast(err.message); }
+    finally{ claveEl.value = ''; }
   });
-  document.getElementById('importBtn').addEventListener('click', ()=>{ document.getElementById('importFile').click(); });
+  document.getElementById('importBtn').addEventListener('click', ()=>{
+    if(!sesionDesbloqueada){ showToast('Desbloquea la app primero'); return; }
+    document.getElementById('importFile').click();
+  });
   document.getElementById('importFile').addEventListener('change', async (e)=>{
     const file = e.target.files[0]; if(!file) return;
     e.target.value = '';
+    if(!sesionDesbloqueada){ showToast('Desbloquea la app primero'); return; }
+    const claveEl = document.getElementById('exportClave');
     try{
+      if(file.size > 10 * 1024 * 1024) throw new Error('El archivo supera 10 MB');
       let parsed = JSON.parse(await file.text());
-      if(estaCifrado(parsed)) parsed = await descifrar(parsed, document.getElementById('exportClave').value);
-      validarCopia(parsed);
+      if(estaCifrado(parsed)) parsed = await descifrar(parsed, claveEl.value);
+      const nuevos = prepararRestauracion(data, parsed, migrar);
       if(!await askConfirm('Esto reemplazará tus datos actuales en esta app. ¿Continuar?')) return;
-      // Se conserva la conexión local, que nunca viaja en las copias.
-      const conexion = data.settings?.ingesta;
-      const nuevos = migrar(parsed).datos;
-      // El HTML guardado de un archivo externo no es confiable; el análisis se puede regenerar.
-      nuevos.reports.forEach(r=>{ delete r.aiHtml; });
-      if(conexion){ nuevos.settings.ingesta = { ...nuevos.settings.ingesta, url: conexion.url, token: conexion.token }; }
+      sincronizarCiclos(nuevos);
+      await guardarDb(nuevos);
       data = nuevos;
-      await saveData(); renderAll();
+      generacionDatos++;
+      renderAll();
       showToast('Datos restaurados');
     }catch(err){ showToast(err.message || 'Archivo inválido'); }
+    finally{ claveEl.value = ''; }
   });
 
   // ---- Instalar como app ----
@@ -1504,7 +1580,7 @@ import { iconoHtml } from './ui/iconos.js';
 
     if(deferredInstallPrompt){
       textEl.innerHTML='La app está lista para instalarse. Pulsa <b>Instalar app</b>.';
-      installBtn.style.display='inline-block';
+      installBtn.hidden = false;
       installBtn.textContent='Instalar app';
       installBtn.onclick=async()=>{
         deferredInstallPrompt.prompt();
@@ -1514,10 +1590,10 @@ import { iconoHtml } from './ui/iconos.js';
       };
     }else if(isIOS){
       textEl.innerHTML='En iPhone/iPad: toca <b>Compartir</b> ↑ y luego <b>“Añadir a pantalla de inicio”</b>.';
-      installBtn.style.display='none';
+      installBtn.hidden = true;
     }else if(isAndroid){
       textEl.innerHTML='En Android: abre el menú ⋮ y busca <b>“Instalar app”</b> o <b>“Añadir a pantalla de inicio”</b>.';
-      installBtn.style.display='none';
+      installBtn.hidden = true;
     }else{
       // En un computador sin opción de instalar no hay nada útil que decir.
       banner.classList.remove('show');
@@ -1562,17 +1638,30 @@ import { iconoHtml } from './ui/iconos.js';
     data.investments.forEach(inv=>{
       if(inv.termMonths==null && inv.termDays!=null) inv.termMonths = Math.max(1, Math.round(inv.termDays/30));
     });
+    data.reports.forEach(r=>{ delete r.aiHtml; });
+    if(data.settings?.pinHash || data.settings?.biometria?.credentialId){
+      document.body.classList.add('bloqueado');
+    }
     populateCategoryDatalist();
     await iniciarInterfaz(interfaz, {
       datos: ()=>data,
       guardar: saveData,
-      reemplazarDatos: async (nuevos)=>{ data = nuevos; await saveData(); renderAll(); },
+      reemplazarDatos: async (nuevos)=>{
+        sincronizarCiclos(nuevos);
+        await guardarDb(nuevos);
+        data = nuevos;
+        generacionDatos++;
+        renderAll();
+      },
+      sesionDesbloqueada: ()=>sesionDesbloqueada,
+      marcarSesion: (ok)=>{ sesionDesbloqueada = !!ok; },
       renderAll,
       toast: showToast,
       preguntar: askConfirm,
       uid,
       descargar,
     });
+    sesionDesbloqueada = true;
     renderAll();
     activarCombobox();
     setInterval(renderWheelAndHeader, 60000);

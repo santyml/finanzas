@@ -3,7 +3,7 @@
 /* ---------- Portada (Inicio) ---------- */
 .hero {
   padding: 20px;
-  border-radius: 28px;
+  border-radius: var(--radius-hero);
   background: radial-gradient(120% 140% at 0% 0%, var(--hero-b) 0%, var(--hero-a) 62%);
   color: var(--hero-text);
   box-shadow: var(--sombra);
@@ -24,7 +24,8 @@
 }
 .total-balance {
   margin: 2px 0 4px;
-  font-size: clamp(34px, 11vw, 46px);
+  font-size: var(--t-display);
+  font-feature-settings: 'tnum' 1, 'case' 1;
   font-weight: 800;
   letter-spacing: -0.035em;
   line-height: 1.05;
@@ -140,10 +141,11 @@
   padding: 6px 2px;
   background: transparent;
   color: var(--muted);
-  border-radius: 16px;
-  font-size: 11.5px;
+  border-radius: var(--radius-card);
+  font-size: var(--t-micro);
   font-weight: 600;
   line-height: 1.1;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 .nav-btn svg {
   width: 22px;
@@ -152,6 +154,12 @@
 .nav-btn[aria-current='page'] {
   color: var(--accent);
   background: var(--accent-dim);
+}
+@media (hover: hover) {
+  .nav-btn:not([aria-current='page']):hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
 }
 .nav-badge {
   position: absolute;
@@ -181,7 +189,7 @@
   width: 58px;
   height: 58px;
   padding: 0;
-  border-radius: 20px;
+  border-radius: 18px;
   background: var(--accent);
   color: var(--on-accent);
   box-shadow: var(--sombra-alta);
@@ -204,7 +212,7 @@
   padding: 6px 6px 6px 18px;
   background: var(--text);
   color: var(--bg);
-  border-radius: 18px;
+  border-radius: var(--radius-card);
   font-size: 14px;
   font-weight: 600;
   box-shadow: var(--sombra-alta);
@@ -221,6 +229,12 @@
   text-underline-offset: 3px;
 }
 
+/* Marca y acción primaria del riel: solo existen en escritorio. */
+.riel-marca,
+.riel-registrar {
+  display: none;
+}
+
 /* Escritorio: la barra pasa a un riel lateral. */
 @media (min-width: 1000px) {
   body {
@@ -229,13 +243,18 @@
   }
   .nav-inferior {
     top: 0;
+    bottom: 0;
     right: auto;
     width: 232px;
+    height: 100vh;
     grid-template-columns: 1fr;
     grid-auto-rows: min-content;
     align-content: start;
     gap: 4px;
     padding: 28px 14px;
+    overflow-y: auto;
+    /* Tinte del mundo, no gris: en claro se separa del lienzo con surface-2. */
+    background: var(--surface-2);
     border-top: 0;
     border-right: 1px solid var(--border);
   }
@@ -251,13 +270,61 @@
     position: static;
     margin-left: auto;
   }
+  .riel-marca {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 14px 20px;
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    color: var(--text);
+  }
+  .riel-marca :is(img, svg) {
+    flex: none;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--radius-inner);
+  }
+  .riel-registrar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    margin-bottom: 12px;
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  .riel-registrar:hover {
+    background: var(--accent-strong);
+  }
+  .riel-registrar svg {
+    flex: none;
+    width: 20px;
+    height: 20px;
+  }
+  /* El FAB se vuelve el botón "Registrar" del riel (si el riel ya lo trae). */
+  body:has(.riel-registrar) .fab {
+    display: none;
+  }
   .fab {
     bottom: 28px;
     right: 28px;
   }
+  /* Toast y snackbar se centran en la columna de contenido, no en la ventana. */
   .snackbar,
   .toast {
     bottom: 28px;
+  }
+  .toast {
+    left: calc(232px + (100vw - 232px) / 2);
+    max-width: calc(100vw - 232px - 48px);
+  }
+  .snackbar {
+    left: calc(232px + 16px);
+    right: 16px;
+    max-width: 688px;
   }
   main,
   header.top,
@@ -265,28 +332,53 @@
     max-width: 720px;
   }
 }
+@media (min-width: 1000px) and (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .nav-inferior {
+    background: var(--surface);
+  }
+}
+@media (min-width: 1000px) {
+  :root[data-theme='dark'] .nav-inferior {
+    background: var(--surface);
+  }
+}
 
 /* ---------- Resumen del mes ---------- */
+/* Tres datos comparables: siempre en una fila, también a 320 px. */
 .summary-cards {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 .sum-card {
-  flex: 1 1 112px;
   min-width: 0;
-  padding: 12px;
+  padding: 12px 10px;
   background: var(--surface-2);
-  border-radius: 16px;
+  border-radius: var(--radius-inner);
+  /* La cifra se mide contra el ancho de su propia celda, no contra la ventana. */
+  container-type: inline-size;
+}
+@media (max-width: 359px) {
+  .summary-cards {
+    gap: 6px;
+  }
+  .sum-card {
+    padding: 10px 6px;
+  }
 }
 .sum-card .lbl {
-  font-size: 12px;
+  font-size: var(--t-meta);
   font-weight: 600;
   color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .sum-card .val {
   margin-top: 4px;
-  font-size: clamp(15px, 4.5vw, 19px);
+  font-size: clamp(13.5px, 4vw, 19px);
+  /* "$12.450.000" mide ≈6 em: 16cqi lo deja dentro de la celda hasta a 320 px. */
+  font-size: clamp(10px, 16cqi, 19px);
   font-weight: 800;
   letter-spacing: -0.02em;
   white-space: nowrap;
@@ -299,11 +391,11 @@
   color: var(--warn);
 }
 
+/* Bloque separado por un divisor, no una caja dentro de la tarjeta. */
 .proyeccion {
-  margin-top: 14px;
-  padding: 14px;
-  border: 1px solid var(--border);
-  border-radius: 16px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
 }
 .proyeccion-titulo {
   display: flex;
@@ -415,10 +507,13 @@
   border-radius: 999px;
 }
 
+/* El viewBox es fijo: con un tope de ancho el texto del eje no se agiganta en escritorio. */
 svg.trend {
   display: block;
   width: 100%;
+  max-width: 460px;
   height: auto;
+  margin-inline: auto;
 }
 .trend .eje {
   stroke: var(--border);
@@ -620,15 +715,21 @@ svg.trend {
   flex: none;
   min-height: 40px;
   padding: 6px 14px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--surface-2);
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: var(--t-small);
   font-weight: 600;
 }
 .filtro[aria-pressed='true'] {
   background: var(--text);
   color: var(--bg);
+}
+@media (hover: hover) {
+  .filtro:not([aria-pressed='true']):hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
 }
 .historial-resumen {
   margin: 8px 0 2px;
@@ -650,18 +751,26 @@ svg.trend {
 }
 
 /* ---------- Metas, CDT, reportes ---------- */
+/* Filas separadas por divisor, no tarjetas dentro de la tarjeta: agrupa la proximidad. */
 .goal-card,
 .inv-card,
 .report-card {
-  padding: 16px;
-  margin-bottom: 12px;
-  background: var(--surface-2);
-  border-radius: 18px;
+  padding: 16px 0;
+  margin: 0;
+  background: none;
+  border-radius: 0;
+  border-top: 1px solid var(--border);
+}
+.goal-card:first-child,
+.inv-card:first-child,
+.report-card:first-child {
+  padding-top: 0;
+  border-top: 0;
 }
 .goal-card:last-child,
 .inv-card:last-child,
 .report-card:last-child {
-  margin-bottom: 0;
+  padding-bottom: 0;
 }
 .goal-top,
 .inv-top,
@@ -695,7 +804,7 @@ svg.trend {
 .goal-progress-track {
   height: 10px;
   margin-bottom: 8px;
-  background: var(--surface-3);
+  background: var(--surface-2);
   border-radius: 999px;
   overflow: hidden;
 }
@@ -719,7 +828,7 @@ svg.trend {
 .goal-plan {
   padding: 10px 12px;
   margin-bottom: 10px;
-  border-radius: 12px;
+  border-radius: var(--radius-inner);
   font-size: 13px;
   line-height: 1.45;
 }
@@ -736,7 +845,7 @@ svg.trend {
   color: var(--warn);
 }
 .goal-plan.unknown {
-  background: var(--surface);
+  background: var(--surface-2);
   color: var(--muted);
 }
 .goal-sources-summary {
@@ -747,7 +856,7 @@ svg.trend {
 .goal-source-box {
   padding: 14px;
   background: var(--surface-2);
-  border-radius: 16px;
+  border-radius: var(--radius-inner);
 }
 .goal-card .goal-source-box,
 .modal-box .goal-source-box {
@@ -847,8 +956,8 @@ svg.trend {
 .ai-box {
   padding: 14px 16px;
   margin-top: 6px;
-  background: var(--surface);
-  border-radius: 14px;
+  background: var(--surface-2);
+  border-radius: var(--radius-inner);
   font-size: 14px;
   line-height: 1.55;
 }
@@ -1018,33 +1127,52 @@ div.chip-urgente {
   background: var(--warn);
   color: var(--on-warn);
 }
+/* Segmentos: una sola fila deslizable en móvil (como los filtros), 4 columnas desde 520 px. */
 .subtabs {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+  display: flex;
   gap: 4px;
   padding: 4px;
   margin: 12px 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
   background: var(--surface-2);
-  border-radius: 18px;
+  border-radius: var(--radius-card);
+}
+.subtabs::-webkit-scrollbar {
+  display: none;
 }
 .subtab {
-  min-height: 48px;
-  padding: 6px 8px;
+  flex: 1 0 auto;
+  min-height: 40px;
+  padding: 6px 14px;
   background: transparent;
   color: var(--muted);
-  border-radius: 14px;
-  font-size: 13.5px;
+  border-radius: var(--radius-control);
+  font-size: var(--t-small);
   font-weight: 600;
   white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 .subtab[aria-selected='true'] {
   background: var(--surface);
   color: var(--text);
   box-shadow: var(--sombra);
 }
+@media (hover: hover) {
+  .subtab:not([aria-selected='true']):hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
+}
 @media (min-width: 520px) {
   .subtabs {
-    grid-template-columns: repeat(4, 1fr);
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .subtab {
+    min-height: 44px;
+    padding: 6px 8px;
   }
 }
 
@@ -1053,7 +1181,7 @@ div.chip-urgente {
   margin-top: 12px;
   padding: 14px;
   background: var(--surface-2);
-  border-radius: 18px;
+  border-radius: var(--radius-inner);
 }
 .fp-monto {
   display: flex;
@@ -1082,14 +1210,83 @@ div.chip-urgente {
 .fila-pendiente select {
   background: var(--surface);
 }
+/* 1 acción primaria ancha (Confirmar) + 3 terciarias discretas debajo. */
 .fp-acciones {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   margin-top: 10px;
 }
-.fp-acciones button {
-  flex: 1 1 40%;
+.fp-acciones .btn-accent {
+  width: 100%;
+  margin: 0;
+}
+.fp-secundarias {
+  display: flex;
+  gap: 4px;
+  justify-content: space-between;
+}
+/* Discretos (sin borde ni fondo) pero con el objetivo táctil de 48 px intacto. */
+.fp-secundarias button,
+.fp-secundarias .btn-ghost.peligro {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  min-height: 48px;
+  margin: 0;
+  padding: 6px 8px;
+  background: none;
+  border-color: transparent;
+  color: var(--muted);
+  font-size: var(--t-small);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (hover: hover) {
+  .fp-secundarias button:hover:not(:disabled) {
+    background: var(--surface);
+    border-color: transparent;
+    color: var(--text);
+  }
+  .fp-secundarias .btn-ghost.peligro:hover:not(:disabled) {
+    color: var(--warn);
+  }
+}
+/* Barra compacta de acciones por lote sobre la lista de pendientes. */
+.lote-barra {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin-top: 12px;
+  padding: 10px;
+  background: var(--surface-2);
+  border-radius: var(--radius-inner);
+}
+.lote-barra > * {
+  min-width: 0;
+}
+.lote-barra .filtros {
+  margin: 0;
+}
+.lote-barra .filtro:not([aria-pressed='true']) {
+  background: var(--surface);
+}
+.lote-barra .ancho,
+.lote-barra .nota {
+  margin: 0;
+}
+.lote-resumen {
+  margin: 0;
+  padding: 0 4px;
+  font-size: var(--t-small);
+  font-weight: 600;
+  color: var(--muted);
+}
+.lote-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 /* ---------- Hoy: gasto diario y próximos pagos ---------- */
@@ -1147,7 +1344,7 @@ div.chip-urgente {
   justify-content: center;
   width: 44px;
   height: 44px;
-  border-radius: 14px;
+  border-radius: var(--radius-inner);
   background: var(--surface-2);
   font-size: 10.5px;
   font-weight: 700;
@@ -1357,7 +1554,7 @@ div.chip-urgente {
   min-width: 0;
   padding: 12px;
   background: var(--surface-2);
-  border-radius: 16px;
+  border-radius: var(--radius-inner);
 }
 .kpi-valor {
   font-size: clamp(15px, 4.4vw, 18px);
@@ -1394,7 +1591,7 @@ div.chip-urgente {
   min-height: 150px;
   padding: 18px 20px;
   margin-bottom: 14px;
-  border-radius: 22px;
+  border-radius: var(--radius-hero);
   background: linear-gradient(135deg, #16211d 0%, #0b3d2e 55%, #11694c 100%);
   color: #f2fbf6;
   overflow: hidden;
@@ -1483,6 +1680,8 @@ div.chip-urgente {
   font-weight: 700;
 }
 .quitar {
+  display: inline-grid;
+  place-items: center;
   min-height: 40px;
   min-width: 40px;
   padding: 0;
@@ -1491,9 +1690,15 @@ div.chip-urgente {
   border-radius: 50%;
   font-size: 15px;
 }
-.quitar:hover {
-  background: var(--surface-2);
-  color: var(--warn);
+.quitar svg {
+  width: 18px;
+  height: 18px;
+}
+@media (hover: hover) {
+  .quitar:hover {
+    background: var(--surface-2);
+    color: var(--warn);
+  }
 }
 #vistaTarjetas > div,
 #vistaTarjetas > .card,
@@ -1581,9 +1786,28 @@ div.chip-urgente {
   text-align: left;
   white-space: normal;
 }
+/* Paso hecho: verde de logro, sin tachar (tachado se lee como error y pierde contraste). */
 .onboarding .hecho {
+  color: var(--accent);
+  text-decoration: none;
+}
+.paso-icono {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 8px;
+  vertical-align: -4px;
   color: var(--muted);
-  text-decoration: line-through;
+}
+.paso-icono svg {
+  width: 18px;
+  height: 18px;
+}
+.hecho .paso-icono,
+.paso-icono.hecho {
+  color: var(--accent);
 }
 
 /* Bloqueo con PIN: opaco, para que no se adivine ninguna cifra detrás. */
@@ -1608,8 +1832,8 @@ div.chip-urgente {
   max-width: 320px;
   padding: 28px 22px;
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 24px;
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-hero);
   text-align: center;
   box-shadow: var(--sombra);
 }
@@ -1628,7 +1852,7 @@ div.chip-urgente {
   overflow-y: auto;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius-inner);
   box-shadow: var(--sombra-alta);
 }
 .combobox-item {
@@ -1680,7 +1904,10 @@ body.discreto
     #reportsList .report-card *,
     #reportsList > *,
     .goal-source-box label,
-    .fila-detalle
+    .fila-detalle,
+    .rapido-preview,
+    .atajo-monto,
+    .lote-resumen
   ) {
   filter: blur(7px);
   -webkit-user-select: none;
@@ -1755,6 +1982,19 @@ body.bloqueado > :not(#overlayPin) {
   flex: 1;
   min-width: 0;
 }
+/* Botón de guardar: cuadrado de 48 × 48 con el icono centrado. */
+.rapido-fila .btn-accent {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 48px;
+  min-height: 48px;
+  padding: 0;
+}
+.rapido-fila .btn-accent svg {
+  width: 20px;
+  height: 20px;
+}
 .rapido-preview {
   display: flex;
   flex-wrap: wrap;
@@ -1762,7 +2002,7 @@ body.bloqueado > :not(#overlayPin) {
   justify-content: space-between;
   gap: 8px;
   padding: 10px 12px;
-  border-radius: 12px;
+  border-radius: var(--radius-inner);
   background: var(--surface-2);
   font-size: 13px;
 }
@@ -1770,34 +2010,89 @@ body.bloqueado > :not(#overlayPin) {
   display: none;
 }
 .rapido-preview b {
+  margin-left: auto;
   font-size: 15px;
+  font-weight: 800;
+}
+/* Atajos: una fila deslizable de chips sin borde, apoyados en el tinte. */
+.atajos {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.atajos-cabecera {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 32px;
+  font-size: var(--t-meta);
+  font-weight: 700;
+  color: var(--muted);
+}
+.atajos-cabecera .enlace {
+  min-height: 32px;
+  padding: 4px;
+  font-size: var(--t-meta);
 }
 .atajos-grid {
   display: flex;
-  flex-wrap: wrap;
   gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  /* Sangra hasta el borde de la tarjeta para que el deslizamiento se vea natural. */
+  margin-inline: -16px;
+  padding: 2px 16px;
+  scroll-padding-inline: 16px;
+}
+.atajos-grid::-webkit-scrollbar {
+  display: none;
 }
 .atajo-chip {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 6px;
   min-height: 40px;
-  padding: 6px 12px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: var(--radius-pill);
   background: var(--surface-2);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--t-small);
   font-weight: 600;
   cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
-.atajo-chip:hover {
-  border-color: var(--accent);
+@media (hover: hover) {
+  .atajo-chip:hover {
+    background: var(--surface-3);
+  }
 }
 .atajo-chip .atajo-monto {
   color: var(--muted);
   font-weight: 700;
 }
+.atajo-chip--nuevo {
+  color: var(--accent);
+}
+.atajo-chip svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+/* En modo edición cada chip muestra la ✕ y se tiñe de alerta para que se entienda que borra. */
+.atajo-chip--editando,
+.atajos-grid .atajo-chip[aria-label^='Eliminar'] {
+  color: var(--warn);
+  background: var(--warn-dim);
+}
+.atajo-chip--editando svg {
+  width: 15px;
+  height: 15px;
+}
+/* Compatibilidad con la ✕ de texto anterior. */
 .atajo-chip-borrar {
   margin-left: 2px;
   padding: 0 4px;
@@ -1809,26 +2104,69 @@ body.bloqueado > :not(#overlayPin) {
 }
 
 /* ---------- Gastos fijos y cuadre de efectivo ---------- */
+/* Móvil: nombre y monto arriba, acciones abajo. Desde 520 px, 3 columnas en una línea. */
 .fijo-fila {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'info monto'
+    'acciones acciones';
+  align-items: start;
+  gap: 6px 12px;
+  padding: 12px 0;
   border-bottom: 1px solid var(--border);
 }
 .fijo-fila:last-of-type {
   border-bottom: 0;
 }
 .fijo-info {
+  grid-area: info;
   min-width: 0;
-  flex: 1;
+}
+.fijo-info b {
+  display: block;
+  font-size: var(--t-body);
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fijo-info .nota {
+  margin: 2px 0 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fijo-fila > .monto {
+  grid-area: monto;
+  font-weight: 700;
 }
 .fijo-acciones {
+  grid-area: acciones;
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 6px;
-  flex: none;
+  min-width: 0;
+}
+/* Mientras el monto siga dentro de .fijo-acciones, queda a la izquierda de los botones. */
+.fijo-acciones > .monto {
+  margin-right: auto;
+  font-weight: 700;
+}
+.fijo-fila.pausado .fijo-info,
+.fijo-fila.pausado .monto {
+  color: var(--muted);
+}
+@media (min-width: 520px) {
+  .fijo-fila {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas: 'info monto acciones';
+    align-items: center;
+  }
+  .fijo-acciones > .monto {
+    margin-right: 6px;
+  }
 }
 .cuadre-fila {
   display: flex;
@@ -1839,14 +2177,26 @@ body.bloqueado > :not(#overlayPin) {
   padding-top: 10px;
   border-top: 1px solid var(--border);
 }
-.cuadre-fila input {
-  flex: 1 1 140px;
+.cuadre-fila input,
+.cuadre-fila > .campo {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.cuadre-fila > button {
+  flex: 1 1 120px;
+}
+/* Dentro del <details> ya hay divisor: sin doble línea. */
+.detalle .cuadre-fila {
+  align-items: flex-end;
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
 }
 
 /* ---------- Importador CSV ---------- */
 .csv-resumen {
   padding: 10px 12px;
-  border-radius: 12px;
+  border-radius: var(--radius-inner);
   background: var(--surface-2);
   font-size: 13px;
 }
@@ -1864,7 +2214,7 @@ body.bloqueado > :not(#overlayPin) {
   gap: 8px;
   padding: 8px 10px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-inner);
   font-size: 13px;
 }
 .csv-fila.csv-dup {
@@ -1911,4 +2261,81 @@ body.bloqueado > :not(#overlayPin) {
   margin: 14px 0 8px;
   padding-top: 14px;
   border-top: 1px solid var(--border);
+}
+
+/* ---------- Más: índice fijo y tres grupos (Planear · Datos · App) ---------- */
+.mas-indice {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  gap: 6px;
+  margin: 0 -16px 8px;
+  padding: 8px 16px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  background: var(--bg);
+}
+.mas-indice::-webkit-scrollbar {
+  display: none;
+}
+.mas-indice :is(a, button) {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-height: 40px;
+  padding: 6px 14px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: var(--t-small);
+  font-weight: 600;
+  text-decoration: none;
+}
+.mas-indice :is(a, button):is([aria-current='true'], [aria-current='location'], [aria-pressed='true']) {
+  background: var(--text);
+  color: var(--bg);
+}
+@media (hover: hover) {
+  .mas-indice :is(a, button):not([aria-current='true'], [aria-current='location'], [aria-pressed='true']):hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
+}
+/* Que el índice fijo no tape el título al saltar a un grupo. */
+.grupo {
+  scroll-margin-top: 64px;
+}
+.grupo-titulo {
+  margin: 0 4px 14px;
+  padding-top: 24px;
+  border-top: 1px solid var(--border);
+  font-size: var(--t-h2);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  text-wrap: balance;
+}
+.grupo:first-of-type .grupo-titulo,
+.mas-indice + .grupo .grupo-titulo {
+  padding-top: 4px;
+  border-top: 0;
+}
+.grupo-cuerpo > * + * {
+  margin-top: 20px;
+}
+.grupo-cuerpo .section-head h2,
+.grupo-cuerpo h3 {
+  font-size: 16px;
+}
+@media (min-width: 1200px) {
+  .grupo-cuerpo {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+    align-items: start;
+  }
+  .grupo-cuerpo > * + * {
+    margin-top: 0;
+  }
 }
