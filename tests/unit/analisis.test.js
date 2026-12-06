@@ -317,7 +317,7 @@ test('migración a v3: lo que entró por mensaje de texto queda como importació
   });
   assert.equal(migro, true);
   assert.equal(datos.schemaVersion, VERSION_ACTUAL);
-  assert.equal(VERSION_ACTUAL, 3);
+  assert.equal(VERSION_ACTUAL, 4);
   assert.deepEqual(
     datos.transactions.map((t) => [t.origen, t.fuentes.map((f) => f.fuente)]),
     [

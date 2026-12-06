@@ -1686,3 +1686,229 @@ body.discreto
   -webkit-user-select: none;
   user-select: none;
 }
+
+/* ---------- Pantalla bloqueada: oculta el resto del DOM por seguridad ---------- */
+body.bloqueado > :not(#overlayPin) {
+  visibility: hidden;
+  pointer-events: none;
+}
+.pin-icono {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  margin: 0 auto 4px;
+  border-radius: 50%;
+  background: var(--accent-dim, var(--surface-2));
+  color: var(--accent);
+}
+.pin-icono svg {
+  width: 28px;
+  height: 28px;
+}
+.btn-biometria {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+}
+.btn-biometria svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+.pin-divisor {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.pin-divisor::before,
+.pin-divisor::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+.hero-acciones {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ---------- Entrada rápida en 1 línea y atajos ---------- */
+.rapido-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.rapido-fila {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+.rapido-fila input {
+  flex: 1;
+  min-width: 0;
+}
+.rapido-preview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  font-size: 13px;
+}
+.rapido-preview[hidden] {
+  display: none;
+}
+.rapido-preview b {
+  font-size: 15px;
+}
+.atajos-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.atajo-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.atajo-chip:hover {
+  border-color: var(--accent);
+}
+.atajo-chip .atajo-monto {
+  color: var(--muted);
+  font-weight: 700;
+}
+.atajo-chip-borrar {
+  margin-left: 2px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+/* ---------- Gastos fijos y cuadre de efectivo ---------- */
+.fijo-fila {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+.fijo-fila:last-of-type {
+  border-bottom: 0;
+}
+.fijo-info {
+  min-width: 0;
+  flex: 1;
+}
+.fijo-acciones {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.cuadre-fila {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.cuadre-fila input {
+  flex: 1 1 140px;
+}
+
+/* ---------- Importador CSV ---------- */
+.csv-resumen {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  font-size: 13px;
+}
+.csv-lista {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+.csv-fila {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 13px;
+}
+.csv-fila.csv-dup {
+  opacity: 0.55;
+}
+.csv-fila-info {
+  min-width: 0;
+  flex: 1;
+}
+.csv-fila-titulo {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.csv-fila-sub {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+/* ---------- Estado de biometría / nube ---------- */
+.estado-seguridad {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.pildora-ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+}
+.pildora-ok svg {
+  width: 14px;
+  height: 14px;
+}
+.separador-bloque {
+  margin: 14px 0 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}

@@ -20,6 +20,26 @@ const TIPOS = {
   '.webmanifest': 'application/json',
 };
 export const TOKEN_MOCK = 'token-de-prueba-local-0123456789abcdef';
+const FORMATO_CIFRADO = 'finanzas-cifrado-v1';
+const MAX_RESPALDO = 4 * 1024 * 1024;
+const RE_B64 = /^[A-Za-z0-9+/]+={0,2}$/;
+
+/** Igual que Code.gs: solo un paquete cifrado por la app, reducido a sus campos conocidos. */
+function paqueteCifrado(payload) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+  if (payload.formato !== FORMATO_CIFRADO) return null;
+  const limpio = { formato: FORMATO_CIFRADO };
+  if (payload.iteraciones !== undefined) {
+    if (!Number.isInteger(payload.iteraciones)) return null;
+    limpio.iteraciones = payload.iteraciones;
+  }
+  for (const campo of ['sal', 'iv', 'datos']) {
+    if (typeof payload[campo] !== 'string' || !RE_B64.test(payload[campo])) return null;
+    limpio[campo] = payload[campo];
+  }
+  const json = JSON.stringify(limpio);
+  return json.length > MAX_RESPALDO ? null : json;
+}
 
 /** Crea el servidor con estado propio, para que cada prueba quede aislada. */
 export function crearMock({
@@ -31,7 +51,8 @@ export function crearMock({
 } = {}) {
   const filas = [];
   let peticiones = 0;
-  const estado = { filas, peticionesAck: [], fallarProximas: 0, tokensEnUrl: 0 };
+  // `respaldo`: lo que Code.gs guardaría en Drive, como texto JSON tal cual se escribe.
+  const estado = { filas, peticionesAck: [], fallarProximas: 0, tokensEnUrl: 0, respaldo: null };
 
   function agregar(source, messageId, receivedAt, textoRelevante) {
     const existente = filas.find((f) => f.messageId === messageId);
@@ -88,6 +109,27 @@ export function crearMock({
     return { ok: false, error: 'bad_request' };
   }
 
+  /** backup_save, backup_load y backup_info: solo por POST, como en Code.gs. */
+  function atenderRespaldo(p) {
+    if (p.action === 'backup_save') {
+      const json = paqueteCifrado(p.payload);
+      if (!json) return { ok: false, error: 'bad_request' };
+      const updatedAt = new Date().toISOString();
+      estado.respaldoPrevio = estado.respaldo;
+      estado.respaldo = { json, updatedAt, bytes: Buffer.byteLength(json) };
+      return { ok: true, updatedAt, bytes: estado.respaldo.bytes };
+    }
+    const r = estado.respaldo;
+    if (p.action === 'backup_load')
+      return r
+        ? { ok: true, found: true, updatedAt: r.updatedAt, payload: JSON.parse(r.json) }
+        : { ok: true, found: false, payload: null };
+    return r
+      ? { ok: true, found: true, updatedAt: r.updatedAt, bytes: r.bytes }
+      : { ok: true, found: false, updatedAt: null, bytes: 0 };
+  }
+  const ACCIONES_RESPALDO = new Set(['backup_save', 'backup_load', 'backup_info']);
+
   const servidor = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     const json = (o, status = 200) => {
@@ -110,9 +152,10 @@ export function crearMock({
         } catch {
           return json({ ok: false, error: 'bad_request' });
         }
+        if (!p || typeof p !== 'object') return json({ ok: false, error: 'bad_request' });
         if (p.token !== token) return json({ ok: false, error: 'unauthorized' });
         if (!p.action || legado) return json({ ok: false, error: 'bad_request' });
-        return json(atender(p));
+        return json(ACCIONES_RESPALDO.has(p.action) ? atenderRespaldo(p) : atender(p));
       }
       const q = url.searchParams;
       if (q.has('token')) estado.tokensEnUrl++;

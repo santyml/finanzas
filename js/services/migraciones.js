@@ -1,12 +1,12 @@
 /**
  * Migraciones versionadas del esquema. Son puras, ordenadas e idempotentes.
  * Sin `schemaVersion`, el dato viene de la v4 de la app (versión 1 del esquema).
- * La versión 3 del esquema corresponde a la app 6.0.
+ * La versión 4 del esquema corresponde a la app 7.0 (fijos, plantillas y seguridad biométrica).
  */
 
 import { aEntero } from '../domain/money.js';
 
-export const VERSION_ACTUAL = 3;
+export const VERSION_ACTUAL = 4;
 
 /** Mapea el tipo libre de cuenta al vocabulario nuevo sin borrar el original. */
 const TIPO_CUENTA = {
@@ -90,6 +90,17 @@ const migraciones = {
     d.settings ??= {};
     d.settings.tema ??= 'auto';
     d.settings.metaAhorro ??= 20;
+    return d;
+  },
+  /** v3 → v4: gastos fijos programados, plantillas de 1 toque y preferencias de bloqueo automático. */
+  3(d) {
+    d.gastosFijos ??= [];
+    d.plantillas ??= [];
+    d.settings ??= {};
+    d.settings.bloqueoAutoMin ??= 5;
+    d.settings.bloquearAlOcultar ??= true;
+    d.settings.segundosGraciaOculto ??= 15;
+    d.settings.nube ??= { ultimoRespaldo: null };
     return d;
   },
 };

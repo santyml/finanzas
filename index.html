@@ -30,7 +30,10 @@
         <h1 class="total-balance"><span id="headerTotalBalance">$0</span></h1>
         <div class="hero-sub">En tus cuentas y efectivo · <span id="heroFecha"></span></div>
       </div>
-      <button class="hero-ojo" id="discretoBtn" type="button" aria-label="Ocultar cifras" aria-pressed="false"></button>
+      <div class="hero-acciones">
+        <button class="hero-ojo" id="bloquearBtn" type="button" aria-label="Bloquear app" hidden></button>
+        <button class="hero-ojo" id="discretoBtn" type="button" aria-label="Ocultar cifras" aria-pressed="false"></button>
+      </div>
     </div>
     <div class="wheel-row">
       <div class="wheel-wrap">
@@ -128,6 +131,7 @@
   </section>
 
   <div id="vistaOnboarding" data-tab="inicio"></div>
+  <section data-tab="inicio" id="vistaRapido" aria-label="Entrada rápida"></section>
   <section data-tab="inicio" id="vistaHoy" aria-label="Hoy"></section>
   <section data-tab="inicio">
     <div class="section-head">
@@ -266,6 +270,7 @@
   </section>
 
   <section data-tab="mas" id="vistaPresupuesto" aria-label="Presupuesto"></section>
+  <section data-tab="mas" id="vistaFijos" aria-label="Gastos fijos programados"></section>
   <section data-tab="mas">
     <div class="section-head">
       <h2>Reportes mensuales</h2>

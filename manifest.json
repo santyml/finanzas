@@ -1,7 +1,7 @@
 {
   "name": "Finanzas Tracker",
   "short_name": "Finanzas",
-  "description": "Tu dinero, claro: cuentas, gastos, deudas, metas de ahorro y CDT, con los correos de Bancolombia leídos solos.",
+  "description": "Tu dinero, claro: cuentas, gastos, deudas, metas de ahorro y CDT, con entrada rápida, biometría e ingesta de bancos.",
   "id": "./",
   "start_url": "./",
   "scope": "./",
@@ -12,6 +12,22 @@
   "theme_color": "#0B3D2E",
   "lang": "es-CO",
   "categories": ["finance", "productivity"],
+  "shortcuts": [
+    {
+      "name": "Gasto rápido",
+      "short_name": "Rápido",
+      "description": "Registrar un gasto o ingreso en segundos",
+      "url": "./?accion=rapido",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Por revisar",
+      "short_name": "Revisar",
+      "description": "Confirmar movimientos pendientes y fijos del mes",
+      "url": "./?accion=revisar",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }]
+    }
+  ],
   "icons": [
     {
       "src": "./icons/icon-192.png",

@@ -1566,6 +1566,7 @@ import { iconoHtml } from './ui/iconos.js';
     await iniciarInterfaz(interfaz, {
       datos: ()=>data,
       guardar: saveData,
+      reemplazarDatos: async (nuevos)=>{ data = nuevos; await saveData(); renderAll(); },
       renderAll,
       toast: showToast,
       preguntar: askConfirm,

@@ -17,6 +17,7 @@ import { paresPorConciliar, vincular, mantenerSeparados } from '../services/conc
 import { crearCliente, sincronizar, urlValida } from '../services/sync.js';
 import { registrar } from '../services/registro.js';
 import { crearRegistro } from '../parsers/registry.js';
+import { analizarExtractoCsv, importarFilasCsv } from '../services/importarCsv.js';
 
 const TIPOS_PARSER = [
   ['compra_debito', 'Compra con débito'],
@@ -34,12 +35,13 @@ const TIPOS_PARSER = [
   ['rechazo', 'Transacción rechazada'],
 ];
 
-/** Separa un pegado en mensajes: por líneas en blanco o por cada "Bancolombia:". */
+/** Separa un pegado en mensajes: por líneas en blanco o por cada cabecera de banco. */
 export function separarMensajes(texto) {
   const limpio = String(texto).trim();
+  const bancos = '(?:Bancolombia|Nequi|Daviplata|Davivienda|Lulo(?:\\s+Bank)?|Nu)';
   // Con prefijo del banco, cada aparición inicia un mensaje; así un correo con líneas en blanco sigue entero.
-  const separador = /Bancolombia\s*(?::|le informa)/i.test(limpio)
-    ? /(?=Bancolombia\s*(?::|le informa))/i
+  const separador = new RegExp(`${bancos}\\s*(?::|le informa)`, 'i').test(limpio)
+    ? new RegExp(`(?=${bancos}\\s*(?::|le informa))`, 'i')
     : /\n\s*\n/;
   return limpio
     .split(separador)
@@ -485,10 +487,11 @@ export function crearIngestaUI(ctx, recursos) {
   }
 
   function vistaImportar() {
+    const datos = ctx.datos();
     const caja = h('textarea', {
-      rows: 5,
+      rows: 4,
       'aria-label': 'Mensajes del banco',
-      placeholder: 'Pega una o varias alertas de Bancolombia',
+      placeholder: 'Pega una o varias alertas (Bancolombia, Nequi, Daviplata, Davivienda, Nu, Lulo)',
     });
     const importar = accion(async () => {
       const mensajes = separarMensajes(caja.value);
@@ -518,16 +521,141 @@ export function crearIngestaUI(ctx, recursos) {
       );
       ctx.renderAll();
     });
+
+    /* --- Importador de extractos CSV/TSV --- */
+    const opcionesMedio = [
+      ['', 'Sin cuenta asignada'],
+      ...datos.accounts.map((a) => [`c:${a.id}`, a.name]),
+      ...datos.tarjetas.filter((t) => t.estado !== 'cerrada').map((t) => [`t:${t.id}`, `Tarjeta ${t.alias}`]),
+    ];
+    const medioCsv = selector(opcionesMedio, opcionesMedio[1]?.[0] ?? '');
+    const invertir = h('input', { type: 'checkbox' });
+    const comoPendiente = h('input', { type: 'checkbox' });
+    const archivoCsv = h('input', {
+      type: 'file',
+      accept: '.csv,.tsv,.txt,text/csv,text/plain',
+      class: 'archivo-oculto',
+    });
+    const zonaPreview = h('div', { class: 'formulario' });
+    let analisisActual = null;
+    let textoCsvActual = '';
+
+    const leerDestino = () => {
+      const v = medioCsv.value;
+      return {
+        accountId: v.startsWith('c:') ? v.slice(2) : null,
+        tarjetaId: v.startsWith('t:') ? v.slice(2) : null,
+      };
+    };
+
+    const pintarPreview = () => {
+      zonaPreview.replaceChildren();
+      if (!textoCsvActual) return;
+      try {
+        const { accountId, tarjetaId } = leerDestino();
+        analisisActual = analizarExtractoCsv(textoCsvActual, ctx.datos(), {
+          accountId,
+          tarjetaId,
+          diccionario: recursos.comercios,
+          invertirSigno: invertir.checked,
+        });
+      } catch (err) {
+        analisisActual = null;
+        zonaPreview.append(h('p', { class: 'nota', role: 'alert' }, err.message));
+        return;
+      }
+      const { nuevos, duplicados, omitidas, filas } = analisisActual;
+      zonaPreview.append(
+        h(
+          'div',
+          { class: 'csv-resumen' },
+          `${nuevos} nuevo(s), ${duplicados} ya existían${omitidas ? `, ${omitidas} fila(s) omitidas` : ''}.`,
+        ),
+        filas.length
+          ? h(
+              'div',
+              { class: 'csv-lista' },
+              filas.slice(0, 40).map((f) =>
+                h(
+                  'div',
+                  { class: `csv-fila${f.duplicado ? ' csv-dup' : ''}` },
+                  h(
+                    'div',
+                    { class: 'csv-fila-info' },
+                    h('div', { class: 'csv-fila-titulo' }, f.descripcion || 'Sin descripción'),
+                    h(
+                      'div',
+                      { class: 'csv-fila-sub' },
+                      `${f.fecha} · ${f.category || 'Sin categoría'}${f.duplicado ? ' · duplicado' : ''}`,
+                    ),
+                  ),
+                  monto(f.type === 'expense' ? -f.amount : f.amount),
+                ),
+              ),
+            )
+          : null,
+        nuevos > 0
+          ? h(
+              'button',
+              {
+                class: 'btn-accent',
+                onclick: accion(async () => {
+                  const { accountId, tarjetaId } = leerDestino();
+                  const r = importarFilasCsv(analisisActual.filas, ctx.datos(), {
+                    accountId,
+                    tarjetaId,
+                    estado: comoPendiente.checked ? 'pendiente_revision' : 'confirmado',
+                    nuevoId: () => ctx.uid('m'),
+                  });
+                  await ctx.guardar();
+                  textoCsvActual = '';
+                  analisisActual = null;
+                  avisar(`${r.importados} movimiento(s) importados del extracto.`);
+                  ctx.renderAll();
+                }),
+              },
+              `Importar ${nuevos} movimiento${nuevos === 1 ? '' : 's'}`,
+            )
+          : null,
+      );
+    };
+
+    medioCsv.onchange = () => {
+      if (medioCsv.value.startsWith('t:')) invertir.checked = true;
+      pintarPreview();
+    };
+    invertir.onchange = pintarPreview;
+    archivoCsv.onchange = accion(async (e) => {
+      const f = e.target.files?.[0];
+      e.target.value = '';
+      if (!f) return;
+      textoCsvActual = await f.text();
+      pintarPreview();
+    });
+
     return h(
       'div',
       { class: 'formulario' },
+      h('h3', {}, 'Pegar alertas'),
       caja,
       h('button', { class: 'btn-accent', onclick: importar }, 'Importar mensajes'),
       h(
         'p',
         { class: 'nota' },
-        'Funciona sin conexión. Es el respaldo si el banco cambia algo o la sincronización falla.',
+        'Funciona sin conexión. Soporta Bancolombia, Nequi, Daviplata, Davivienda, Nu y Lulo Bank.',
       ),
+      h('h3', { class: 'separador-bloque' }, 'Importar extracto CSV'),
+      h(
+        'p',
+        { class: 'nota' },
+        'Ideal para cobros que no llegan por correo (4×1000, cuota de manejo, billeteras o extractos mensuales). Detecta y evita duplicados.',
+      ),
+      campo('Cuenta o tarjeta del extracto', medioCsv),
+      h('label', { class: 'campo-check' }, invertir, 'Invertir signo (extractos de tarjeta con compras positivas)'),
+      h('label', { class: 'campo-check' }, comoPendiente, 'Dejar en "Pendientes" para revisar antes de confirmar'),
+      archivoCsv,
+      h('button', { class: 'btn-ghost', onclick: () => archivoCsv.click() }, 'Seleccionar archivo CSV'),
+      zonaPreview,
     );
   }
 

@@ -8,4 +8,7 @@ integraciones/apps_script/.clasp.json
 integraciones/apps_script/Secreto.gs
 backups/*.json
 !backups/*sintetico*.json
+*.enc.json
+finanzas-backup-*.json
+finanzas-powerbi-*.json
 tests/fixtures/bancolombia/reales/

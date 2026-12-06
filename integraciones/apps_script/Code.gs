@@ -6,6 +6,10 @@
  * Flujo: Gmail (disparador cada 10 min) escribe en una hoja privada;
  * la app consulta con action=pending y confirma con action=ack.
  *
+ * Respaldo en la nube (POST: backup_save, backup_load, backup_info): la app sube su copia ya
+ * cifrada en el navegador (finanzas-cifrado-v1); aquí solo se guarda en un archivo privado de
+ * Drive. El script nunca ve la clave ni los datos en claro.
+ *
  * Primera vez: ejecutar instalar() una sola vez desde el editor y aceptar permisos.
  */
 
@@ -18,16 +22,38 @@ const MAX_TEXTO = 600;
 const MAX_LIMIT = 100;
 const MAX_PETICIONES_POR_MINUTO = 60;
 const ZONA = 'America/Bogota';
-// Solo los correos cuyo remitente contenga esto se aceptan, aunque la búsqueda traiga otros.
-const REMITENTE_VALIDO = /bancolombia/i;
+// Solo los correos cuyo remitente coincida se aceptan, aunque la búsqueda traiga otros.
+// Se puede reemplazar con la propiedad del script REMITENTE_REGEX.
+const REMITENTE_DEFECTO = 'bancolombia|nequi|daviplata|davivienda|nu\\.com\\.co|nubank|lulobank|bancodebogota';
+const REMITENTE_VALIDO = new RegExp(REMITENTE_DEFECTO, 'i');
+// Nombre con que cada banco aparece en el texto: el parser de la app lo necesita para reconocerlo.
+const BANCOS = [
+  { patron: /bancolombia/i, tag: 'bancolombia', nombre: 'Bancolombia' },
+  { patron: /nequi/i, tag: 'nequi', nombre: 'Nequi' },
+  { patron: /daviplata/i, tag: 'daviplata', nombre: 'Daviplata' },
+  { patron: /davivienda/i, tag: 'davivienda', nombre: 'Davivienda' },
+  { patron: /nu\.com\.co|nubank/i, tag: 'nu', nombre: 'Nu' },
+  { patron: /lulobank/i, tag: 'lulobank', nombre: 'Lulo Bank' },
+  { patron: /bancodebogota/i, tag: 'bancodebogota', nombre: 'Banco de Bogotá' },
+];
 // Sin "-label:": Gmail agrupa las alertas en un mismo hilo y el mensaje nuevo llegaría
 // a un hilo ya etiquetado. La repetición se evita por messageId, no por etiqueta.
 const DIAS_CAPTURA = 7;
+// Bancolombia como siempre, más los remitentes de los otros bancos. Se personaliza con la
+// propiedad CONSULTA_GMAIL (una instalación existente conserva la que ya tenía).
 const CONSULTA_GMAIL_DEFECTO =
-  '(from:bancolombia OR from:notificacionesbancolombia OR from:alertasynotificaciones) ' +
+  '(from:bancolombia OR from:notificacionesbancolombia OR from:alertasynotificaciones' +
+  ' OR from:nequi OR from:daviplata OR from:davivienda OR from:nu.com.co OR from:nubank' +
+  ' OR from:lulobank OR from:bancodebogota) ' +
   'newer_than:' + DIAS_CAPTURA + 'd';
 const DIAS_PURGA_DEFECTO = 30;
 const DIAS_ARCHIVO_DEFECTO = 90;
+// Respaldo cifrado en Drive.
+const FORMATO_CIFRADO = 'finanzas-cifrado-v1';
+const NOMBRE_RESPALDO = 'Finanzas-Tracker-Backup.enc.json';
+const MAX_RESPALDO = 4 * 1024 * 1024;
+// Sin Drive (p. ej. permisos no concedidos) solo cabe algo pequeño en una propiedad (límite 9 KB).
+const MAX_RESPALDO_PROPIEDAD = 8 * 1024;
 
 /* ---------- Instalación y mantenimiento (se ejecutan desde el editor) ---------- */
 
@@ -102,10 +128,19 @@ function doPost(e) {
     } catch (err) {
       throw new ErrorApi_('bad_request');
     }
+    if (!cuerpo || typeof cuerpo !== 'object') throw new ErrorApi_('bad_request');
     exigirToken_(cuerpo.token);
     // Desde 5.2 la app consulta por POST: el token va en el cuerpo, no en la URL.
-    return despachar_(cuerpo);
+    return atender_(cuerpo);
   });
+}
+
+/** Acciones por POST: las de ingesta más el respaldo, que nunca se atiende por GET. */
+function atender_(p) {
+  if (p.action === 'backup_save') return accionBackupSave_(p);
+  if (p.action === 'backup_load') return accionBackupLoad_();
+  if (p.action === 'backup_info') return accionBackupInfo_();
+  return despachar_(p);
 }
 
 function accionPing_() {
@@ -171,24 +206,56 @@ function capturarGmail() {
   const etiqueta = GmailApp.getUserLabelByName(ETIQUETA_GMAIL) || GmailApp.createLabel(ETIQUETA_GMAIL);
   const consulta = props.getProperty('CONSULTA_GMAIL') || CONSULTA_GMAIL_DEFECTO;
   const limite = Date.now() - DIAS_CAPTURA * 86400000;
+  const remitente = remitenteValido_();
   const conocidos = {};
   leerFilas_().forEach(function (f) { conocidos[f[COL.messageId]] = true; });
   GmailApp.search(consulta, 0, 50).forEach(function (hilo) {
     hilo.getMessages().forEach(function (m) {
       if (conocidos[m.getId()] || m.getDate().getTime() < limite) return;
-      if (!REMITENTE_VALIDO.test(m.getFrom())) return;
-      const texto = extraerTexto_(m);
-      if (texto) agregarFila_('gmail', m.getId(), m.getDate(), 'bancolombia', texto);
+      const de = m.getFrom();
+      if (!remitente.test(de)) return;
+      const banco = bancoDe_(de);
+      const texto = extraerTexto_(m, banco);
+      if (texto) agregarFila_('gmail', m.getId(), m.getDate(), banco ? banco.tag : 'otro', texto);
     });
     hilo.addLabel(etiqueta);
   });
 }
 
-function extraerTexto_(mensaje) {
+/** Expresión de remitentes aceptados: la propiedad REMITENTE_REGEX o la de por defecto. */
+function remitenteValido_() {
+  const propia = PropertiesService.getScriptProperties().getProperty('REMITENTE_REGEX');
+  if (!propia) return REMITENTE_VALIDO;
+  try {
+    return new RegExp(propia, 'i');
+  } catch (err) {
+    console.error('REMITENTE_REGEX inválida, se usa la de por defecto: ' + propia);
+    return REMITENTE_VALIDO;
+  }
+}
+
+function bancoDe_(remitente) {
+  for (let i = 0; i < BANCOS.length; i++) {
+    if (BANCOS[i].patron.test(String(remitente || ''))) return BANCOS[i];
+  }
+  return null;
+}
+
+function extraerTexto_(mensaje, banco) {
   const plano = mensaje.getPlainBody() || htmlATexto_(mensaje.getBody());
-  const inicio = plano.search(/Bancolombia\s*(:|le informa)/i);
-  // Sin el prefijo del banco es publicidad o seguridad, no un movimiento.
-  return inicio < 0 ? '' : recortarTexto_(plano.slice(inicio));
+  if (!banco || banco.tag === 'bancolombia') {
+    const inicio = plano.search(/Bancolombia\s*(:|le informa)/i);
+    // Sin el prefijo del banco es publicidad o seguridad, no un movimiento.
+    return inicio < 0 ? '' : recortarTexto_(plano.slice(inicio));
+  }
+  // Otros bancos no usan un prefijo fijo: se exige un verbo de movimiento y un valor en pesos.
+  const movimiento = /\b(recibiste|te enviaron|enviaste|transferiste|transferencia|retiraste|retiro|compraste|compra|pagaste|pago|recargaste|recarga)\b/i;
+  if (!movimiento.test(plano) || !/(\$|COP)\s*\d/i.test(plano)) return '';
+  const texto = recortarTexto_(plano);
+  // El parser de la app identifica el banco por su nombre en el texto.
+  return new RegExp('\\b' + banco.nombre.split(' ')[0] + '\\b', 'i').test(texto)
+    ? texto
+    : recortarTexto_(banco.nombre + ': ' + texto);
 }
 
 function htmlATexto_(html) {
@@ -284,6 +351,97 @@ function agregarFila_(fuente, messageId, fecha, senderTag, texto) {
   });
 }
 
+/* ---------- Respaldo cifrado en Drive ---------- */
+
+/** Acepta solo un paquete cifrado por la app; deja únicamente sus campos conocidos. */
+function validarPaqueteCifrado_(payload) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new ErrorApi_('bad_request');
+  if (payload.formato !== FORMATO_CIFRADO) throw new ErrorApi_('bad_request');
+  const limpio = { formato: FORMATO_CIFRADO };
+  if (payload.iteraciones !== undefined) {
+    if (typeof payload.iteraciones !== 'number' || payload.iteraciones % 1 !== 0) throw new ErrorApi_('bad_request');
+    limpio.iteraciones = payload.iteraciones;
+  }
+  ['sal', 'iv', 'datos'].forEach(function (campo) {
+    const v = payload[campo];
+    if (typeof v !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(v)) throw new ErrorApi_('bad_request');
+    limpio[campo] = v;
+  });
+  const json = JSON.stringify(limpio);
+  if (json.length > MAX_RESPALDO) throw new ErrorApi_('bad_request');
+  return json;
+}
+
+function hayDrive_() {
+  return typeof DriveApp !== 'undefined' && DriveApp && typeof DriveApp.createFile === 'function';
+}
+
+function archivoRespaldo_(props, clave) {
+  const id = props.getProperty(clave);
+  if (!id || !hayDrive_()) return null;
+  try {
+    const archivo = DriveApp.getFileById(id);
+    return archivo.isTrashed && archivo.isTrashed() ? null : archivo;
+  } catch (err) {
+    return null; // borrado a mano o sin acceso: se trata como inexistente
+  }
+}
+
+function accionBackupSave_(p) {
+  const json = validarPaqueteCifrado_(p.payload);
+  return conBloqueo_(function () {
+    const props = PropertiesService.getScriptProperties();
+    const updatedAt = new Date().toISOString();
+    if (hayDrive_()) {
+      const actual = archivoRespaldo_(props, 'BACKUP_FILE_ID');
+      if (actual) {
+        // Copia de la versión anterior antes de sobrescribir; la copia previa a esa se descarta.
+        const previa = archivoRespaldo_(props, 'BACKUP_PREV_FILE_ID');
+        const copia = actual.makeCopy(NOMBRE_RESPALDO.replace('.enc.json', '.prev.enc.json'));
+        props.setProperty('BACKUP_PREV_FILE_ID', copia.getId());
+        if (previa) previa.setTrashed(true);
+        actual.setContent(json);
+      } else {
+        const nuevo = DriveApp.createFile(NOMBRE_RESPALDO, json, 'application/json');
+        props.setProperty('BACKUP_FILE_ID', nuevo.getId());
+      }
+      props.deleteProperty('BACKUP_INLINE');
+    } else {
+      if (json.length > MAX_RESPALDO_PROPIEDAD) throw new ErrorApi_('drive_unavailable');
+      props.setProperty('BACKUP_INLINE', json);
+    }
+    props.setProperty('BACKUP_UPDATED_AT', updatedAt);
+    props.setProperty('BACKUP_BYTES', String(json.length));
+    return { ok: true, updatedAt: updatedAt, bytes: json.length };
+  });
+}
+
+/** Contenido guardado (texto JSON) o null si no hay respaldo. */
+function leerRespaldo_(props) {
+  const archivo = archivoRespaldo_(props, 'BACKUP_FILE_ID');
+  if (archivo) return archivo.getBlob().getDataAsString();
+  return props.getProperty('BACKUP_INLINE');
+}
+
+function accionBackupLoad_() {
+  const props = PropertiesService.getScriptProperties();
+  const json = leerRespaldo_(props);
+  if (!json) return { ok: true, found: false, payload: null };
+  return { ok: true, found: true, updatedAt: props.getProperty('BACKUP_UPDATED_AT'), payload: JSON.parse(json) };
+}
+
+function accionBackupInfo_() {
+  const props = PropertiesService.getScriptProperties();
+  const existe = !!(archivoRespaldo_(props, 'BACKUP_FILE_ID') || props.getProperty('BACKUP_INLINE'));
+  if (!existe) return { ok: true, found: false, updatedAt: null, bytes: 0 };
+  return {
+    ok: true,
+    found: true,
+    updatedAt: props.getProperty('BACKUP_UPDATED_AT'),
+    bytes: parseInt(props.getProperty('BACKUP_BYTES'), 10) || 0,
+  };
+}
+
 /* ---------- Utilidades ---------- */
 
 function ErrorApi_(codigo) {
@@ -304,11 +462,21 @@ function responder_(accion) {
 }
 
 function exigirToken_(token) {
-  const real = PropertiesService.getScriptProperties().getProperty('TOKEN') || '';
-  const dado = String(token || '');
-  let dif = real.length === dado.length && real.length >= 32 ? 0 : 1;
-  for (let i = 0; i < Math.min(real.length, dado.length); i++) dif |= real.charCodeAt(i) ^ dado.charCodeAt(i);
-  if (dif !== 0) throw new ErrorApi_('unauthorized');
+  const esperado = PropertiesService.getScriptProperties().getProperty('TOKEN') || '';
+  // Un token configurado de menos de 32 caracteres no autoriza nada.
+  if (esperado.length < 32 || !igualConstante_(String(token || ''), esperado)) {
+    throw new ErrorApi_('unauthorized');
+  }
+}
+
+/** Compara dos textos sin cortar en el primer carácter distinto (tiempo constante en el largo). */
+function igualConstante_(a, b) {
+  a = String(a);
+  b = String(b);
+  let dif = a.length ^ b.length;
+  const n = Math.max(a.length, b.length);
+  for (let i = 0; i < n; i++) dif |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
+  return dif === 0;
 }
 
 function limitarPeticiones_() {

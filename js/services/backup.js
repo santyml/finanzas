@@ -10,6 +10,12 @@ export function exportable(datos) {
     delete copia.settings.ingesta.url;
   }
   delete copia.settings?.pinHash;
+  delete copia.settings?.pinSal;
+  delete copia.settings?.pinIteraciones;
+  delete copia.settings?.pinIntentos;
+  delete copia.settings?.pinBloqueoHasta;
+  delete copia.settings?.biometria;
+  delete copia.settings?.nube?.clave;
   delete copia.settings?.apiKey;
   return copia;
 }
@@ -27,15 +33,28 @@ export function validarCopia(obj) {
   return obj;
 }
 
-const b64 = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)));
-const deB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+function b64(bytes) {
+  const arr = new Uint8Array(bytes);
+  let binario = '';
+  const BLOQUE = 0x8000;
+  for (let i = 0; i < arr.length; i += BLOQUE) {
+    binario += String.fromCharCode(...arr.subarray(i, i + BLOQUE));
+  }
+  return btoa(binario);
+}
+const deB64 = (s) => {
+  const binario = atob(s);
+  const out = new Uint8Array(binario.length);
+  for (let i = 0; i < binario.length; i++) out[i] = binario.charCodeAt(i);
+  return out;
+};
 
-async function derivarClave(clave, sal) {
+async function derivarClave(clave, sal, iteraciones = ITERACIONES) {
   const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(clave), 'PBKDF2', false, [
     'deriveKey',
   ]);
   return crypto.subtle.deriveKey(
-    { name: 'PBKDF2', salt: sal, iterations: ITERACIONES, hash: 'SHA-256' },
+    { name: 'PBKDF2', salt: sal, iterations: iteraciones, hash: 'SHA-256' },
     base,
     { name: 'AES-GCM', length: 256 },
     false,
@@ -68,8 +87,19 @@ export const estaCifrado = (obj) => obj?.formato === 'finanzas-cifrado-v1';
 
 /** Descifra; una clave incorrecta produce un error comprensible. */
 export async function descifrar(paquete, clave) {
-  const llave = await derivarClave(clave, deB64(paquete.sal));
+  if (typeof clave !== 'string' || !clave) throw new Error('Falta la clave para descifrar la copia');
+  if (
+    !estaCifrado(paquete) ||
+    !['sal', 'iv', 'datos'].every(
+      (campo) => typeof paquete[campo] === 'string' && paquete[campo].trim().length > 0,
+    )
+  )
+    throw new Error('Formato incorrecto o archivo dañado');
+  const { iteraciones = ITERACIONES } = paquete;
+  if (!Number.isInteger(iteraciones) || iteraciones < 100000 || iteraciones > 1000000)
+    throw new Error('Archivo dañado: iteraciones inválidas');
   try {
+    const llave = await derivarClave(clave, deB64(paquete.sal), iteraciones);
     const plano = await crypto.subtle.decrypt(
       { name: 'AES-GCM', iv: deB64(paquete.iv) },
       llave,

@@ -1,0 +1,287 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as seguridad from '../../js/services/seguridad.js';
+import { cifrar, descifrar, exportable } from '../../js/services/backup.js';
+
+test('igualdad: contenido completo, longitudes distintas y bytes cero', () => {
+  for (const [a, b, esperado] of [
+    ['', '', true],
+    ['PIN', 'PIN', true],
+    ['PIN', 'PiN', false],
+    ['a', 'a\0', false],
+    ['\ud800', '\ud801', false],
+  ]) {
+    assert.equal(seguridad.igualTiempoConstante(a, b), esperado);
+  }
+  for (const [a, b, esperado] of [
+    [[0], [0], true],
+    [[0], [1], false],
+    [[], [0], false],
+  ]) {
+    assert.equal(seguridad.igualTiempoConstante(Uint8Array.from(a), Uint8Array.from(b)), esperado);
+  }
+});
+
+test('PIN: sal aleatoria, PBKDF2 actual y vector legado sin pinIteraciones', async () => {
+  const { hash, sal, iteraciones } = await seguridad.hashPin('0246');
+  assert.equal(iteraciones, 310000);
+  assert.equal(atob(sal).length, 16);
+  assert.equal(atob(hash).length, 32);
+  assert.notEqual((await seguridad.hashPin('0246')).sal, sal);
+  const settings = { pinHash: hash, pinSal: sal, pinIteraciones: iteraciones };
+  assert.equal(await seguridad.verificarPin('0246', settings), true);
+  assert.equal(await seguridad.verificarPin('246', settings), false);
+  assert.equal(
+    await seguridad.verificarPin('0246', {
+      pinSal: 'AAAAAAAAAAAAAAAAAAAAAA==',
+      pinHash: '3WG9ZOsEGlcSkpawpdvOQDvza7OI3jsGEydWQGv6Kio=',
+    }),
+    true,
+  );
+  assert.equal(await seguridad.verificarPin('0246', {}), false);
+  assert.equal(await seguridad.verificarPin('0246', { ...settings, pinSal: '!' }), false);
+});
+
+test('intentos: plazos progresivos, vencimiento y limpieza', () => {
+  const settings = {};
+  assert.equal(seguridad.calcularEsperaBloqueo(0), 0);
+  for (const [i, esperaMs] of [0, 0, 15000, 30000, 60000, 300000, 300000].entries()) {
+    const ahora = 1000 + i;
+    assert.deepEqual(seguridad.registrarIntentoFallido(settings, ahora), {
+      intentos: i + 1,
+      esperaMs,
+      bloqueoHasta: esperaMs ? ahora + esperaMs : 0,
+    });
+    assert.equal(settings.pinIntentos, i + 1);
+    assert.equal(seguridad.tiempoRestanteBloqueo(settings, ahora + 1), Math.max(0, esperaMs - 1));
+    assert.equal(seguridad.tiempoRestanteBloqueo(settings, ahora + esperaMs), 0);
+  }
+  seguridad.limpiarIntentos(settings);
+  assert.deepEqual(settings, { pinIntentos: 0 });
+  assert.equal(seguridad.tieneBloqueoActivo(settings), false);
+  assert.equal(seguridad.tieneBloqueoActivo({ pinHash: 'hash' }), true);
+  assert.equal(seguridad.tieneBloqueoActivo({ biometria: { credentialId: 'id' } }), true);
+});
+
+const origin = 'https://finanzas.example';
+const win = {
+  crypto,
+  location: { origin },
+  PublicKeyCredential: class {
+    static async isUserVerifyingPlatformAuthenticatorAvailable() {
+      return true;
+    }
+  },
+};
+
+test('disponibilidad biométrica: plataforma, contexto seguro y errores', async () => {
+  assert.equal(await seguridad.soportaBiometria(win), true);
+  for (const entorno of [
+    {},
+    { ...win, isSecureContext: false },
+    { PublicKeyCredential: {} },
+    { PublicKeyCredential: { isUserVerifyingPlatformAuthenticatorAvailable: async () => false } },
+    {
+      PublicKeyCredential: {
+        isUserVerifyingPlatformAuthenticatorAvailable: async () => {
+          throw new Error('Sin acceso');
+        },
+      },
+    },
+  ]) {
+    assert.equal(await seguridad.soportaBiometria(entorno), false);
+  }
+});
+
+test('registro y verificación: opciones, retos frescos y rechazo de respuestas manipuladas', async () => {
+  const id = Uint8Array.of(251, 255);
+  const retos = new Set();
+  let cambios = {};
+  const nav = {
+    credentials: {
+      async create({ publicKey }) {
+        assert.deepEqual(publicKey.rp, { name: 'Finanzas Tracker', id: 'finanzas.example' });
+        assert.equal(publicKey.user.id.byteLength, 16);
+        assert.equal(publicKey.user.name, 'Usuario');
+        assert.equal(publicKey.user.displayName, 'Usuario');
+        assert.deepEqual(publicKey.pubKeyCredParams, [
+          { alg: -7, type: 'public-key' },
+          { alg: -257, type: 'public-key' },
+        ]);
+        assert.deepEqual(publicKey.authenticatorSelection, {
+          authenticatorAttachment: 'platform',
+          residentKey: 'preferred',
+          userVerification: 'required',
+        });
+        assert.equal(publicKey.attestation, 'none');
+        assert.equal(publicKey.timeout, 60000);
+        assert.equal(publicKey.challenge.byteLength, 32);
+        retos.add(seguridad.aBase64Url(publicKey.challenge));
+        return { rawId: id.buffer, response: { getTransports: () => ['internal'] } };
+      },
+      async get({ publicKey }) {
+        assert.deepEqual(publicKey.allowCredentials, [{ id, type: 'public-key', transports: ['internal'] }]);
+        assert.equal(publicKey.userVerification, 'required');
+        assert.equal(publicKey.timeout, 60000);
+        assert.equal(publicKey.challenge.byteLength, 32);
+        const challenge = seguridad.aBase64Url(publicKey.challenge);
+        assert.ok(!retos.has(challenge));
+        retos.add(challenge);
+        const cliente = { challenge, origin, type: 'webauthn.get', ...cambios };
+        return { response: { clientDataJSON: new TextEncoder().encode(JSON.stringify(cliente)).buffer } };
+      },
+    },
+  };
+  const biometria = await seguridad.registrarBiometria({ nav, win, rpId: 'finanzas.example' });
+  assert.deepEqual(biometria, {
+    credentialId: '-_8',
+    creadoEn: new Date(biometria.creadoEn).toISOString(),
+    transports: ['internal'],
+  });
+  const verificar = () => seguridad.verificarBiometria(biometria, { nav, win });
+  assert.equal(await verificar(), true);
+  for (const [alteracion, error] of [
+    [{ challenge: 'otro' }, /reto/],
+    [{ origin: 'https://otro.example' }, /origen/],
+    [{ type: 'webauthn.create' }, /Tipo/],
+  ]) {
+    cambios = alteracion;
+    await assert.rejects(verificar(), error);
+  }
+  nav.credentials.get = async () => ({ response: { clientDataJSON: Uint8Array.of(0) } });
+  await assert.rejects(verificar(), /inválidos/);
+  await assert.rejects(seguridad.verificarBiometria(null, { nav, win }), /registrada/);
+});
+
+test('biometría: cancelación del navegador y ausencia de credencial', async () => {
+  for (const [solicitar, error] of [
+    [async () => null, /credencial/],
+    [
+      async () => {
+        throw Object.assign(new Error(), { name: 'NotAllowedError' });
+      },
+      /cancelada/,
+    ],
+  ]) {
+    const nav = { credentials: { create: solicitar, get: solicitar } };
+    await assert.rejects(seguridad.registrarBiometria({ nav, win }), error);
+    await assert.rejects(seguridad.verificarBiometria({ credentialId: 'AQ' }, { nav, win }), error);
+  }
+});
+
+test('control: cada actividad renueva el plazo; detener desarma eventos y temporizador', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const doc = new globalThis.EventTarget();
+  const motivos = [];
+  let activo = true;
+  const control = seguridad.crearControlBloqueo({
+    doc,
+    minutosInactividad: 1,
+    estaActivo: () => activo,
+    alBloquear: (m) => motivos.push(m),
+  });
+  for (const evento of ['pointerdown', 'keydown', 'touchstart']) {
+    t.mock.timers.tick(59999);
+    doc.dispatchEvent(new Event(evento));
+  }
+  t.mock.timers.tick(59999);
+  assert.deepEqual(motivos, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(motivos, ['inactividad']);
+  control.reiniciar();
+  activo = false;
+  t.mock.timers.tick(60000);
+  activo = true;
+  control.bloquearAhora();
+  control.reiniciar();
+  control.detener();
+  doc.dispatchEvent(new Event('pointerdown'));
+  control.reiniciar();
+  t.mock.timers.tick(60000);
+  assert.deepEqual(motivos, ['inactividad', 'manual']);
+});
+
+test('segundo plano: antes y justo al vencer la gracia, sin gracia y opción desactivada', (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  for (const [gracia, tiempo, habilitado, bloquea] of [
+    [15, 14999, true, false],
+    [15, 15000, true, true],
+    [0, 0, true, true],
+    [0, 100, false, false],
+  ]) {
+    const doc = new globalThis.EventTarget();
+    const motivos = [];
+    const control = seguridad.crearControlBloqueo({
+      doc,
+      minutosInactividad: 0,
+      segundosGraciaOculto: gracia,
+      bloquearAlOcultar: habilitado,
+      alBloquear: (m) => motivos.push(m),
+    });
+    const visibilidad = (oculto) => {
+      doc.hidden = oculto;
+      doc.dispatchEvent(new Event('visibilitychange'));
+    };
+    visibilidad(true);
+    t.mock.timers.tick(tiempo);
+    visibilidad(false);
+    visibilidad(false);
+    control.detener();
+    visibilidad(true);
+    t.mock.timers.tick(15000);
+    visibilidad(false);
+    assert.deepEqual(motivos, bloquea ? ['segundo_plano'] : []);
+  }
+});
+
+test('exportable elimina secretos y conserva preferencias y original', () => {
+  const settings = {
+    pinHash: 'h',
+    pinSal: 's',
+    pinIteraciones: 310000,
+    pinIntentos: 2,
+    pinBloqueoHasta: 1,
+    biometria: { credentialId: 'id' },
+    nube: { clave: 'c', activa: true },
+    apiKey: 'k',
+    ingesta: { token: 't', url: 'u', activa: true },
+  };
+  const original = structuredClone(settings);
+  assert.deepEqual(exportable({ settings }), {
+    settings: { ingesta: { activa: true }, nube: { activa: true } },
+  });
+  assert.deepEqual(settings, original);
+  assert.deepEqual(exportable({}), {});
+});
+
+test('descifrado: iteraciones del paquete, valor por defecto y rechazo de manipulación', async () => {
+  const clave = 'clave-larga';
+  const paquete = {
+    formato: 'finanzas-cifrado-v1',
+    iteraciones: 100000,
+    sal: 'AAAAAAAAAAAAAAAAAAAAAA==',
+    iv: 'AAAAAAAAAAAAAAAA',
+    datos: 'tpgtU/GmqZyuW62NsmatOx6hSYM1x/SKrdze',
+  };
+  assert.deepEqual(await descifrar(paquete, clave), { saldo: 7 });
+  const sinIteraciones = await cifrar({ saldo: 8 }, clave);
+  delete sinIteraciones.iteraciones;
+  assert.deepEqual(await descifrar(sinIteraciones, clave), { saldo: 8 });
+  await assert.rejects(descifrar(paquete, ''), /Falta la clave/);
+  await assert.rejects(descifrar(null, clave), /dañado/);
+  for (const cambio of [
+    { formato: 'otro' },
+    { sal: '' },
+    { iv: null },
+    { datos: ' ' },
+    { datos: '%%%%' },
+    { sal: '**' },
+    { iv: 'AA==' },
+    { iteraciones: 100001 },
+  ]) {
+    await assert.rejects(descifrar({ ...paquete, ...cambio }, clave), /dañado/);
+  }
+  for (const iteraciones of [99999, 1000001, '100000', 100000.5, null]) {
+    await assert.rejects(descifrar({ ...paquete, iteraciones }, clave), /iteraciones/);
+  }
+});

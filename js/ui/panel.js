@@ -1,6 +1,7 @@
 /** Inicio (hoy, salud, patrimonio), presupuesto, exportes, seguridad, diagnóstico y guía inicial. */
 
 import { h, s, montar, monto, campo, entradaMonto, selector, vacio, encabezado, seguro } from './dom.js';
+import { icono } from './iconos.js';
 import { aEntero, formatear } from '../domain/money.js';
 import { diaBogota, ultimoDiaMes } from '../domain/fechas.js';
 import {
@@ -14,31 +15,27 @@ import { indicadoresSalud, ritmoDelMes, puntajeSalud, metaAhorro } from '../doma
 import { proximosCompromisos, patrimonioHistorico } from '../domain/analisis.js';
 import { saldoTarjeta, utilizacion, alertasTarjeta, cicloVigente } from '../domain/tarjetas.js';
 import { tablasPowerBi, archivosCsv } from '../services/exportacion.js';
+import {
+  hashPin,
+  verificarPin,
+  registrarIntentoFallido,
+  limpiarIntentos,
+  tiempoRestanteBloqueo,
+  tieneBloqueoActivo,
+  soportaBiometria,
+  registrarBiometria,
+  verificarBiometria,
+  crearControlBloqueo,
+} from '../services/seguridad.js';
+import { subirRespaldoNube, descargarRespaldoNube } from '../services/nube.js';
 import { tamanoDatos } from '../db.js';
-import { VERSION_ACTUAL } from '../services/migraciones.js';
+import { migrar, VERSION_ACTUAL } from '../services/migraciones.js';
 import { CATEGORIAS_GASTO } from '../domain/categorias.js';
 
-export const VERSION_APP = '6.0.1';
-const ITERACIONES_PIN = 200000;
+export const VERSION_APP = '7.0.0';
 const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 // Colores de la composición del patrimonio (distintos entre sí también para daltonismo).
 const COLOR_ACTIVO = { cuentas: '#199E70', bolsillos: '#3987E5', metas: '#C98500', inversiones: '#8A63D2' };
-
-async function hashPin(pin, salBase64) {
-  const sal = salBase64
-    ? Uint8Array.from(atob(salBase64), (c) => c.charCodeAt(0))
-    : crypto.getRandomValues(new Uint8Array(16));
-  const clave = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, [
-    'deriveBits',
-  ]);
-  const bits = await crypto.subtle.deriveBits(
-    { name: 'PBKDF2', salt: sal, iterations: ITERACIONES_PIN, hash: 'SHA-256' },
-    clave,
-    256,
-  );
-  const b64 = (b) => btoa(String.fromCharCode(...new Uint8Array(b)));
-  return { hash: b64(bits), sal: b64(sal) };
-}
 
 /** "en 3 días", "mañana", "hoy", "hace 2 días". */
 function textoDias(dias) {
@@ -92,6 +89,14 @@ function chispa(valores) {
 export function crearPanelUI(ctx, ingesta) {
   const accion = (fn) => seguro(fn, ctx.toast);
   const hoy = () => diaBogota();
+  let biometriaDisponible = null;
+  let controlBloqueo = null;
+  let promesaBloqueo = null;
+
+  soportaBiometria().then((ok) => {
+    biometriaDisponible = ok;
+    if (document.getElementById('vistaAjustes')?.childElementCount) renderAjustes();
+  });
 
   /** Lo que importa hoy: cuánto puedes gastar, avisos y qué pagos vienen. */
   function renderHoy() {
@@ -482,11 +487,12 @@ export function crearPanelUI(ctx, ingesta) {
 
   function renderAjustes() {
     const datos = ctx.datos();
+    const s = datos.settings;
     const discreto = h('input', {
       type: 'checkbox',
-      checked: !!datos.settings.discreto,
+      checked: !!s.discreto,
       onchange: accion(async (e) => {
-        datos.settings.discreto = e.target.checked;
+        s.discreto = e.target.checked;
         document.body.classList.toggle('discreto', e.target.checked);
         await ctx.guardar();
       }),
@@ -500,19 +506,124 @@ export function crearPanelUI(ctx, ingesta) {
     });
     const guardarPin = accion(async () => {
       if (!/^\d{4,8}$/.test(pin.value)) throw new Error('El PIN debe tener de 4 a 8 dígitos');
-      const { hash, sal } = await hashPin(pin.value);
-      Object.assign(datos.settings, { pinHash: hash, pinSal: sal });
+      const { hash, sal, iteraciones } = await hashPin(pin.value);
+      Object.assign(s, { pinHash: hash, pinSal: sal, pinIteraciones: iteraciones });
+      limpiarIntentos(s);
       await ctx.guardar();
+      iniciarControlBloqueo();
       ctx.toast('PIN activado');
       ctx.renderAll();
     });
     const quitarPin = accion(async () => {
-      if (!(await ctx.preguntar('¿Quitar el PIN?'))) return;
-      delete datos.settings.pinHash;
-      delete datos.settings.pinSal;
+      if (!(await ctx.preguntar('Para quitar el PIN primero debes verificar tu identidad. ¿Continuar?'))) return;
+      await exigirPin({ forzar: true, titulo: 'Verifica para quitar el PIN' });
+      delete s.pinHash;
+      delete s.pinSal;
+      delete s.pinIteraciones;
+      limpiarIntentos(s);
       await ctx.guardar();
+      iniciarControlBloqueo();
+      ctx.toast('PIN eliminado');
       ctx.renderAll();
     });
+    const activarBiometria = accion(async () => {
+      if (!(await soportaBiometria()))
+        throw new Error('Tu navegador o dispositivo no tiene huella/Face ID disponible (requiere HTTPS o localhost)');
+      const cred = await registrarBiometria({ nombreUsuario: 'Finanzas personales' });
+      s.biometria = cred;
+      await ctx.guardar();
+      iniciarControlBloqueo();
+      ctx.toast('Huella / Face ID activado');
+      ctx.renderAll();
+    });
+    const quitarBiometria = accion(async () => {
+      if (!(await ctx.preguntar('¿Desactivar el desbloqueo con huella o Face ID?'))) return;
+      await exigirPin({ forzar: true, titulo: 'Verifica para desactivar biometría' });
+      delete s.biometria;
+      await ctx.guardar();
+      iniciarControlBloqueo();
+      ctx.toast('Huella / Face ID desactivado');
+      ctx.renderAll();
+    });
+    const autoMin = selector(
+      [
+        ['0', 'Desactivado'],
+        ['1', 'Tras 1 minuto'],
+        ['5', 'Tras 5 minutos'],
+        ['15', 'Tras 15 minutos'],
+      ],
+      String(s.bloqueoAutoMin ?? 5),
+      {
+        onchange: accion(async (e) => {
+          s.bloqueoAutoMin = Number(e.target.value);
+          await ctx.guardar();
+          iniciarControlBloqueo();
+        }),
+      },
+    );
+    const alOcultarVal = s.bloquearAlOcultar === false ? '-1' : String(s.segundosGraciaOculto ?? 15);
+    const alOcultar = selector(
+      [
+        ['0', 'De inmediato'],
+        ['15', 'Tras 15 segundos'],
+        ['60', 'Tras 1 minuto'],
+        ['-1', 'No bloquear'],
+      ],
+      alOcultarVal,
+      {
+        onchange: accion(async (e) => {
+          const v = Number(e.target.value);
+          s.bloquearAlOcultar = v >= 0;
+          if (v >= 0) s.segundosGraciaOculto = v;
+          await ctx.guardar();
+          iniciarControlBloqueo();
+        }),
+      },
+    );
+
+    /* --- Respaldo cifrado en Google Drive --- */
+    const claveNube = h('input', {
+      type: 'password',
+      autocomplete: 'new-password',
+      placeholder: 'Clave de cifrado (mín. 8 caracteres, nunca se guarda)',
+    });
+    const conexionLista = Boolean(s.ingesta?.url && s.ingesta?.token);
+    const subirNube = accion(async () => {
+      const r = await subirRespaldoNube({
+        url: s.ingesta.url,
+        token: s.ingesta.token,
+        datos: ctx.datos(),
+        clave: claveNube.value,
+      });
+      s.nube = { ultimoRespaldo: r.updatedAt ?? new Date().toISOString() };
+      claveNube.value = '';
+      await ctx.guardar();
+      ctx.toast(`Copia cifrada subida (${Math.ceil(r.bytes / 1024)} KB)`);
+      ctx.renderAll();
+    });
+    const bajarNube = accion(async () => {
+      const r = await descargarRespaldoNube({
+        url: s.ingesta.url,
+        token: s.ingesta.token,
+        clave: claveNube.value,
+      });
+      if (!r.encontrado) throw new Error('Aún no hay copia guardada en Google Drive');
+      if (!(await ctx.preguntar('Esto reemplazará los datos actuales de este dispositivo por la copia en Drive. ¿Continuar?')))
+        return;
+      const conexion = structuredClone(s.ingesta);
+      const biometriaLocal = s.biometria ? structuredClone(s.biometria) : null;
+      const nuevos = migrar(r.datos).datos;
+      nuevos.reports.forEach((rep) => {
+        delete rep.aiHtml;
+      });
+      nuevos.settings.ingesta = { ...nuevos.settings.ingesta, url: conexion.url, token: conexion.token };
+      if (biometriaLocal) nuevos.settings.biometria = biometriaLocal;
+      nuevos.settings.nube = { ultimoRespaldo: r.updatedAt };
+      claveNube.value = '';
+      await ctx.reemplazarDatos(nuevos);
+      ctx.toast('Datos restaurados desde Google Drive');
+    });
+
     const exportarCsv = accion(async () => {
       const archivos = archivosCsv(tablasPowerBi(datos, hoy()));
       for (const [nombre, contenido] of Object.entries(archivos))
@@ -534,10 +645,10 @@ export function crearPanelUI(ctx, ingesta) {
         ['0', 'Sin guía'],
         ['1', 'Mostrar guía inicial'],
       ],
-      datos.settings.onboardingOculto ? '0' : '1',
+      s.onboardingOculto ? '0' : '1',
       {
         onchange: accion(async (e) => {
-          datos.settings.onboardingOculto = e.target.value === '0';
+          s.onboardingOculto = e.target.value === '0';
           await ctx.guardar();
           ctx.renderAll();
         }),
@@ -549,10 +660,10 @@ export function crearPanelUI(ctx, ingesta) {
         ['claro', 'Claro'],
         ['oscuro', 'Oscuro'],
       ],
-      datos.settings.tema ?? 'auto',
+      s.tema ?? 'auto',
       {
         onchange: accion(async (e) => {
-          datos.settings.tema = e.target.value;
+          s.tema = e.target.value;
           await ctx.guardar();
           ctx.renderAll();
         }),
@@ -571,12 +682,14 @@ export function crearPanelUI(ctx, ingesta) {
           e.target.value = String(metaAhorro(datos));
           throw new Error('La meta de ahorro debe estar entre 5 % y 80 %');
         }
-        datos.settings.metaAhorro = valor;
+        s.metaAhorro = valor;
         await ctx.guardar();
         ctx.toast(`Meta de ahorro: ${valor} % del ingreso`);
         ctx.renderAll();
       }),
     });
+    const tieneBio = Boolean(s.biometria?.credentialId);
+    const tienePin = Boolean(s.pinHash);
     montar(
       'vistaAjustes',
       encabezado('Preferencias', 'a tu medida'),
@@ -591,25 +704,98 @@ export function crearPanelUI(ctx, ingesta) {
           'La meta de ahorro define cuánto puedes gastar hoy y cómo se califica tu tasa de ahorro. 20 % es la referencia más usada; súbela si quieres llegar antes a tus metas.',
         ),
       ),
-      encabezado('Ingesta automática', 'correos de Bancolombia'),
+      encabezado('Ingesta automática', 'correos de bancos'),
       h('div', { class: 'card', id: 'vistaAjustesIngesta' }),
-      encabezado('Seguridad', 'privacidad'),
+      encabezado('Respaldo cifrado en Drive', 'extremo a extremo'),
       h(
         'div',
         { class: 'card formulario' },
+        h(
+          'p',
+          { class: 'nota' },
+          conexionLista
+            ? `Cifra tus datos en el navegador (AES-256-GCM) antes de guardarlos en tu Google Drive privado. Última copia: ${s.nube?.ultimoRespaldo ? s.nube.ultimoRespaldo.slice(0, 16).replace('T', ' ') : 'nunca'}.`
+            : 'Configura arriba la URL y el token de Google Apps Script para sincronizar copias cifradas en tu Drive.',
+        ),
+        campo('Clave de cifrado', claveNube),
+        h(
+          'div',
+          { class: 'btn-row' },
+          h('button', { class: 'btn-accent flex-uno', onclick: subirNube, disabled: !conexionLista }, 'Subir a Drive'),
+          h('button', { class: 'btn-ghost flex-uno', onclick: bajarNube, disabled: !conexionLista }, 'Restaurar de Drive'),
+        ),
+      ),
+      encabezado('Seguridad', 'huella, Face ID y PIN'),
+      h(
+        'div',
+        { class: 'card formulario' },
+        tieneBio || tienePin
+          ? h(
+              'div',
+              { class: 'estado-seguridad' },
+              tieneBio ? h('span', { class: 'pildora-ok' }, icono('huella'), 'Huella / Face ID activo') : null,
+              tienePin ? h('span', { class: 'pildora-ok' }, icono('candado'), 'PIN activo') : null,
+            )
+          : null,
         h('label', { class: 'campo-check' }, discreto, 'Modo discreto: ocultar montos'),
-        datos.settings.pinHash
+        tieneBio
+          ? h(
+              'button',
+              { class: 'btn-ghost btn-biometria', onclick: quitarBiometria },
+              icono('huella'),
+              'Desactivar huella / Face ID',
+            )
+          : h(
+              'button',
+              {
+                class: 'btn-accent btn-biometria',
+                onclick: activarBiometria,
+                disabled: biometriaDisponible === false,
+              },
+              icono('huella'),
+              biometriaDisponible === false
+                ? 'Huella / Face ID no disponible aquí'
+                : 'Activar huella o Face ID',
+            ),
+        biometriaDisponible === false
+          ? h(
+              'p',
+              { class: 'nota' },
+              'El lector de huellas o Face ID requiere abrir la app en HTTPS (como GitHub Pages) o localhost desde un dispositivo con biometría configurada.',
+            )
+          : tieneBio && !tienePin
+            ? h(
+                'p',
+                { class: 'nota' },
+                'Recomendado: activa también un PIN de respaldo por si cambias la biometría del celular.',
+              )
+            : null,
+        tienePin
           ? h('button', { class: 'btn-ghost', onclick: quitarPin }, 'Quitar PIN')
           : h(
               'div',
               { class: 'formulario' },
-              campo('PIN de bloqueo', pin),
+              campo('PIN de bloqueo (respaldo)', pin),
               h('button', { class: 'btn-ghost', onclick: guardarPin }, 'Activar PIN'),
             ),
+        tieneBloqueoActivo(s)
+          ? h(
+              'div',
+              { class: 'formulario separador-bloque' },
+              campo('Bloqueo por inactividad', autoMin),
+              campo('Bloquear al cambiar de app', alOcultar),
+              h(
+                'button',
+                { class: 'btn-ghost btn-biometria', onclick: () => bloquearAhora() },
+                icono('candado'),
+                'Bloquear ahora',
+              ),
+            )
+          : null,
         h(
           'p',
           { class: 'nota' },
-          'El PIN evita miradas casuales; no cifra los datos. Para protegerlos, usa también el bloqueo del celular.',
+          'La biometría usa WebAuthn del sistema (tus huellas o rostro nunca salen del chip de seguridad del dispositivo). Tras 3 PIN fallidos se activa una espera progresiva.',
         ),
         campo('Guía inicial', uso),
       ),
@@ -632,11 +818,13 @@ export function crearPanelUI(ctx, ingesta) {
           h('dt', {}, 'Esquema'),
           h('dd', {}, String(datos.schemaVersion ?? VERSION_ACTUAL)),
           h('dt', {}, 'Última sincronización'),
-          h('dd', {}, datos.settings.sync?.ultima ?? 'nunca'),
+          h('dd', {}, s.sync?.ultima ?? 'nunca'),
           h('dt', {}, 'Tamaño de la base'),
           h('dd', {}, `${Math.ceil(tamanoDatos(datos) / 1024)} KB`),
           h('dt', {}, 'Movimientos'),
           h('dd', {}, String(datos.transactions.length)),
+          h('dt', {}, 'Gastos fijos'),
+          h('dd', {}, String(datos.gastosFijos?.length ?? 0)),
           h('dt', {}, 'Reglas aprendidas'),
           h('dd', {}, String(datos.reglas.length + datos.reglasParser.length)),
         ),
@@ -696,45 +884,175 @@ export function crearPanelUI(ctx, ingesta) {
     );
   }
 
-  /** Pide el PIN antes de mostrar la app, si está activo. */
-  function exigirPin() {
-    const { pinHash, pinSal } = ctx.datos().settings;
-    if (!pinHash) return Promise.resolve();
-    return new Promise((resolve) => {
+  /** Pide huella/Face ID o PIN antes de mostrar la app, si alguno está activo. */
+  function exigirPin({ forzar = false, titulo = 'Finanzas' } = {}) {
+    const settings = ctx.datos().settings;
+    if (!tieneBloqueoActivo(settings)) return Promise.resolve();
+    if (promesaBloqueo && !forzar) return promesaBloqueo;
+
+    const p = new Promise((resolve) => {
       const caja = document.getElementById('overlayPin');
-      const entrada = h('input', {
-        type: 'password',
-        inputmode: 'numeric',
-        maxlength: '8',
-        'aria-label': 'PIN',
-        autocomplete: 'off',
-      });
+      const tieneBio = Boolean(settings.biometria?.credentialId);
+      const tienePin = Boolean(settings.pinHash);
       const mensaje = h('p', { role: 'alert', class: 'nota' });
-      const validar = async () => {
-        const { hash } = await hashPin(entrada.value, pinSal);
-        if (hash === pinHash) {
-          caja.hidden = true;
-          resolve();
-        } else {
-          mensaje.textContent = 'PIN incorrecto';
-          entrada.value = '';
+      let relojEspera = null;
+
+      const terminar = async () => {
+        clearInterval(relojEspera);
+        limpiarIntentos(settings);
+        await ctx.guardar().catch(() => {});
+        caja.hidden = true;
+        document.body.classList.remove('bloqueado');
+        controlBloqueo?.reiniciar();
+        resolve();
+      };
+
+      const probarBiometria = async () => {
+        mensaje.textContent = 'Esperando huella o Face ID…';
+        try {
+          await verificarBiometria(settings.biometria);
+          await terminar();
+        } catch (err) {
+          mensaje.textContent = err.message || 'No se pudo verificar con biometría';
         }
       };
+
+      const btnBio = tieneBio
+        ? h(
+            'button',
+            { type: 'button', class: 'btn-accent btn-biometria', onclick: probarBiometria },
+            icono('huella'),
+            'Usar huella o Face ID',
+          )
+        : null;
+
+      const entrada = tienePin
+        ? h('input', {
+            type: 'password',
+            inputmode: 'numeric',
+            maxlength: '8',
+            'aria-label': 'PIN',
+            placeholder: 'PIN',
+            autocomplete: 'off',
+          })
+        : null;
+      const btnPin = tienePin ? h('button', { type: 'button', class: tieneBio ? 'btn-ghost' : 'btn-accent' }, 'Entrar con PIN') : null;
+
+      const actualizarEspera = () => {
+        if (!tienePin) return false;
+        const ms = tiempoRestanteBloqueo(settings);
+        if (ms > 0) {
+          const seg = Math.ceil(ms / 1000);
+          mensaje.textContent = `Demasiados intentos. Espera ${seg} s.`;
+          btnPin.disabled = true;
+          entrada.disabled = true;
+          return true;
+        }
+        btnPin.disabled = false;
+        entrada.disabled = false;
+        return false;
+      };
+
+      const validarPin = async () => {
+        if (actualizarEspera()) return;
+        const ok = await verificarPin(entrada.value, settings);
+        if (ok) {
+          await terminar();
+          return;
+        }
+        const { intentos, esperaMs } = registrarIntentoFallido(settings);
+        await ctx.guardar().catch(() => {});
+        entrada.value = '';
+        if (esperaMs > 0) {
+          actualizarEspera();
+          clearInterval(relojEspera);
+          relojEspera = setInterval(() => {
+            if (!actualizarEspera()) {
+              mensaje.textContent = '';
+              clearInterval(relojEspera);
+            }
+          }, 1000);
+        } else {
+          mensaje.textContent = `PIN incorrecto (${intentos}/3)`;
+        }
+      };
+
+      if (btnPin) btnPin.onclick = validarPin;
+      if (entrada) {
+        entrada.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            validarPin();
+          }
+        });
+      }
+
       montar(
         caja,
         h(
           'div',
           { class: 'pin-caja' },
-          h('h2', {}, 'Finanzas'),
+          h('div', { class: 'pin-icono' }, icono(tieneBio ? 'huella' : 'candado')),
+          h('h2', {}, titulo),
+          btnBio,
+          tieneBio && tienePin ? h('div', { class: 'pin-divisor' }, 'o con PIN') : null,
           entrada,
+          btnPin,
           mensaje,
-          h('button', { class: 'btn-accent', onclick: validar }, 'Entrar'),
         ),
       );
+      document.body.classList.add('bloqueado');
       caja.hidden = false;
-      entrada.focus();
+      if (tienePin && actualizarEspera()) {
+        relojEspera = setInterval(() => {
+          if (!actualizarEspera()) {
+            mensaje.textContent = '';
+            clearInterval(relojEspera);
+          }
+        }, 1000);
+      }
+      if (tieneBio) probarBiometria();
+      else entrada?.focus();
+    });
+
+    if (!forzar) {
+      promesaBloqueo = p;
+      p.finally(() => {
+        promesaBloqueo = null;
+      });
+    }
+    return p;
+  }
+
+  /** Inicia o actualiza el bloqueo automático por inactividad y al cambiar de app. */
+  function iniciarControlBloqueo() {
+    controlBloqueo?.detener();
+    controlBloqueo = null;
+    const s = ctx.datos().settings;
+    if (!tieneBloqueoActivo(s)) return;
+    controlBloqueo = crearControlBloqueo({
+      minutosInactividad: Number(s.bloqueoAutoMin ?? 5),
+      segundosGraciaOculto: Number(s.segundosGraciaOculto ?? 15),
+      bloquearAlOcultar: s.bloquearAlOcultar !== false,
+      estaActivo: () => tieneBloqueoActivo(ctx.datos().settings) && !promesaBloqueo,
+      alBloquear: () => {
+        exigirPin();
+      },
     });
   }
 
-  return { renderHoy, renderPanel, renderPresupuesto, renderAjustes, renderOnboarding, exigirPin };
+  const bloquearAhora = () => {
+    if (tieneBloqueoActivo(ctx.datos().settings)) exigirPin();
+  };
+
+  return {
+    renderHoy,
+    renderPanel,
+    renderPresupuesto,
+    renderAjustes,
+    renderOnboarding,
+    exigirPin,
+    iniciarControlBloqueo,
+    bloquearAhora,
+  };
 }

@@ -5,6 +5,8 @@ import { icono } from './iconos.js';
 import { crearIngestaUI } from './ingesta.js';
 import { crearTarjetasUI } from './tarjetas.js';
 import { crearPanelUI } from './panel.js';
+import { crearRapidoUI } from './rapido.js';
+import { tieneBloqueoActivo } from '../services/seguridad.js';
 
 const PESTANAS = [
   ['inicio', 'Inicio', 'inicio'],
@@ -149,6 +151,7 @@ export async function iniciarInterfaz(interfaz, ctx) {
   const ingesta = crearIngestaUI(ctx, recursos);
   const tarjetas = crearTarjetasUI(ctx);
   const panel = crearPanelUI(ctx, ingesta);
+  const rapido = crearRapidoUI(ctx, recursos);
   const nav = crearNavegacion();
 
   interfaz.alEliminar = (mensaje, deshacer) => snackbar(mensaje, 'Deshacer', deshacer);
@@ -160,6 +163,14 @@ export async function iniciarInterfaz(interfaz, ctx) {
     ojo.replaceChildren(icono(datos.settings.discreto ? 'ojoCerrado' : 'ojo'));
     ojo.setAttribute('aria-pressed', String(!!datos.settings.discreto));
     ojo.setAttribute('aria-label', datos.settings.discreto ? 'Mostrar cifras' : 'Ocultar cifras');
+    const candado = document.getElementById('bloquearBtn');
+    if (candado) {
+      const activo = tieneBloqueoActivo(datos.settings);
+      candado.hidden = !activo;
+      if (activo) candado.replaceChildren(icono('candado'));
+    }
+    rapido.renderRapido();
+    rapido.renderFijos();
     panel.renderHoy();
     panel.renderPanel();
     panel.renderOnboarding();
@@ -184,6 +195,17 @@ export async function iniciarInterfaz(interfaz, ctx) {
 
   document.addEventListener('ir-a', (e) => nav.ir(e.detail));
   document.getElementById('fabRegistrar').append(icono('sumar'));
+  document.getElementById('bloquearBtn')?.addEventListener('click', () => panel.bloquearAhora());
+  // En segundo plano ocultamos montos si hay bloqueo activo para proteger la miniatura del sistema.
+  document.addEventListener('visibilitychange', () => {
+    const s = ctx.datos().settings;
+    if (!tieneBloqueoActivo(s) || s.bloquearAlOcultar === false) return;
+    if (document.hidden) {
+      document.body.classList.add('bloqueado');
+    } else if (document.getElementById('overlayPin')?.hidden) {
+      document.body.classList.remove('bloqueado');
+    }
+  });
   // El ojo de la portada alterna el modo discreto sin entrar a Ajustes.
   document.getElementById('discretoBtn').addEventListener('click', async () => {
     const datos = ctx.datos();
@@ -202,6 +224,17 @@ export async function iniciarInterfaz(interfaz, ctx) {
   });
 
   await panel.exigirPin();
+  panel.iniciarControlBloqueo();
+  await rapido.generarFijosSiToca();
   registrarServiceWorker();
   ingesta.iniciar();
+
+  // Accesos directos de la PWA (manifest.json -> shortcuts).
+  const accionUrl = new URLSearchParams(window.location.search).get('accion');
+  if (accionUrl === 'rapido') {
+    nav.ir('inicio');
+    setTimeout(() => document.getElementById('entradaRapidaInput')?.focus(), 50);
+  } else if (accionUrl === 'revisar') {
+    nav.ir('movimientos');
+  }
 }

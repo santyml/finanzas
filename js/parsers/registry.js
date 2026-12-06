@@ -3,6 +3,7 @@
 import { compilarPatrones, normalizarTexto } from './bancolombia/comun.js';
 import { crearParserEmail } from './bancolombia/email.js';
 import { crearParserTexto } from './bancolombia/texto.js';
+import { crearParserOtrosBancos } from './bancos/otros.js';
 
 /**
  * @param {{patrones:Array}} definicion contenido de patrones.json
@@ -12,7 +13,7 @@ import { crearParserTexto } from './bancolombia/texto.js';
 export function crearRegistro(definicion, reglasUsuario = [], alError) {
   // Las reglas del usuario van primero: en un empate de confianza prevalece lo que enseñó.
   const patrones = compilarPatrones([...reglasUsuario, ...definicion.patrones], alError);
-  const parsers = [crearParserEmail(patrones), crearParserTexto(patrones)];
+  const parsers = [crearParserEmail(patrones), crearParserTexto(patrones), crearParserOtrosBancos()];
   const publicidad = (definicion.ignorar ?? []).map((r) => new RegExp(r, 'i'));
   return {
     /** ¿Es publicidad del banco? Se compara sin tildes. */

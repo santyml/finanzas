@@ -72,7 +72,7 @@ prueba('abre datos v4 sin pérdida y conserva un respaldo', async () => {
   await p.goto(BASE);
   await p.waitForSelector('#vistaPanel .patrimonio-neto');
   const d = await datos(p);
-  assert.equal(d.schemaVersion, 3);
+  assert.equal(d.schemaVersion, 4);
   assert.equal(d.transactions.length, 6);
   assert.equal(await p.textContent('#headerTotalBalance'), '$2.919.999', 'saldo de ahorros y efectivo');
   assert.ok(
