@@ -1,11 +1,12 @@
 /** Entrada rápida en 1 línea, plantillas de 1 toque, cuadre de efectivo y gastos fijos programados. */
 
-import { h, montar, monto, campo, entradaMonto, selector, vacio, encabezado, seguro } from './dom.js';
+import { h, montar, campo, entradaMonto, selector, vacio, encabezado, seguro } from './dom.js';
 import { icono } from './iconos.js';
 import { aEntero, formatear } from '../domain/money.js';
 import { diaBogota } from '../domain/fechas.js';
 import { saldoCuenta } from '../domain/movimientos.js';
 import { CATEGORIAS_GASTO, CATEGORIAS_INGRESO } from '../domain/categorias.js';
+import { detectarRecurrentes } from '../domain/presupuesto.js';
 import {
   validarGastoFijo,
   generarPendientesFijos,
@@ -409,7 +410,15 @@ export function crearRapidoUI(ctx, recursos) {
   function renderFijos() {
     const datos = ctx.datos();
     const lista = datos.gastosFijos ?? [];
+    const mes = hoy().slice(0, 7);
     const proximos = proximosFijosDelMes(datos, hoy());
+    const norm = (s) =>
+      String(s ?? '')
+        .trim()
+        .toLowerCase();
+    const detectados = detectarRecurrentes(datos.transactions, mes).filter(
+      (r) => !lista.some((f) => norm(f.nombre) === norm(r.comercio)),
+    );
 
     const formFijo = () => {
       if (!mostrarFormFijo) return null;
@@ -469,84 +478,164 @@ export function crearRapidoUI(ctx, recursos) {
       );
     };
 
+    const inicial = (s) => (String(s || '').match(/[A-Za-zÁÉÍÓÚÑáéíóúñ0-9]/) ?? ['·'])[0].toUpperCase();
+    const filaFijo = (f) => {
+      const medioTxt = nombreMedio(datos, f.accountId, f.tarjetaId);
+      const meta = [f.activo === false ? 'En pausa' : `Día ${f.diaMes}`, f.categoria, medioTxt]
+        .filter(Boolean)
+        .join(' · ');
+      const esIngreso = f.tipo === 'income';
+      return h(
+        'details',
+        { class: f.activo === false ? 'fila pausado' : 'fila' },
+        h(
+          'summary',
+          {},
+          h('span', { class: `avatar${esIngreso ? ' ingreso' : ''}` }, inicial(f.nombre)),
+          h(
+            'span',
+            { class: 'info' },
+            h('span', { class: 'cat-name' }, f.nombre),
+            h('span', { class: 'meta' }, meta),
+          ),
+          h(
+            'span',
+            { class: `amt monto ${esIngreso ? 'income' : 'expense'}` },
+            `${esIngreso ? '+' : '−'}${formatear(f.monto)}`,
+          ),
+        ),
+        h(
+          'div',
+          { class: 'fila-cuerpo' },
+          h('div', { class: 'fila-detalle con-cifras' }, `${formatear(f.monto * 12)} al año · programado`),
+          h(
+            'div',
+            { class: 'fila-acciones' },
+            h(
+              'button',
+              {
+                class: 'btn-mini',
+                onclick: () => {
+                  editandoFijoId = f.id;
+                  borradorFijo = null;
+                  mostrarFormFijo = true;
+                  renderFijos();
+                },
+              },
+              icono('editar'),
+              'Editar',
+            ),
+            h(
+              'button',
+              {
+                class: 'btn-mini',
+                onclick: accion(async () => {
+                  f.activo = f.activo === false;
+                  await ctx.guardar();
+                  ctx.renderAll();
+                }),
+              },
+              icono(f.activo === false ? 'reanudar' : 'pausa'),
+              f.activo === false ? 'Reanudar' : 'Pausar',
+            ),
+            h(
+              'button',
+              {
+                class: 'btn-mini peligro',
+                onclick: accion(async () => {
+                  if (!(await ctx.preguntar(`¿Eliminar el cobro fijo "${f.nombre}"?`))) return;
+                  ctx.datos().gastosFijos = ctx.datos().gastosFijos.filter((x) => x.id !== f.id);
+                  if (editandoFijoId === f.id) {
+                    editandoFijoId = null;
+                    mostrarFormFijo = false;
+                  }
+                  await ctx.guardar();
+                  ctx.renderAll();
+                }),
+              },
+              icono('eliminar'),
+              'Eliminar',
+            ),
+          ),
+        ),
+      );
+    };
+
+    const filaDetectado = (r) =>
+      h(
+        'details',
+        { class: 'fila' },
+        h(
+          'summary',
+          {},
+          h('span', { class: 'avatar' }, inicial(r.comercio)),
+          h(
+            'span',
+            { class: 'info' },
+            h('span', { class: 'cat-name' }, r.comercio),
+            h('span', { class: 'meta' }, `Detectado · hacia el día ${r.dia}`),
+          ),
+          h('span', { class: 'amt monto expense' }, `−${formatear(r.monto)}`),
+        ),
+        h(
+          'div',
+          { class: 'fila-cuerpo' },
+          h(
+            'div',
+            { class: 'fila-detalle con-cifras' },
+            `Detectado en tus movimientos (~${formatear(r.costoAnual)} al año). Puedes ajustar su día o monto.`,
+          ),
+          h(
+            'div',
+            { class: 'fila-acciones' },
+            h(
+              'button',
+              {
+                class: 'btn-mini',
+                onclick: () => {
+                  borradorFijo = {
+                    nombre: r.comercio,
+                    monto: r.monto,
+                    diaMes: r.dia,
+                    tipo: 'expense',
+                    categoria: r.categoria ?? 'Servicios',
+                  };
+                  editandoFijoId = null;
+                  mostrarFormFijo = true;
+                  renderFijos();
+                },
+              },
+              icono('editar'),
+              'Editar día y monto',
+            ),
+          ),
+        ),
+      );
+
+    const totalMensual =
+      lista.filter((f) => f.activo !== false && f.tipo !== 'income').reduce((s, f) => s + f.monto, 0) +
+      detectados.reduce((s, r) => s + r.monto, 0);
+
     montar(
       'vistaFijos',
-      encabezado('Gastos fijos programados'),
+      encabezado('Cobros fijos y suscripciones'),
       h(
         'div',
         { class: 'card' },
-        h('p', { class: 'nota' }, 'El día del cobro aparecen en Por revisar para confirmarlos con un toque.'),
-        lista.length
-          ? lista.map((f) =>
-              h(
-                'div',
-                { class: f.activo === false ? 'fijo-fila pausado' : 'fijo-fila' },
-                h(
-                  'div',
-                  { class: 'fijo-info' },
-                  h('b', {}, f.nombre),
-                  f.activo === false ? h('span', { class: 'chip' }, 'Pausado') : null,
-                  h(
-                    'div',
-                    { class: 'nota' },
-                    `Día ${f.diaMes} · ${f.categoria}${nombreMedio(datos, f.accountId, f.tarjetaId) ? ` · ${nombreMedio(datos, f.accountId, f.tarjetaId)}` : ''}`,
-                  ),
-                ),
-                monto(f.tipo === 'income' ? f.monto : -f.monto),
-                h(
-                  'div',
-                  { class: 'fijo-acciones' },
-                  h(
-                    'button',
-                    {
-                      class: 'btn-mini',
-                      onclick: () => {
-                        editandoFijoId = f.id;
-                        mostrarFormFijo = true;
-                        renderFijos();
-                      },
-                    },
-                    icono('editar'),
-                    'Editar',
-                  ),
-                  h(
-                    'button',
-                    {
-                      class: 'btn-mini',
-                      onclick: accion(async () => {
-                        f.activo = f.activo === false;
-                        await ctx.guardar();
-                        ctx.renderAll();
-                      }),
-                    },
-                    icono(f.activo === false ? 'reanudar' : 'pausa'),
-                    f.activo === false ? 'Reanudar' : 'Pausar',
-                  ),
-                  h(
-                    'button',
-                    {
-                      class: 'btn-mini peligro',
-                      onclick: accion(async () => {
-                        if (!(await ctx.preguntar(`¿Eliminar el gasto fijo "${f.nombre}"?`))) return;
-                        ctx.datos().gastosFijos = ctx.datos().gastosFijos.filter((x) => x.id !== f.id);
-                        if (editandoFijoId === f.id) {
-                          editandoFijoId = null;
-                          mostrarFormFijo = false;
-                        }
-                        await ctx.guardar();
-                        ctx.renderAll();
-                      }),
-                    },
-                    icono('eliminar'),
-                    'Eliminar',
-                  ),
-                ),
-              ),
-            )
+        h('p', { class: 'nota' }, 'Toca cualquiera para editar su día o monto, pausarlo o eliminarlo.'),
+        lista.length || detectados.length
+          ? h('div', {}, ...lista.map(filaFijo), ...detectados.map(filaDetectado))
           : vacio(
-              'Sin gastos fijos programados',
-              'Agrega arriendo, internet, suscripciones o pagos que no llegan por correo.',
+              'Sin cobros fijos aún',
+              'Aparecen solos tras 3 meses seguidos o puedes programar arriendo, internet y suscripciones.',
             ),
+        totalMensual > 0
+          ? h(
+              'p',
+              { class: 'nota con-cifras' },
+              `Total estimado: ${formatear(totalMensual)} al mes (${formatear(totalMensual * 12)} al año).`,
+            )
+          : null,
         proximos.length
           ? h(
               'p',
@@ -565,10 +654,11 @@ export function crearRapidoUI(ctx, recursos) {
               onclick: () => {
                 mostrarFormFijo = !mostrarFormFijo;
                 editandoFijoId = null;
+                borradorFijo = null;
                 renderFijos();
               },
             },
-            mostrarFormFijo ? '− cerrar formulario' : '+ programar gasto fijo',
+            mostrarFormFijo ? '− cerrar formulario' : '+ programar cobro fijo',
           ),
         ),
         formFijo(),

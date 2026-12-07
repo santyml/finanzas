@@ -4,12 +4,7 @@ import { h, s, montar, monto, campo, entradaMonto, selector, vacio, encabezado, 
 import { icono } from './iconos.js';
 import { aEntero, formatear } from '../domain/money.js';
 import { diaBogota, ultimoDiaMes, plural } from '../domain/fechas.js';
-import {
-  patrimonio,
-  avancePresupuestos,
-  detectarRecurrentes,
-  efectivoDelMes,
-} from '../domain/presupuesto.js';
+import { patrimonio, avancePresupuestos, efectivoDelMes } from '../domain/presupuesto.js';
 import { estadisticasMes, textoTasaAhorro } from '../domain/movimientos.js';
 import { indicadoresSalud, ritmoDelMes, puntajeSalud, metaAhorro } from '../domain/salud.js';
 import { proximosCompromisos, patrimonioHistorico } from '../domain/analisis.js';
@@ -34,7 +29,7 @@ import { tamanoDatos } from '../db.js';
 import { migrar, VERSION_ACTUAL } from '../services/migraciones.js';
 import { CATEGORIAS_GASTO } from '../domain/categorias.js';
 
-export const VERSION_APP = '7.2.4';
+export const VERSION_APP = '7.2.5';
 const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 // Colores de la composición del patrimonio (distintos entre sí también para daltonismo).
 const COLOR_ACTIVO = { cuentas: '#199E70', bolsillos: '#3987E5', metas: '#C98500', inversiones: '#8A63D2' };
@@ -421,7 +416,6 @@ export function crearPanelUI(ctx, ingesta) {
     const datos = ctx.datos();
     const mes = hoy().slice(0, 7);
     const avance = avancePresupuestos(datos.presupuestos, datos.transactions, mes);
-    const recurrentes = detectarRecurrentes(datos.transactions, mes);
     const categoria = h('input', {
       type: 'text',
       list: 'expenseCategoryList',
@@ -507,74 +501,6 @@ export function crearPanelUI(ctx, ingesta) {
           ),
         ),
       ),
-      encabezado('Recurrentes', 'suscripciones'),
-      (() => {
-        const normalizarNombre = (s) =>
-          String(s ?? '')
-            .trim()
-            .toLowerCase();
-        const items = recurrentes.map((r) => {
-          const fijo = (datos.gastosFijos ?? []).find(
-            (f) => f.activo !== false && normalizarNombre(f.nombre) === normalizarNombre(r.comercio),
-          );
-          const dia = fijo ? fijo.diaMes : r.dia;
-          const montoMostrado = fijo ? fijo.monto : r.monto;
-          const costoAnual = fijo ? fijo.monto * 12 : r.costoAnual;
-          return { r, fijo, dia, montoMostrado, costoAnual };
-        });
-        return h(
-          'div',
-          { class: 'card' },
-          items.length
-            ? items.map(({ r, fijo, dia, montoMostrado, costoAnual }) =>
-                h(
-                  'div',
-                  { class: 'fila-simple' },
-                  h(
-                    'div',
-                    {},
-                    h('b', {}, r.comercio),
-                    h(
-                      'div',
-                      { class: 'nota con-cifras' },
-                      `Hacia el día ${dia} · ${formatear(costoAnual)} al año`,
-                    ),
-                    fijo
-                      ? h('div', { class: 'nota' }, 'Ajustado en Gastos fijos programados (edítalo abajo).')
-                      : h(
-                          'button',
-                          {
-                            type: 'button',
-                            class: 'enlace',
-                            onclick: () =>
-                              document.dispatchEvent(
-                                new CustomEvent('programar-fijo', {
-                                  detail: {
-                                    nombre: r.comercio,
-                                    monto: r.monto,
-                                    diaMes: r.dia,
-                                    tipo: 'expense',
-                                    categoria: r.categoria ?? 'Servicios',
-                                  },
-                                }),
-                              ),
-                          },
-                          'Corregir día y monto',
-                        ),
-                  ),
-                  monto(montoMostrado),
-                ),
-              )
-            : vacio('Aún sin detectar', 'Aparecen cuando un comercio cobra algo parecido 3 meses seguidos.'),
-          items.length
-            ? h(
-                'p',
-                { class: 'nota con-cifras' },
-                `En total, ${formatear(items.reduce((t, i) => t + i.montoMostrado, 0))} al mes en cobros fijos (${formatear(items.reduce((t, i) => t + i.costoAnual, 0))} al año).`,
-              )
-            : null,
-        );
-      })(),
     );
   }
 
