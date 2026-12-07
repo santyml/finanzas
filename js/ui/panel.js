@@ -34,7 +34,7 @@ import { tamanoDatos } from '../db.js';
 import { migrar, VERSION_ACTUAL } from '../services/migraciones.js';
 import { CATEGORIAS_GASTO } from '../domain/categorias.js';
 
-export const VERSION_APP = '7.2.1';
+export const VERSION_APP = '7.2.2';
 const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 // Colores de la composición del patrimonio (distintos entre sí también para daltonismo).
 const COLOR_ACTIVO = { cuentas: '#199E70', bolsillos: '#3987E5', metas: '#C98500', inversiones: '#8A63D2' };

@@ -42,6 +42,8 @@ import { VALOR_OTRA } from './ui/categoriaSelector.js';
   let historyLimit = HISTORY_PAGE;
   let currentTxType = 'income';
   let historyMonthKey = hoyKey().slice(0,7);
+  let historyTodoHistorial = false;
+  let historyCategoria = '';
   let extraShown = false, goalFormShown = false, invFormShown = false, accFormShown = false, pocketFormShown = false;
 
   function pad(n){ return String(n).padStart(2,'0'); }
@@ -994,7 +996,9 @@ import { VALOR_OTRA } from './ui/categoriaSelector.js';
   }
 
   function historyRows(monthKey){
-    const txs = monthTransactions(monthKey);
+    const txs = historyTodoHistorial
+      ? data.transactions.filter(t=>!t.estado || t.estado==='confirmado')
+      : monthTransactions(monthKey);
     const rows = [];
     txs.forEach(t=>{
       // los lados "salida" de una transferencia se muestran a través de su
@@ -1059,23 +1063,32 @@ import { VALOR_OTRA } from './ui/categoriaSelector.js';
   function renderHistory(){
     const monthInput = document.getElementById('historyMonth');
     if(!monthInput.value) monthInput.value = historyMonthKey;
+    monthInput.disabled = historyTodoHistorial;
+    const catSelect = document.getElementById('historyCategory');
     const listEl = document.getElementById('historyList');
     const resumenEl = document.getElementById('historySummary');
     const delMes = historyRows(historyMonthKey);
+    const catsDisponibles = [...new Set(delMes.map(t=>t.category).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+    if(historyCategoria && !catsDisponibles.includes(historyCategoria)) historyCategoria = '';
+    if(catSelect){
+      catSelect.innerHTML = `<option value="">Todas las categorías</option>` + catsDisponibles.map(c=>`<option value="${escapeAttr(c)}">${escapeAttr(c)}</option>`).join('');
+      catSelect.value = historyCategoria;
+    }
     const q = sinTildes(historyBusqueda);
     const todas = delMes
       .filter(HISTORY_FILTROS[historyFiltro] ?? HISTORY_FILTROS.todos)
+      .filter(t=>!historyCategoria || (t.category || '')===historyCategoria)
       .filter(t=>!q || sinTildes(`${txRowLabel(t)} ${t.amount} ${formatCOP(t.amount)}`).includes(q));
     const rows = todas.slice(0, historyLimit);
     if(rows.length===0){
       resumenEl.textContent = '';
-      listEl.innerHTML = `<div class="empty">${delMes.length ? 'Nada coincide con lo que buscas.' : 'Sin movimientos este mes.'}</div>`;
+      listEl.innerHTML = `<div class="empty">${delMes.length ? 'Nada coincide con lo que buscas.' : (historyTodoHistorial ? 'Sin movimientos registrados.' : 'Sin movimientos este mes.')}</div>`;
       return;
     }
     const esGasto = t=>t.type==='expense' || t.type==='interes' || t.type==='cuota_manejo';
     const entro = todas.filter(t=>t.type==='income').reduce((s,t)=>s+t.amount,0);
     const salio = todas.filter(esGasto).reduce((s,t)=>s+t.amount,0);
-    resumenEl.textContent = `${todas.length} movimiento${todas.length===1?'':'s'}` + (entro ? ` · entraron ${formatCOP(entro)}` : '') + (salio ? ` · salieron ${formatCOP(salio)}` : '');
+    resumenEl.innerHTML = `${todas.length} movimiento${todas.length===1?'':'s'}` + (entro ? ` · entraron <span class="monto">${formatCOP(entro)}</span>` : '') + (salio ? ` · salieron <span class="monto">${formatCOP(salio)}</span>` : '');
 
     const hoy = hoyKey();
     const ayer = toKey(new Date(fromKey(hoy).getTime() - 86400000));
@@ -1143,8 +1156,21 @@ import { VALOR_OTRA } from './ui/categoriaSelector.js';
       });
     });
   }
+  document.getElementById('historyAllTime')?.addEventListener('click', (e)=>{
+    historyTodoHistorial = !historyTodoHistorial;
+    e.currentTarget.setAttribute('aria-pressed', String(historyTodoHistorial));
+    historyLimit = HISTORY_PAGE;
+    renderHistory();
+  });
   document.getElementById('historyMonth').addEventListener('change', (e)=>{
     historyMonthKey = e.target.value || historyMonthKey;
+    historyTodoHistorial = false;
+    document.getElementById('historyAllTime')?.setAttribute('aria-pressed', 'false');
+    historyLimit = HISTORY_PAGE;
+    renderHistory();
+  });
+  document.getElementById('historyCategory')?.addEventListener('change', (e)=>{
+    historyCategoria = e.target.value;
     historyLimit = HISTORY_PAGE;
     renderHistory();
   });
