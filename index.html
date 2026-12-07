@@ -170,7 +170,13 @@
       </div>
       <div class="fila-campos">
         <label class="campo"><span class="campo-etiqueta">Monto (COP)</span><input type="number" id="txAmount" inputmode="numeric" aria-label="Monto en pesos" placeholder="Ej. 25000" min="0" step="1000"></label>
-        <label class="campo"><span class="campo-etiqueta">Categoría</span><input type="text" id="txCategory" list="expenseCategoryList" placeholder="Escribe o elige" aria-label="Categoría (escribe o elige)"></label>
+        <div class="campo" id="txCategoriaCampo">
+          <span class="campo-etiqueta">Categoría</span>
+          <div class="cat-selector">
+            <select id="txCategorySelect" aria-label="Elegir categoría"></select>
+            <input type="text" id="txCategory" list="expenseCategoryList" placeholder="Escribe la categoría (ej. Empanadas)" aria-label="Categoría (escribe o elige)">
+          </div>
+        </div>
       </div>
       <div class="fila-campos">
         <label class="campo"><span class="campo-etiqueta">Cuenta o tarjeta</span><select id="txAccount" aria-label="Medio de pago"></select></label>

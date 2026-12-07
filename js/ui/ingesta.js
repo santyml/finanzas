@@ -1,9 +1,9 @@
 /** Pantallas de ingesta: pendientes, conciliación, no reconocidos, pegado manual y ajustes. */
 
 import { h, montar, monto, campo, entradaMonto, selector, vacio, encabezado, seguro } from './dom.js';
+import { crearSelectorCategoria } from './categoriaSelector.js';
 import { aEntero } from '../domain/money.js';
 import { isoBogota } from '../domain/fechas.js';
-import { CATEGORIAS_GASTO, CATEGORIAS_INGRESO } from '../domain/categorias.js';
 import {
   procesarMensaje,
   confirmar,
@@ -12,12 +12,14 @@ import {
   proponerRegla,
   purgarTextos,
   hashTexto,
+  esTransferenciaPersona,
 } from '../services/ingesta.js';
 import { paresPorConciliar, vincular, mantenerSeparados } from '../services/conciliacion.js';
 import { crearCliente, sincronizar, urlValida } from '../services/sync.js';
 import { registrar } from '../services/registro.js';
 import { crearRegistro } from '../parsers/registry.js';
-import { analizarExtractoCsv, importarFilasCsv } from '../services/importarCsv.js';
+import { analizarVariosCsv, importarFilasCsv, plantillaCsvMovimientos } from '../services/importarCsv.js';
+import { esXlsx, xlsxACsv } from '../services/importarXlsx.js';
 
 const TIPOS_PARSER = [
   ['compra_debito', 'Compra con débito'],
@@ -48,7 +50,7 @@ const NOMBRE_CLASE = Object.fromEntries(CLASES);
 NOMBRE_CLASE.transferencia = 'Transferencia';
 
 /** Tamaño máximo de un extracto: más que esto congelaría el navegador al leerlo y analizarlo. */
-const MAX_CSV_BYTES = 5 * 1024 * 1024;
+const MAX_CSV_BYTES = 15 * 1024 * 1024;
 
 /** Plural natural: `pl(1, 'mensaje', 'mensajes')` → "1 mensaje". */
 const pl = (n, s, p) => `${n} ${Math.abs(n) === 1 ? s : p}`;
@@ -129,7 +131,7 @@ export function esListoParaLote(t, datos) {
 /** Separa un pegado en mensajes: por líneas en blanco o por cada cabecera de banco. */
 export function separarMensajes(texto) {
   const limpio = String(texto).trim();
-  const bancos = '(?:Bancolombia|Nequi|Daviplata|Davivienda|Lulo(?:\\s+Bank)?|Nu)';
+  const bancos = '(?:Bancolombia|Nequi|Daviplata|Davivienda|Lulo(?:\\s+Bank)?|Nu|Banco\\s+de\\s+Bogot[aá])';
   // Con prefijo del banco, cada aparición inicia un mensaje; así un correo con líneas en blanco sigue entero.
   const separador = new RegExp(`${bancos}\\s*(?::|le informa)`, 'i').test(limpio)
     ? new RegExp(`(?=${bancos}\\s*(?::|le informa))`, 'i')
@@ -465,14 +467,37 @@ export function crearIngestaUI(ctx, recursos) {
 
   function filaPendiente(t, enTanda = false) {
     const datos = ctx.datos();
-    const esIngreso = t.type === 'income';
-    const categorias = esIngreso ? CATEGORIAS_INGRESO : CATEGORIAS_GASTO;
-    const categoria = h('input', {
-      type: 'text',
-      value: t.category ?? '',
-      list: esIngreso ? 'incomeCategoryList' : 'expenseCategoryList',
-      placeholder: categorias[0],
+    const categoriasUsadas = (tipo) => {
+      const esIng = tipo === 'income';
+      return [
+        ...new Set(
+          datos.transactions
+            .filter((m) => m.category && (esIng ? m.type === 'income' : m.type !== 'income'))
+            .map((m) => m.category),
+        ),
+      ];
+    };
+    let tipoCatActual = t.type === 'income' ? 'income' : 'expense';
+    const catSelector = crearSelectorCategoria({
+      tipo: tipoCatActual,
+      valor: t.category ?? '',
+      personalizadas: categoriasUsadas(tipoCatActual),
     });
+    const comercioIn = h('input', {
+      type: 'text',
+      value: t.comercio ?? '',
+      placeholder: 'Ej. Empanadas, Almuerzo, Arriendo',
+    });
+    const esPersona = esTransferenciaPersona(t);
+    const recordarRegla = h('input', { type: 'checkbox', checked: !esPersona });
+    const zonaRecordar = h(
+      'label',
+      { class: 'campo-check' },
+      recordarRegla,
+      esPersona
+        ? 'Recordar esta categoría para este contacto (desactivado en transferencias a personas)'
+        : 'Recordar esta categoría para este comercio',
+    );
     // Un cobro fijo puede venir distinto este mes: el monto se ajusta antes de confirmar.
     const montoIn = entradaMonto({ value: String(t.amount), 'aria-label': 'Monto' });
     const medio = selector(
@@ -495,15 +520,22 @@ export function crearIngestaUI(ctx, recursos) {
     const zonaDividir = h('div', { class: 'formulario', hidden: true });
     const zonaDestino = campo('Cuenta de destino', destino);
     const zonaTarjeta = campo('Tarjeta', tarjetaPago);
-    const zonaCategoria = campo('Categoría', categoria);
+    const zonaCategoria = campo('Categoría', catSelector.elemento);
     const zonaMedio = campo('Cuenta o tarjeta', medio);
     // Los campos extra dependen del tipo elegido; se ocultan sin perder lo ya escrito.
     const ajustarCampos = () => {
       const conTarjeta = ['pago_tarjeta', 'avance'].includes(clase.value);
+      const nuevoTipoCat = clase.value === 'income' ? 'income' : 'expense';
+      if (nuevoTipoCat !== tipoCatActual) {
+        tipoCatActual = nuevoTipoCat;
+        catSelector.actualizarTipo(nuevoTipoCat, categoriasUsadas(nuevoTipoCat));
+      }
       zonaDestino.hidden = clase.value !== 'transferencia';
       zonaTarjeta.hidden = !conTarjeta;
       // Mover dinero entre cuentas propias o pagar la tarjeta no es gasto: no lleva categoría.
-      zonaCategoria.hidden = ['transferencia', 'pago_tarjeta'].includes(clase.value);
+      const sinCategoria = ['transferencia', 'pago_tarjeta'].includes(clase.value);
+      zonaCategoria.hidden = sinCategoria;
+      zonaRecordar.hidden = sinCategoria;
       zonaMedio.querySelector('.campo-etiqueta').textContent =
         clase.value === 'transferencia'
           ? 'Cuenta de origen'
@@ -527,7 +559,11 @@ export function crearIngestaUI(ctx, recursos) {
         nuevoMonto,
       );
       if (error) throw new Error(error);
-      const cambios = { category: categoria.value.trim() || t.category, type: clase.value };
+      const cambios = {
+        category: catSelector.valor() || t.category,
+        type: clase.value,
+        comercio: comercioIn.value.trim() || t.comercio,
+      };
       if (nuevoMonto > 0) cambios.amount = nuevoMonto;
       if (['pago_tarjeta', 'avance'].includes(clase.value)) {
         cambios.tarjetaId = tarjetaPago.value;
@@ -540,7 +576,7 @@ export function crearIngestaUI(ctx, recursos) {
         cambios.accountId = valorMedio || null;
       }
       cambios.cuentaDestinoId = clase.value === 'transferencia' ? destino.value : null;
-      confirmar(datos, t.id, cambios, contexto());
+      confirmar(datos, t.id, cambios, { ...contexto(), recordarRegla: recordarRegla.checked });
       await ctx.guardar();
       ctx.renderAll();
     });
@@ -555,15 +591,16 @@ export function crearIngestaUI(ctx, recursos) {
       zonaDividir.hidden = !zonaDividir.hidden;
       if (zonaDividir.hidden) return;
       const parte = entradaMonto({ placeholder: 'Monto de la segunda parte' });
-      const cat2 = h('input', {
-        type: 'text',
-        list: 'expenseCategoryList',
-        placeholder: 'Categoría de la segunda parte',
+      const cat2 = crearSelectorCategoria({
+        tipo: 'expense',
+        valor: 'Otros',
+        personalizadas: categoriasUsadas('expense'),
+        ariaLabel: 'Categoría de la segunda parte',
       });
       montar(
         zonaDividir,
         parte,
-        cat2,
+        cat2.elemento,
         h(
           'button',
           {
@@ -574,8 +611,8 @@ export function crearIngestaUI(ctx, recursos) {
                 datos,
                 t.id,
                 [
-                  { amount: t.amount - b, category: categoria.value.trim() || t.category },
-                  { amount: b, category: cat2.value.trim() || 'Otros' },
+                  { amount: t.amount - b, category: catSelector.valor() || t.category },
+                  { amount: b, category: cat2.valor() || 'Otros' },
                 ],
                 () => ctx.uid('m'),
               );
@@ -596,7 +633,9 @@ export function crearIngestaUI(ctx, recursos) {
       { class: 'formulario', hidden: listo },
       campo('Tipo', clase),
       campo('Monto', montoIn),
+      campo('Concepto / qué fue', comercioIn),
       zonaCategoria,
+      zonaRecordar,
       zonaMedio,
       zonaDestino,
       zonaTarjeta,
@@ -641,7 +680,7 @@ export function crearIngestaUI(ctx, recursos) {
       h(
         'div',
         { class: 'fp-detalle' },
-        `${t.comercio || 'Sin comercio'} · ${t.date}${t.hora ? ` ${t.hora}` : ''}`,
+        `${t.comercio || 'Sin comercio'} · ${t.date}${t.hora ? ` ${t.hora}` : ''}${t.referenciaBanco ? ` · Ref ${t.referenciaBanco}` : ''}`,
       ),
       t.conciliarCon
         ? h('div', { class: 'chip chip-aviso' }, 'Puede estar ya registrado a mano: revisa Conciliar.')
@@ -818,7 +857,7 @@ export function crearIngestaUI(ctx, recursos) {
       ctx.renderAll();
     });
 
-    /* --- Importador de extractos CSV/TSV --- */
+    /* --- Importador de extractos Excel (.xlsx) y CSV/TSV --- */
     const opcionesMedio = [
       ['', 'Sin cuenta asignada'],
       ...datos.accounts.map((a) => [`c:${a.id}`, a.name]),
@@ -829,12 +868,14 @@ export function crearIngestaUI(ctx, recursos) {
     const comoPendiente = h('input', { type: 'checkbox' });
     const archivoCsv = h('input', {
       type: 'file',
-      accept: '.csv,.tsv,.txt,text/csv,text/plain',
+      multiple: true,
+      accept:
+        '.xlsx,.csv,.tsv,.txt,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       class: 'archivo-oculto',
     });
     const zonaPreview = h('div', { class: 'formulario' });
     let analisisActual = null;
-    let textoCsvActual = '';
+    let archivosCargados = [];
 
     const leerDestino = () => {
       const v = medioCsv.value;
@@ -846,10 +887,10 @@ export function crearIngestaUI(ctx, recursos) {
 
     const pintarPreview = () => {
       zonaPreview.replaceChildren();
-      if (!textoCsvActual) return;
+      if (!archivosCargados.length) return;
       try {
         const { accountId, tarjetaId } = leerDestino();
-        analisisActual = analizarExtractoCsv(textoCsvActual, ctx.datos(), {
+        analisisActual = analizarVariosCsv(archivosCargados, ctx.datos(), {
           accountId,
           tarjetaId,
           diccionario: recursos.comercios,
@@ -861,62 +902,91 @@ export function crearIngestaUI(ctx, recursos) {
         return;
       }
       const { nuevos, duplicados, omitidas, filas } = analisisActual;
+      const contarSeleccionadas = () => filas.filter((f) => f.seleccionada !== false).length;
+      const botonImportar = h(
+        'button',
+        {
+          class: 'btn-accent',
+          onclick: accion(async () => {
+            const { accountId, tarjetaId } = leerDestino();
+            const r = importarFilasCsv(analisisActual.filas, ctx.datos(), {
+              accountId,
+              tarjetaId,
+              estado: comoPendiente.checked ? 'pendiente_revision' : 'confirmado',
+              nuevoId: () => ctx.uid('m'),
+            });
+            await ctx.guardar();
+            archivosCargados = [];
+            analisisActual = null;
+            avisar(
+              `${pl(r.importados, 'movimiento importado', 'movimientos importados')}${r.omitidos ? `; ${pl(r.omitidos, 'omitido', 'omitidos')} por ya existir` : ''}.`,
+            );
+            ctx.renderAll();
+          }),
+        },
+        '',
+      );
+      const actualizarBoton = () => {
+        const n = contarSeleccionadas();
+        botonImportar.disabled = n === 0;
+        botonImportar.textContent =
+          n > 0 ? `Importar ${pl(n, 'seleccionado', 'seleccionados')}` : 'Sin movimientos seleccionados';
+      };
+      actualizarBoton();
+
+      const limiteVista = 60;
       zonaPreview.append(
         h(
           'div',
           { class: 'csv-resumen' },
-          `${pl(nuevos, 'nuevo', 'nuevos')}, ${duplicados} ya existían${omitidas ? `, ${pl(omitidas, 'fila omitida', 'filas omitidas')}` : ''}.`,
+          `${pl(archivosCargados.length, 'archivo', 'archivos')} · ${pl(nuevos, 'nuevo', 'nuevos')}, ${duplicados} ya existían${omitidas ? `, ${pl(omitidas, 'fila omitida', 'filas omitidas')}` : ''}.`,
         ),
         filas.length
           ? h(
               'div',
               { class: 'csv-lista' },
-              filas
-                .slice(0, 40)
-                .map((f) =>
+              filas.slice(0, limiteVista).map((f) => {
+                const check = h('input', {
+                  type: 'checkbox',
+                  class: 'csv-fila-check',
+                  checked: f.seleccionada !== false,
+                  'aria-label': `Incluir ${f.descripcion || 'movimiento'} del ${f.fecha}`,
+                  onchange: (ev) => {
+                    f.seleccionada = ev.target.checked;
+                    if (f.duplicado) f.forzar = ev.target.checked;
+                    actualizarBoton();
+                  },
+                });
+                return h(
+                  'div',
+                  { class: `csv-fila${f.duplicado ? ' csv-dup' : ''}` },
+                  check,
                   h(
                     'div',
-                    { class: `csv-fila${f.duplicado ? ' csv-dup' : ''}` },
+                    { class: 'csv-fila-info' },
+                    h('div', { class: 'csv-fila-titulo' }, f.descripcion || 'Sin descripción'),
                     h(
                       'div',
-                      { class: 'csv-fila-info' },
-                      h('div', { class: 'csv-fila-titulo' }, f.descripcion || 'Sin descripción'),
-                      h(
-                        'div',
-                        { class: 'csv-fila-sub' },
-                        `${f.fecha} · ${f.category || 'Sin categoría'}${f.duplicado ? ' · duplicado' : ''}`,
-                      ),
+                      { class: 'csv-fila-sub' },
+                      `${f.fecha} · ${f.category || 'Sin categoría'}${f.referencia ? ` · Ref ${f.referencia}` : ''}`,
+                      f.duplicado
+                        ? h('span', { class: 'csv-motivo' }, f.motivoDuplicado || 'Ya existe')
+                        : null,
                     ),
-                    monto(f.type === 'expense' ? -f.amount : f.amount),
                   ),
-                ),
+                  monto(f.type === 'expense' ? -f.amount : f.amount),
+                );
+              }),
             )
           : null,
-        nuevos > 0
+        filas.length > limiteVista
           ? h(
-              'button',
-              {
-                class: 'btn-accent',
-                onclick: accion(async () => {
-                  const { accountId, tarjetaId } = leerDestino();
-                  const r = importarFilasCsv(analisisActual.filas, ctx.datos(), {
-                    accountId,
-                    tarjetaId,
-                    estado: comoPendiente.checked ? 'pendiente_revision' : 'confirmado',
-                    nuevoId: () => ctx.uid('m'),
-                  });
-                  await ctx.guardar();
-                  textoCsvActual = '';
-                  analisisActual = null;
-                  avisar(
-                    `${pl(r.importados, 'movimiento importado', 'movimientos importados')} del extracto.`,
-                  );
-                  ctx.renderAll();
-                }),
-              },
-              `Importar ${pl(nuevos, 'movimiento', 'movimientos')}`,
+              'p',
+              { class: 'nota' },
+              `Mostrando ${limiteVista} de ${filas.length} filas. Al importar se incluirán todas las seleccionadas.`,
             )
           : null,
+        filas.length ? botonImportar : null,
       );
     };
 
@@ -926,13 +996,21 @@ export function crearIngestaUI(ctx, recursos) {
     };
     invertir.onchange = pintarPreview;
     archivoCsv.onchange = accion(async (e) => {
-      const f = e.target.files?.[0];
+      const seleccionados = Array.from(e.target.files ?? []);
       e.target.value = '';
-      if (!f) return;
-      // Se valida antes de leerlo: un archivo enorme congelaría el navegador.
-      if (f.size > MAX_CSV_BYTES)
-        throw new Error('El archivo pesa más de 5 MB. Exporta un rango de fechas más corto.');
-      textoCsvActual = await f.text();
+      if (!seleccionados.length) return;
+      const leidos = [];
+      for (const f of seleccionados) {
+        if (f.size > MAX_CSV_BYTES)
+          throw new Error(`${f.name} pesa más de 15 MB. Exporta un rango de fechas más corto.`);
+        const buffer = await f.arrayBuffer();
+        const texto =
+          f.name.toLowerCase().endsWith('.xlsx') || esXlsx(buffer)
+            ? await xlsxACsv(buffer)
+            : new TextDecoder().decode(buffer);
+        leidos.push({ nombre: f.name, texto });
+      }
+      archivosCargados = leidos;
       pintarPreview();
     });
 
@@ -945,13 +1023,13 @@ export function crearIngestaUI(ctx, recursos) {
       h(
         'p',
         { class: 'nota' },
-        'Funciona sin conexión. Soporta Bancolombia, Nequi, Daviplata, Davivienda, Nu y Lulo Bank.',
+        'Funciona sin conexión. Soporta Bancolombia, Nequi, Daviplata, Davivienda, Nu, Lulo Bank y Banco de Bogotá.',
       ),
-      h('h3', { class: 'separador-bloque' }, 'Importar extracto CSV'),
+      h('h3', { class: 'separador-bloque' }, 'Importar extractos (Excel o CSV)'),
       h(
         'p',
         { class: 'nota' },
-        'Ideal para cobros que no llegan por correo (4×1000, cuota de manejo, billeteras o extractos mensuales). Detecta y evita duplicados.',
+        'Sube uno o varios extractos .xlsx de Bancolombia o archivos CSV (incluido el formato exportado por la app). Cruza referencias y fechas con tus correos para evitar duplicados.',
       ),
       campo('Cuenta o tarjeta del extracto', medioCsv),
       h(
@@ -967,7 +1045,28 @@ export function crearIngestaUI(ctx, recursos) {
         'Dejar en "Pendientes" para revisar antes de confirmar',
       ),
       archivoCsv,
-      h('button', { class: 'btn-ghost', onclick: () => archivoCsv.click() }, 'Seleccionar archivo CSV'),
+      h(
+        'div',
+        { class: 'btn-row' },
+        h(
+          'button',
+          { class: 'btn-accent', onclick: () => archivoCsv.click() },
+          'Seleccionar extractos (.xlsx / .csv)',
+        ),
+        h(
+          'button',
+          {
+            class: 'btn-ghost',
+            onclick: () =>
+              ctx.descargar(
+                'plantilla-movimientos.csv',
+                '\uFEFF' + plantillaCsvMovimientos(),
+                'text/csv;charset=utf-8',
+              ),
+          },
+          'Descargar plantilla CSV',
+        ),
+      ),
       zonaPreview,
     );
   }
@@ -1108,5 +1207,10 @@ export function crearIngestaUI(ctx, recursos) {
     sincronizarAhora();
   }
 
-  return { render, renderAjustes, iniciar, contarPendientes };
+  function abrirSubtab(id) {
+    if (['pendientes', 'conciliacion', 'noreconocidos', 'importar'].includes(id)) subtab = id;
+    render();
+  }
+
+  return { render, renderAjustes, iniciar, contarPendientes, abrirSubtab };
 }

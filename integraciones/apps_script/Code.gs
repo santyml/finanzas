@@ -41,13 +41,19 @@ const BANCOS = [
 const DIAS_CAPTURA = 7;
 // Bancolombia como siempre, más los remitentes de los otros bancos. Se personaliza con la
 // propiedad CONSULTA_GMAIL (una instalación existente conserva la que ya tenía).
-const CONSULTA_GMAIL_DEFECTO =
+const CONSULTA_REMITENTES_DEFECTO =
   '(from:bancolombia OR from:notificacionesbancolombia OR from:alertasynotificaciones' +
   ' OR from:nequi OR from:daviplata OR from:davivienda OR from:nu.com.co OR from:nubank' +
-  ' OR from:lulobank OR from:bancodebogota) ' +
-  'newer_than:' + DIAS_CAPTURA + 'd';
+  ' OR from:lulobank OR from:bancodebogota)';
+const CONSULTA_GMAIL_DEFECTO = CONSULTA_REMITENTES_DEFECTO + ' newer_than:' + DIAS_CAPTURA + 'd';
 const DIAS_PURGA_DEFECTO = 30;
 const DIAS_ARCHIVO_DEFECTO = 90;
+// Importación histórica automática de Gmail por ventanas mensuales.
+const BACKFILL_PROP = 'BACKFILL_ESTADO';
+const BACKFILL_LEASE_KEY = 'BACKFILL_CORRIENDO';
+const BACKFILL_LEASE_SEG = 300;
+const BACKFILL_PAGINA = 50;
+var PRESUPUESTO_BACKFILL_MS = 240000;
 // Respaldo cifrado en Drive.
 const FORMATO_CIFRADO = 'finanzas-cifrado-v1';
 const NOMBRE_RESPALDO = 'Finanzas-Tracker-Backup.enc.json';
@@ -94,6 +100,13 @@ function verToken() {
 function rotarToken() {
   PropertiesService.getScriptProperties().setProperty('TOKEN', generarToken_());
   verToken();
+}
+
+/** Actualiza CONSULTA_GMAIL para incluir todos los bancos soportados (útil tras actualizar desde < 7.0). */
+function actualizarConsultaTodosLosBancos() {
+  PropertiesService.getScriptProperties().setProperty('CONSULTA_GMAIL', CONSULTA_GMAIL_DEFECTO);
+  Logger.log('CONSULTA_GMAIL actualizada: ' + CONSULTA_GMAIL_DEFECTO);
+  return CONSULTA_GMAIL_DEFECTO;
 }
 
 function generarToken_() {
@@ -185,20 +198,61 @@ function accionAck_(p) {
   return conBloqueo_(function () {
     const hoja = hoja_();
     const filas = leerFilas_();
+    const ahora = ahoraIso_();
     let acked = 0;
+    let primero = -1;
+    let ultimo = -1;
     filas.forEach(function (f, i) {
       if (!buscados[f[COL.rowId]]) return;
       // Repetir un ack es válido: cuenta como confirmado, pero no reescribe.
       acked++;
       if (f[COL.estado] === 'nuevo') {
-        hoja.getRange(i + 2, COL.estado + 1, 1, 2).setValues([['importado', ahoraIso_()]]);
+        f[COL.estado] = 'importado';
+        f[COL.ackEn] = ahora;
+        if (primero < 0) primero = i;
+        ultimo = i;
       }
     });
+    if (primero >= 0) {
+      const valores = filas.slice(primero, ultimo + 1).map(function (f) {
+        return [f[COL.estado], f[COL.ackEn]];
+      });
+      hoja.getRange(primero + 2, COL.estado + 1, valores.length, 2).setValues(valores);
+    }
     return { ok: true, acked: acked };
   });
 }
 
 /* ---------- Captura de Gmail ---------- */
+
+/** Quita operadores temporales de CONSULTA_GMAIL para usarla en ventanas históricas. */
+function consultaBaseRemitentes_() {
+  const propia = PropertiesService.getScriptProperties().getProperty('CONSULTA_GMAIL');
+  if (!propia) return CONSULTA_REMITENTES_DEFECTO;
+  const limpia = String(propia)
+    .replace(/(?:^|\s)-?(?:newer_than|older_than|after|before):[^\s)]+/gi, ' ')
+    .replace(/\(\s+/g, '(')
+    .replace(/\s+\)/g, ')')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return !limpia || limpia === '()' ? CONSULTA_REMITENTES_DEFECTO : limpia;
+}
+
+function mensajesDeHilos_(hilos) {
+  if (typeof GmailApp.getMessagesForThreads === 'function') {
+    return GmailApp.getMessagesForThreads(hilos);
+  }
+  return hilos.map(function (h) { return h.getMessages(); });
+}
+
+function etiquetarHilos_(etiqueta, hilos) {
+  if (!hilos.length) return;
+  if (etiqueta && typeof etiqueta.addToThreads === 'function') {
+    etiqueta.addToThreads(hilos);
+    return;
+  }
+  hilos.forEach(function (h) { h.addLabel(etiqueta); });
+}
 
 /** Disparador: copia a la hoja los correos nuevos del banco y los etiqueta. */
 function capturarGmail() {
@@ -209,17 +263,294 @@ function capturarGmail() {
   const remitente = remitenteValido_();
   const conocidos = {};
   leerFilas_().forEach(function (f) { conocidos[f[COL.messageId]] = true; });
-  GmailApp.search(consulta, 0, 50).forEach(function (hilo) {
-    hilo.getMessages().forEach(function (m) {
-      if (conocidos[m.getId()] || m.getDate().getTime() < limite) return;
+  const hilos = GmailApp.search(consulta, 0, 50);
+  if (!hilos.length) return;
+  const mensajesPorHilo = mensajesDeHilos_(hilos);
+  const entradas = [];
+  mensajesPorHilo.forEach(function (mensajes) {
+    mensajes.forEach(function (m) {
+      const id = m.getId();
+      if (conocidos[id] || m.getDate().getTime() < limite) return;
       const de = m.getFrom();
       if (!remitente.test(de)) return;
       const banco = bancoDe_(de);
       const texto = extraerTexto_(m, banco);
-      if (texto) agregarFila_('gmail', m.getId(), m.getDate(), banco ? banco.tag : 'otro', texto);
+      if (texto) {
+        conocidos[id] = true;
+        entradas.push({
+          fuente: 'gmail',
+          messageId: id,
+          fecha: m.getDate(),
+          senderTag: banco ? banco.tag : 'otro',
+          texto: texto,
+        });
+      }
     });
-    hilo.addLabel(etiqueta);
   });
+  if (entradas.length) agregarFilasLote_(entradas);
+  etiquetarHilos_(etiqueta, hilos);
+}
+
+/* ---------- Importación histórica de Gmail ---------- */
+
+/** Importa los correos bancarios de todo el año en curso (desde el 1 de enero hasta hoy). */
+function importarHistorialAnioActual() {
+  const hoyIso = hoyBogotaIso_();
+  const anio = hoyIso.slice(0, 4);
+  return iniciarImportacionHistorica(anio + '-01-01', hoyIso);
+}
+
+/** Importa los correos bancarios desde el 1 de octubre hasta hoy. */
+function importarDesdeOctubre() {
+  const hoyIso = hoyBogotaIso_();
+  const anio = hoyIso.slice(0, 4);
+  const anioInicio = hoyIso >= anio + '-10-01' ? anio : String(Number(anio) - 1);
+  return iniciarImportacionHistorica(anioInicio + '-10-01', hoyIso);
+}
+
+/**
+ * Inicia una captura histórica en segundo plano entre dos fechas inclusive (AAAA-MM-DD).
+ * Divide el rango en ventanas mensuales y programa un disparador cada 5 minutos.
+ */
+function iniciarImportacionHistorica(desdeIso, hastaIso) {
+  const desde = parsearFechaIso_(desdeIso);
+  const hasta = parsearFechaIso_(hastaIso);
+  if (desde.iso > hasta.iso) {
+    throw new Error('La fecha inicial (' + desde.iso + ') no puede ser posterior a la final (' + hasta.iso + ').');
+  }
+  const hastaExcl = sumarDiasIso_(hasta.iso, 1);
+  const ventanas = dividirEnVentanasMensuales_(desde.iso, hastaExcl);
+  const ahora = ahoraIso_();
+  const estado = {
+    estado: 'en_curso',
+    desde: desde.iso,
+    hasta: hasta.iso,
+    desdeMs: fechaBogotaMs_(desde.iso),
+    hastaMs: fechaBogotaMs_(hastaExcl),
+    ventanas: ventanas,
+    indiceVentana: 0,
+    offset: 0,
+    iniciadoEn: ahora,
+    actualizadoEn: ahora,
+    hilosRevisados: 0,
+    mensajesRevisados: 0,
+    filasAgregadas: 0,
+    omitidosDuplicados: 0,
+    lotesEjecutados: 0,
+  };
+  guardarEstadoBackfill_(estado);
+  borrarTriggersBackfill_();
+  ScriptApp.newTrigger('continuarImportacionHistorica').timeBased().everyMinutes(5).create();
+  return continuarImportacionHistorica();
+}
+
+/** Procesa páginas de Gmail dentro del presupuesto de tiempo y guarda el progreso tras cada página. */
+function continuarImportacionHistorica() {
+  const estado = leerEstadoBackfill_();
+  if (!estado || estado.estado !== 'en_curso') {
+    borrarTriggersBackfill_();
+    return estado;
+  }
+  const cache = CacheService.getScriptCache();
+  if (cache.get(BACKFILL_LEASE_KEY)) {
+    Logger.log('Importación histórica ya está en ejecución.');
+    return estado;
+  }
+  cache.put(BACKFILL_LEASE_KEY, '1', BACKFILL_LEASE_SEG);
+  try {
+    const inicioMs = Date.now();
+    const presupuesto = typeof PRESUPUESTO_BACKFILL_MS === 'number' ? PRESUPUESTO_BACKFILL_MS : 240000;
+    const etiqueta = GmailApp.getUserLabelByName(ETIQUETA_GMAIL) || GmailApp.createLabel(ETIQUETA_GMAIL);
+    const consultaBase = consultaBaseRemitentes_();
+    const remitente = remitenteValido_();
+    const conocidos = {};
+    leerFilas_().forEach(function (f) { conocidos[f[COL.messageId]] = true; });
+    let paginas = 0;
+
+    while (estado.indiceVentana < estado.ventanas.length) {
+      if (paginas > 0 && Date.now() - inicioMs >= presupuesto) break;
+      const ventana = estado.ventanas[estado.indiceVentana];
+      const queryVentana =
+        consultaBase +
+        ' after:' + aFechaGmail_(sumarDiasIso_(ventana.desde, -1)) +
+        ' before:' + aFechaGmail_(sumarDiasIso_(ventana.hasta, 1));
+      const hilos = GmailApp.search(queryVentana, estado.offset, BACKFILL_PAGINA);
+      if (!hilos.length) {
+        estado.indiceVentana += 1;
+        estado.offset = 0;
+        estado.actualizadoEn = ahoraIso_();
+        const vigenteVacio = leerEstadoBackfill_();
+        if (!vigenteVacio || vigenteVacio.estado !== 'en_curso') return vigenteVacio;
+        guardarEstadoBackfill_(estado);
+        paginas += 1;
+        continue;
+      }
+      const mensajesPorHilo = mensajesDeHilos_(hilos);
+      const entradas = [];
+      let revMensajes = 0;
+      let duplicados = 0;
+      mensajesPorHilo.forEach(function (mensajes) {
+        mensajes.forEach(function (m) {
+          revMensajes += 1;
+          const id = m.getId();
+          if (conocidos[id]) {
+            duplicados += 1;
+            return;
+          }
+          const fecha = m.getDate();
+          const ms = fecha.getTime();
+          if (ms < estado.desdeMs || ms >= estado.hastaMs) return;
+          const de = m.getFrom();
+          if (!remitente.test(de)) return;
+          const banco = bancoDe_(de);
+          const texto = extraerTexto_(m, banco);
+          if (!texto) return;
+          conocidos[id] = true;
+          entradas.push({
+            fuente: 'gmail',
+            messageId: id,
+            fecha: fecha,
+            senderTag: banco ? banco.tag : 'otro',
+            texto: texto,
+          });
+        });
+      });
+      const agregadas = entradas.length ? agregarFilasLote_(entradas) : [];
+      etiquetarHilos_(etiqueta, hilos);
+      estado.hilosRevisados += hilos.length;
+      estado.mensajesRevisados += revMensajes;
+      estado.filasAgregadas += agregadas.length;
+      estado.omitidosDuplicados += duplicados;
+      estado.lotesEjecutados += 1;
+      if (hilos.length < BACKFILL_PAGINA) {
+        estado.indiceVentana += 1;
+        estado.offset = 0;
+      } else {
+        estado.offset += hilos.length;
+      }
+      estado.actualizadoEn = ahoraIso_();
+      const vigente = leerEstadoBackfill_();
+      if (!vigente || vigente.estado !== 'en_curso') return vigente;
+      guardarEstadoBackfill_(estado);
+      paginas += 1;
+    }
+
+    if (estado.indiceVentana >= estado.ventanas.length) {
+      estado.estado = 'completado';
+      estado.finalizadoEn = ahoraIso_();
+      estado.actualizadoEn = estado.finalizadoEn;
+      guardarEstadoBackfill_(estado);
+      borrarTriggersBackfill_();
+      Logger.log(
+        'Importación histórica completada (' + estado.desde + ' a ' + estado.hasta + '): ' +
+        estado.filasAgregadas + ' filas agregadas, ' +
+        estado.hilosRevisados + ' hilos, ' +
+        estado.mensajesRevisados + ' mensajes revisados, ' +
+        estado.omitidosDuplicados + ' duplicados omitidos.'
+      );
+    } else {
+      Logger.log(
+        'Importación histórica en pausa por presupuesto de tiempo: ventana ' +
+        (estado.indiceVentana + 1) + '/' + estado.ventanas.length +
+        ', offset ' + estado.offset + ', filas agregadas ' + estado.filasAgregadas + '.'
+      );
+    }
+    return estado;
+  } finally {
+    if (typeof cache.remove === 'function') cache.remove(BACKFILL_LEASE_KEY);
+    else cache.put(BACKFILL_LEASE_KEY, '', 1);
+  }
+}
+
+/** Muestra en el registro y devuelve el estado actual de la importación histórica. */
+function estadoImportacionHistorica() {
+  const estado = leerEstadoBackfill_();
+  Logger.log(estado ? JSON.stringify(estado, null, 2) : 'Sin importación histórica registrada.');
+  return estado;
+}
+
+/** Detiene la importación histórica, borra su disparador y marca el estado como cancelado. */
+function detenerImportacionHistorica() {
+  borrarTriggersBackfill_();
+  const estado = leerEstadoBackfill_() || {};
+  estado.estado = 'cancelado';
+  estado.actualizadoEn = ahoraIso_();
+  guardarEstadoBackfill_(estado);
+  Logger.log('Importación histórica cancelada.');
+  return estado;
+}
+
+function leerEstadoBackfill_() {
+  const crudo = PropertiesService.getScriptProperties().getProperty(BACKFILL_PROP);
+  if (!crudo) return null;
+  try {
+    return JSON.parse(crudo);
+  } catch (err) {
+    return null;
+  }
+}
+
+function guardarEstadoBackfill_(estado) {
+  PropertiesService.getScriptProperties().setProperty(BACKFILL_PROP, JSON.stringify(estado));
+}
+
+function borrarTriggersBackfill_() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'continuarImportacionHistorica') {
+      ScriptApp.deleteTrigger(t);
+    }
+  });
+}
+
+function hoyBogotaIso_() {
+  return Utilities.formatDate(new Date(), ZONA, 'yyyy-MM-dd').slice(0, 10);
+}
+
+function parsearFechaIso_(iso) {
+  const s = String(iso || '').trim();
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) throw new Error('Fecha inválida (usa formato AAAA-MM-DD): ' + iso);
+  const anio = parseInt(m[1], 10);
+  const mes = parseInt(m[2], 10);
+  const dia = parseInt(m[3], 10);
+  const d = new Date(Date.UTC(anio, mes - 1, dia));
+  if (d.getUTCFullYear() !== anio || d.getUTCMonth() !== mes - 1 || d.getUTCDate() !== dia) {
+    throw new Error('Fecha inexistente: ' + iso);
+  }
+  return { anio: anio, mes: mes, dia: dia, iso: s };
+}
+
+function pad2_(n) {
+  return (n < 10 ? '0' : '') + n;
+}
+
+function sumarDiasIso_(iso, dias) {
+  const f = parsearFechaIso_(iso);
+  const d = new Date(Date.UTC(f.anio, f.mes - 1, f.dia + dias));
+  return d.getUTCFullYear() + '-' + pad2_(d.getUTCMonth() + 1) + '-' + pad2_(d.getUTCDate());
+}
+
+function dividirEnVentanasMensuales_(desdeIso, hastaExclIso) {
+  const ventanas = [];
+  let cur = desdeIso;
+  while (cur < hastaExclIso) {
+    const f = parsearFechaIso_(cur);
+    const sigAnio = f.mes === 12 ? f.anio + 1 : f.anio;
+    const sigMes = f.mes === 12 ? 1 : f.mes + 1;
+    const inicioSigMes = sigAnio + '-' + pad2_(sigMes) + '-01';
+    const fin = inicioSigMes < hastaExclIso ? inicioSigMes : hastaExclIso;
+    ventanas.push({ desde: cur, hasta: fin });
+    cur = fin;
+  }
+  return ventanas;
+}
+
+function aFechaGmail_(iso) {
+  return iso.replace(/-/g, '/');
+}
+
+function fechaBogotaMs_(iso) {
+  return new Date(iso + 'T00:00:00-05:00').getTime();
 }
 
 /** Expresión de remitentes aceptados: la propiedad REMITENTE_REGEX o la de por defecto. */
@@ -288,6 +619,11 @@ function purgarTexto() {
  * archivado vuelve a entrar.
  */
 function archivarFilas_() {
+  const bf = leerEstadoBackfill_();
+  if (bf && bf.estado === 'en_curso') {
+    Logger.log('Archivo omitido: importación histórica en curso.');
+    return;
+  }
   const dias = parseInt(PropertiesService.getScriptProperties().getProperty('DIAS_ARCHIVO'), 10) || DIAS_ARCHIVO_DEFECTO;
   const limite = Date.now() - dias * 86400000;
   conBloqueo_(function () {
@@ -315,12 +651,24 @@ function purgarTextoViejo_() {
   const limite = Date.now() - dias * 86400000;
   conBloqueo_(function () {
     const hoja = hoja_();
-    leerFilas_().forEach(function (f, i) {
+    const filas = leerFilas_();
+    let primero = -1;
+    let ultimo = -1;
+    filas.forEach(function (f, i) {
       const antigua = new Date(f[COL.receivedAt]).getTime() < limite;
       if (antigua && f[COL.estado] === 'importado' && f[COL.texto]) {
-        hoja.getRange(i + 2, COL.texto + 1).setValue('');
+        f[COL.texto] = '';
+        if (primero < 0) primero = i;
+        ultimo = i;
       }
     });
+    if (primero >= 0) {
+      const rango = hoja.getRange(primero + 2, COL.texto + 1, ultimo - primero + 1, 1);
+      rango.setNumberFormat('@');
+      rango.setValues(filas.slice(primero, ultimo + 1).map(function (f) {
+        return [literalHoja_(f[COL.texto])];
+      }));
+    }
   });
 }
 
@@ -350,11 +698,56 @@ function agregarFila_(fuente, messageId, fecha, senderTag, texto) {
     for (let i = filas.length - 1; i >= 0; i--) {
       if (filas[i][COL.messageId] === messageId) return String(filas[i][COL.rowId]);
     }
-    const rowId = 'r_' + ('000000' + siguienteNumero_(filas)).slice(-6);
+    const rowId = formatearRowId_(siguienteNumero_(filas));
     // El apóstrofo inicial evita que la hoja interprete el texto como fórmula.
     hoja.appendRow([rowId, fuente, messageId, aIso_(fecha), senderTag, texto, 'nuevo', ''].map(literalHoja_));
     return rowId;
   });
+}
+
+/**
+ * Agrega varias filas en un solo bloqueo y una sola escritura setValues.
+ * Re-verifica duplicados por messageId y devuelve los rowId recién creados.
+ */
+function agregarFilasLote_(entradas) {
+  if (!entradas || !entradas.length) return [];
+  return conBloqueo_(function () {
+    const hoja = hoja_();
+    const existentes = leerFilas_();
+    const conocidos = {};
+    existentes.forEach(function (f) { conocidos[f[COL.messageId]] = true; });
+    const filtradas = [];
+    entradas.forEach(function (e) {
+      if (!e || !e.messageId || conocidos[e.messageId]) return;
+      conocidos[e.messageId] = true;
+      filtradas.push(e);
+    });
+    if (!filtradas.length) return [];
+    const primerNumero = reservarNumeros_(existentes, filtradas.length);
+    const rowIds = [];
+    const filas = filtradas.map(function (e, i) {
+      const rowId = formatearRowId_(primerNumero + i);
+      rowIds.push(rowId);
+      return [
+        rowId,
+        e.fuente,
+        e.messageId,
+        aIso_(e.fecha),
+        e.senderTag,
+        e.texto,
+        'nuevo',
+        '',
+      ].map(literalHoja_);
+    });
+    const inicio = hoja.getLastRow() + 1;
+    hoja.getRange(inicio, COL.texto + 1, filas.length, 1).setNumberFormat('@');
+    hoja.getRange(inicio, 1, filas.length, COLUMNAS.length).setValues(filas);
+    return rowIds;
+  });
+}
+
+function formatearRowId_(numero) {
+  return 'r_' + (numero < 1000000 ? ('000000' + numero).slice(-6) : String(numero));
 }
 
 /* ---------- Respaldo cifrado en Drive ---------- */
@@ -521,6 +914,17 @@ function siguienteNumero_(filas, soloSincronizar) {
   }
   if (soloSincronizar) return ultimo;
   props.setProperty('ULTIMO_ROW', String(ultimo + 1));
+  return ultimo + 1;
+}
+
+/** Reserva un bloque contiguo de rowIds en ULTIMO_ROW. Se llama siempre dentro de conBloqueo_. */
+function reservarNumeros_(filas, cantidad) {
+  const props = PropertiesService.getScriptProperties();
+  let ultimo = parseInt(props.getProperty('ULTIMO_ROW'), 10);
+  if (isNaN(ultimo)) {
+    ultimo = filas.reduce(function (m, f) { return Math.max(m, numeroFila_(f[COL.rowId])); }, 0);
+  }
+  props.setProperty('ULTIMO_ROW', String(ultimo + cantidad));
   return ultimo + 1;
 }
 

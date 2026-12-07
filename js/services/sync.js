@@ -145,7 +145,7 @@ export function crearCliente({
 
   return {
     probar: () => llamar({ action: 'ping' }),
-    async pendientes(cursor, limit = 50) {
+    async pendientes(cursor, limit = 100) {
       const json = await llamar({ action: 'pending', cursor: cursor ?? '', limit: String(limit) });
       if (!Array.isArray(json.items))
         throw new ErrorSync('respuesta_invalida', false, 'La lista de mensajes no es válida');
@@ -177,7 +177,7 @@ export async function sincronizar({
   guardar,
   contexto,
   enLinea = () => true,
-  limite = 50,
+  limite = 100,
   maxLotes = 20,
 }) {
   const resumen = {
@@ -237,7 +237,7 @@ export async function sincronizar({
 
 async function vaciarAcks(cliente, estado, guardar) {
   while (estado.ackPendientes.length) {
-    const lote = estado.ackPendientes.slice(0, 50);
+    const lote = estado.ackPendientes.slice(0, 100);
     await cliente.ack(lote);
     estado.ackPendientes = estado.ackPendientes.slice(lote.length);
     await guardar();

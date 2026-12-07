@@ -11,4 +11,6 @@ backups/*.json
 *.enc.json
 finanzas-backup-*.json
 finanzas-powerbi-*.json
+estractos/
+extractos/
 tests/fixtures/bancolombia/reales/

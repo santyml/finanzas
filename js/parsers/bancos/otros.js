@@ -4,6 +4,7 @@ import { interpretarMonto } from '../../domain/money.js';
 import { normalizarTexto } from '../bancolombia/comun.js';
 
 const bancos = [
+  ['Banco de Bogotá', /\bbanco de bogota\b/i],
   ['Nequi', /\bnequi\b/i],
   ['Daviplata', /\bdaviplata\b/i],
   ['Davivienda', /\bdavivienda\b/i],
@@ -74,6 +75,8 @@ function parsear(texto, recibidoEn) {
     cuotas: cuotas ? Number(cuotas[1]) : null,
     confianza: fecha ? 0.95 : 0.75,
     banco,
+    referencia:
+      /\b(?:ref(?:erencia)?|cus|aut(?:orizacion)?|aprobacion)[:.\s#]*([a-z0-9-]{4,20})/i.exec(n)?.[1] ?? null,
   };
 }
 

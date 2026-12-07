@@ -15,6 +15,7 @@ import {
   dividir,
   proponerRegla,
   elegirComercio,
+  esTransferenciaPersona,
   purgarTextos,
   hashTexto,
   registrarDiferida,
@@ -373,6 +374,51 @@ test('una cuenta sin dígitos sigue siendo la única candidata', () => {
   d.accounts[0].ultimos4 = null;
   d.accounts.push({ id: 'e', name: 'Efectivo', tipo: 'efectivo', startBalance: 0 });
   assert.equal(procesarMensaje(d, msg('rr1', RETIRO_REAL, 'manual'), ctx).resultado, 'confirmado');
+});
+
+test('ingesta: reconoce transferencias, nombres personales y celulares Nequi', () => {
+  for (const tipoMensaje of ['transferencia_enviada', 'pago_qr', 'transferencia_recibida'])
+    assert.equal(esTransferenciaPersona({ tipoMensaje }), true);
+  assert.equal(esTransferenciaPersona({ type: 'transferencia' }), true);
+  assert.equal(esTransferenciaPersona({ comercio: 'Juan Pérez' }), true);
+  assert.equal(esTransferenciaPersona({ comercio: 'Nequi +57 300 123 4567' }), true);
+  assert.equal(esTransferenciaPersona({ comercio: 'Arturo Calle' }, diccionario), false);
+  const d = base();
+  procesarMensaje(
+    d,
+    msg('r1', 'Bancolombia: Compraste $50,000 en JUAN VALDEZ con tu T.Deb *1234, el 06/11/2026 a las 14:01.'),
+    ctx,
+  );
+  assert.equal(d.transactions[0].tipoMensaje, 'compra_debito');
+  assert.equal(esTransferenciaPersona(d.transactions[0]), false);
+});
+
+test('confirmar: editar comercio y nota no obliga a recordar una regla', () => {
+  for (const contexto of [{ recordarRegla: false }, {}, { recordarRegla: true }]) {
+    const d = base();
+    d.transactions.push({ id: 'qr', tipoMensaje: 'pago_qr', comercio: 'JUAN PEREZ', category: 'Otros' });
+    const mov = confirmar(
+      d,
+      'qr',
+      { comercio: 'Empanadas', note: 'Merienda', category: 'Alimentación' },
+      contexto,
+    );
+    assert.equal(mov.comercio, 'Empanadas');
+    assert.equal(mov.note, 'Merienda');
+    assert.equal(mov.category, 'Alimentación');
+    assert.deepEqual(
+      d.reglas,
+      contexto.recordarRegla === false
+        ? []
+        : [{ comercioNormalizado: 'EMPANADAS', categoria: 'Alimentación', origen: 'usuario' }],
+    );
+    confirmar(d, 'qr', { comercio: undefined, note: undefined });
+    assert.equal(mov.comercio, 'Empanadas');
+    assert.equal(mov.note, 'Merienda');
+    confirmar(d, 'qr', { comercio: '', note: '' });
+    assert.equal(mov.comercio, '');
+    assert.equal(mov.note, '');
+  }
 });
 
 test('revisión: confirmar, descartar y dividir', () => {

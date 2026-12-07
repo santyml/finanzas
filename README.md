@@ -1,18 +1,20 @@
 # Finanzas Tracker
 
-PWA de finanzas personales para Colombia. Los datos viven en tu dispositivo: sin backend, sin servidor, sin que tu información salga del navegador.
+PWA de finanzas personales para Colombia (v7.2.0, esquema v4). Los datos viven en tu dispositivo: sin backend propio, sin servidor externo y con respaldo cifrado extremo a extremo opcional en tu propio Google Drive.
 
 ## Qué hace
 
-- Cuentas, bolsillos, metas de ahorro y CDT, con saldos que se recalculan solos a partir del historial de movimientos (nada se guarda como número suelto).
-- **Ingesta automática de Bancolombia** (correos de Gmail): reconoce los mensajes del banco, los categoriza y los concilia, sin copiar nada a mano.
+- Cuentas, bolsillos, metas de ahorro y CDT, con saldos que se recalculan solos a partir del historial de movimientos (nada se guarda como número suelto), **cuadre de saldo actual** de cualquier cuenta (ajustando saldo inicial o creando ajuste) y **cobertura anual** (meses con datos, fuentes y detección de huecos).
+- **Ingesta automática de bancos colombianos** por correos de Gmail (**Bancolombia, Nequi, Daviplata, Davivienda, Nu, Lulo Bank y Banco de Bogotá**): reconoce alertas, categoriza, concilia y admite **captura histórica** por fechas desde `Code.gs`. Incluye bandeja por lotes en Pendientes (Confirmar N listos / Descartar visibles / edición de monto) y clasificación cómoda de transferencias/QR (selector con "Otra categoría (escribir…)", campo "¿Qué fue?" y opción para no memorizar por nombre de persona).
+- **Importador de extractos (Excel `.xlsx` y CSV)**: lectura nativa sin dependencias de extractos `.xlsx` (como los trimestrales de Bancolombia) y archivos CSV, plantilla CSV descargable con formato propio, carga de múltiples extractos a la vez, cruce inteligente por referencias (`REF`/`CUS`/`AUT`/`DCTO.`) y fechas de compensación (±2–3 días) contra Gmail sin duplicar, selección fila por fila y enriquecimiento de referencias.
+- **Entrada rápida y gastos fijos**: registro en 1 línea (con soporte para montos dictados en palabras), plantillas de 1 toque, cuadre de efectivo y gastos fijos programados integrados en Próximos pagos.
 - **Tarjetas y deudas**: cupos, ciclos de corte y pago, amortización de cuota fija real (sistema francés), y simulador avalancha/bola de nieve para decidir cómo pagar más rápido.
 - **Comparador con CDT**: qué conviene más, pagar la tarjeta o invertir, con la retención de impuestos ya incluida en la cuenta.
 - **Salud financiera y gasto diario**: puntaje de 0 a 100, fondo de emergencia, tasa de ahorro, uso de tarjetas y carga de deuda con meta y qué hacer, más cuánto puedes gastar hoy sin pasarte del mes.
 - **Análisis del mes**: cierre estimado del gasto, cada categoría frente a su promedio, próximos pagos de 30 días y evolución del patrimonio neto.
-- **Tema claro y oscuro**, tipografía e iconos propios: no pide nada a servidores externos.
+- **Tema claro y oscuro**, paleta verde bosque/crema pulida, tipografía e iconos propios y modales accesibles (Escape/foco): no pide nada a servidores externos.
 - Reportes mensuales con análisis local (sin IA, sin conexión) y exportación lista para Power BI.
-- Seguridad pensada desde el diseño: CSP estricta, PIN, modo discreto y copias de respaldo cifradas. Ver [Seguridad](docs/SEGURIDAD.md).
+- **Seguridad desde el diseño**: biometría nativa **WebAuthn** (Huella / Face ID / Windows Hello), PIN PBKDF2-SHA256 (310 000 iteraciones, tiempo constante y espera progresiva), auto-bloqueo con protección de miniatura, modo discreto, CSP estricta, copias JSON cifradas y **respaldo cifrado extremo a extremo en Google Drive** (AES-256-GCM vía `Code.gs`). Ver [Seguridad](docs/SEGURIDAD.md).
 
 ## Capturas
 
@@ -33,33 +35,34 @@ Para producción sirve la carpeta en HTTPS (GitHub Pages sirve tal cual).
 **Al publicar una versión**, cambia `VERSION` en `service-worker.js` y agrega cualquier archivo nuevo a `APP_SHELL`.
 
 ## Documentación
-- [Conectar la ingesta](docs/GUIA_INGESTA.md)
-- [Contrato del endpoint](docs/API_INGESTA.md)
+- [Conectar la ingesta y captura histórica](docs/GUIA_INGESTA.md)
+- [Contrato del endpoint (ingesta y respaldo Drive)](docs/API_INGESTA.md)
 - [Arquitectura](docs/ARQUITECTURA_ACTUAL.md) y [decisiones](docs/DECISIONES.md)
 - [Seguridad](docs/SEGURIDAD.md)
 - [Power BI](docs/EXPORT_POWERBI.md)
-- [Hoja de ruta](docs/ROADMAP.md) y [cambios](CHANGELOG.md)
+- [Hoja de ruta](docs/ROADMAP.md), [progreso](docs/PROGRESO.md) y [cambios](CHANGELOG.md)
 
-Los formatos de mensajes se editan en `js/parsers/bancolombia/patrones.json`, sin tocar código.
+Los formatos de mensajes de Bancolombia se editan en `js/parsers/bancolombia/patrones.json`, sin tocar código; los demás bancos colombianos viven en `js/parsers/bancos/otros.js`.
 
 ## Estructura
 
 ```
-finanzas-tracker/
+finanzas/
 ├── index.html, manifest.json, service-worker.js
 ├── css/                    tokens y base (styles.css) y componentes (componentes.css)
 ├── fonts/                  tipografía Manrope servida por la app
 ├── js/
-│   ├── app.js              pantallas originales (cuentas, ahorro, historial, reportes)
+│   ├── app.js              pantallas principales (cuentas, ahorro, historial, reportes, cuadre/cobertura)
 │   ├── db.js               IndexedDB con respaldo en localStorage
-│   ├── domain/             reglas de dinero puras: montos, fechas, tarjetas, deudas, presupuesto, salud, análisis
-│   ├── parsers/            reconocimiento de mensajes; formatos en bancolombia/patrones.json
-│   ├── services/           ingesta, sincronización, deduplicación, respaldos, exportes
-│   └── ui/                 pantallas (inicio, tarjetas, revisión de movimientos) e iconos
+│   ├── tema.js             tema claro/oscuro automático o manual
+│   ├── domain/             reglas puras: montos, fechas, fijos, cobertura, movimientos, tarjetas, deudas, presupuesto, salud, análisis
+│   ├── parsers/            registry, bancolombia/ (patrones.json) y bancos/otros.js (Nequi, Daviplata, Davivienda, Nu, Lulo, Bogotá)
+│   ├── services/           ingesta, sync, deduplicacion, categorizacion, conciliacion, importarCsv, importarXlsx, rapido, nube, backup, seguridad, migraciones, exportacion, reportes
+│   └── ui/                 pantallas (inicio, panel, tarjetas, revisión/ingesta, entrada rápida, categoriaSelector, combobox) e iconos
 ├── data/comercios.json     diccionario comercio → categoría
-├── integraciones/apps_script/  script de Gmail y su mock local
+├── integraciones/apps_script/  script de Gmail + Drive (Code.gs) y su mock local
 ├── tests/                  unitarias, integración y humo en navegador
-└── docs/                   arquitectura, contrato, seguridad, decisiones
+└── docs/                   arquitectura, contrato, guía, seguridad, decisiones, progreso, hoja de ruta
 ```
 
 ### Asociar mensajes a tus cuentas
@@ -97,10 +100,7 @@ archivo nuevo). Si no lo haces, el celular seguirá mostrando la versión guarda
 
 ## Sobre tus datos
 
-Los datos se guardan **solo en tu dispositivo/navegador** (IndexedDB +
-respaldo en localStorage). No se envían a ningún servidor. Si cambias de
-celular, de navegador, o borras datos de navegación, perderás la información
-a menos que uses el backup JSON (exportar/importar) dentro de la propia app.
+Los datos se guardan **solo en tu dispositivo/navegador** (IndexedDB + respaldo en localStorage). No se envían a ningún servidor de terceros. Si cambias de celular, de navegador o borras datos de navegación, puedes restaurarlos usando una copia JSON local (cifrada o sin cifrar) o el **respaldo cifrado extremo a extremo en Google Drive** (opcional, vía tu propio Apps Script).
 
 ---
 

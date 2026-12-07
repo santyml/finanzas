@@ -212,7 +212,14 @@ export async function iniciarInterfaz(interfaz, ctx) {
     );
   };
 
-  document.addEventListener('ir-a', (e) => nav.ir(e.detail));
+  document.addEventListener('ir-a', (e) => {
+    if (e.detail === 'importar') {
+      nav.ir('movimientos');
+      ingesta.abrirSubtab?.('importar');
+      return;
+    }
+    nav.ir(e.detail);
+  });
   document.getElementById('fabRegistrar').append(icono('sumar'));
   document.getElementById('editModalCloseBtn')?.replaceChildren(icono('cerrar'));
   document.getElementById('bloquearBtn')?.addEventListener('click', () => panel.bloquearAhora());

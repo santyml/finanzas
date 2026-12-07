@@ -13,6 +13,7 @@ import {
 import { estadisticasMes, textoTasaAhorro } from '../domain/movimientos.js';
 import { indicadoresSalud, ritmoDelMes, puntajeSalud, metaAhorro } from '../domain/salud.js';
 import { proximosCompromisos, patrimonioHistorico } from '../domain/analisis.js';
+import { mapaCoberturaAnual } from '../domain/cobertura.js';
 import { saldoTarjeta, utilizacion, alertasTarjeta, cicloVigente } from '../domain/tarjetas.js';
 import { tablasPowerBi, archivosCsv } from '../services/exportacion.js';
 import {
@@ -33,7 +34,7 @@ import { tamanoDatos } from '../db.js';
 import { migrar, VERSION_ACTUAL } from '../services/migraciones.js';
 import { CATEGORIAS_GASTO } from '../domain/categorias.js';
 
-export const VERSION_APP = '7.1.0';
+export const VERSION_APP = '7.2.0';
 const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 // Colores de la composición del patrimonio (distintos entre sí también para daltonismo).
 const COLOR_ACTIVO = { cuentas: '#199E70', bolsillos: '#3987E5', metas: '#C98500', inversiones: '#8A63D2' };
@@ -258,6 +259,9 @@ export function crearPanelUI(ctx, ingesta) {
           )
         : null;
 
+    const cobertura = mapaCoberturaAnual(datos, Number(mes.slice(0, 4)), hoy());
+    const etiquetaFuente = { correo: 'Correo', csv: 'Extracto', manual: 'Manual', fijo: 'Fijo' };
+
     montar(
       'vistaPanel',
       encabezado('Salud financiera'),
@@ -362,6 +366,45 @@ export function crearPanelUI(ctx, ingesta) {
           kpi(formatear(st.balance), 'Flujo del mes'),
           kpi(textoTasaAhorro(st), 'Ahorro del mes', false),
           cupo ? kpi(`${uso.porcentaje} %`, 'Uso de tarjetas', false) : null,
+        ),
+      ),
+      encabezado(`Historial ${mes.slice(0, 4)}`, `${cobertura.mesesCubiertos}/${cobertura.mesesTranscurridos} meses`),
+      h(
+        'div',
+        { class: 'card formulario' },
+        h(
+          'div',
+          { class: 'cobertura-grid', role: 'list', 'aria-label': `Cobertura mensual de ${mes.slice(0, 4)}` },
+          cobertura.meses.map((m) =>
+            h(
+              'div',
+              {
+                class: `cobertura-mes cobertura-mes--${m.estado}`,
+                role: 'listitem',
+                title: m.cantidad
+                  ? `${m.nombre}: ${plural(m.cantidad, 'movimiento', 'movimientos')} (${m.fuentes.map((f) => etiquetaFuente[f] ?? f).join(', ')})`
+                  : `${m.nombre}: ${m.estado === 'futuro' ? 'mes futuro' : 'sin movimientos'}`,
+              },
+              h('span', { class: 'cobertura-nombre' }, m.nombre),
+              h('span', { class: 'cobertura-cant' }, m.estado === 'futuro' ? '·' : String(m.cantidad)),
+            ),
+          ),
+        ),
+        cobertura.mesesVacios.length
+          ? h(
+              'p',
+              { class: 'nota' },
+              `Sin movimientos en: ${cobertura.mesesVacios.join(', ')}.${cobertura.huecos.length ? ` Hay ${plural(cobertura.huecos.length, 'tramo', 'tramos')} de más de 14 días sin registros.` : ''}`,
+            )
+          : h('p', { class: 'nota' }, 'Tienes movimientos registrados en todos los meses transcurridos del año.'),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'btn-ghost ancho',
+            onclick: () => document.dispatchEvent(new CustomEvent('ir-a', { detail: 'importar' })),
+          },
+          'Importar extractos (XLSX / CSV)',
         ),
       ),
     );

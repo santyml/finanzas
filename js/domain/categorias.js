@@ -2,6 +2,7 @@
 
 export const CATEGORIAS_GASTO = [
   'Alimentación',
+  'Compras',
   'Transporte',
   'Vivienda',
   'Servicios',
@@ -9,6 +10,7 @@ export const CATEGORIAS_GASTO = [
   'Salud',
   'Educación',
   'Deudas',
+  'Pensión y ahorro',
   'Transferencias',
   'Cobros bancarios',
   'Otros',

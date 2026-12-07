@@ -14,12 +14,14 @@ import { migrar } from './services/migraciones.js';
 import { exportable, cifrar, descifrar, estaCifrado, prepararRestauracion } from './services/backup.js';
 import { agregados, promptReporte } from './services/reportes.js';
 import { aprender } from './services/categorizacion.js';
-import { registrarDiferida } from './services/ingesta.js';
+import { registrarDiferida, esTransferenciaPersona } from './services/ingesta.js';
+import { calcularCuadreCuenta } from './domain/cobertura.js';
 import { proyeccionCierre, comparativoCategorias } from './domain/analisis.js';
 import { metaAhorro } from './domain/salud.js';
 import { iniciarInterfaz } from './ui/principal.js';
 import { activarCombobox } from './ui/combobox.js';
 import { iconoHtml } from './ui/iconos.js';
+import { VALOR_OTRA } from './ui/categoriaSelector.js';
 
 
   const EXPENSE_CATEGORIES = CATEGORIAS_GASTO;
@@ -267,6 +269,15 @@ import { iconoHtml } from './ui/iconos.js';
     document.getElementById('expenseCategoryList').innerHTML = expenseCats.map(c=>`<option value="${escapeAttr(c)}">`).join('');
     const txCat = document.getElementById('txCategory');
     if(txCat) txCat.setAttribute('list', currentTxType==='income' ? 'incomeCategoryList' : 'expenseCategoryList');
+    const sel = document.getElementById('txCategorySelect');
+    if(sel){
+      const cats = currentTxType==='income' ? incomeCats : expenseCats;
+      const previo = sel.value;
+      sel.innerHTML = `<option value="">Elegir categoría…</option>` +
+        cats.map(c=>`<option value="${escapeAttr(c)}">${escapeAttr(c)}</option>`).join('') +
+        `<option value="${VALOR_OTRA}">Otra categoría (escribir…)</option>`;
+      if(previo && (previo===VALOR_OTRA || cats.includes(previo))) sel.value = previo;
+    }
   }
   function populatePocketAccountSelect(){
     const sel = document.getElementById('pocketAccount');
@@ -301,13 +312,29 @@ import { iconoHtml } from './ui/iconos.js';
       p.setAttribute('aria-pressed', String(p.dataset.type===currentTxType));
     });
     // Mover dinero entre cuentas propias no es ingreso ni gasto: no lleva categoría, comercio ni cuotas.
-    document.getElementById('txCategory').hidden = esTraslado;
+    const catCampo = document.getElementById('txCategoriaCampo');
+    if(catCampo) catCampo.hidden = esTraslado;
+    document.getElementById('txCategory').hidden = esTraslado || (document.getElementById('txCategorySelect')?.value !== '' && document.getElementById('txCategorySelect')?.value !== VALOR_OTRA);
     document.getElementById('txDetalleFila').hidden = esTraslado;
     document.getElementById('txDestinoFila').hidden = !esTraslado;
     document.getElementById('txMethod').hidden = esTraslado;
     populateCategoryDatalist();
     populateAccountSelect();
   }
+  document.getElementById('txCategorySelect')?.addEventListener('change', (e)=>{
+    const v = e.target.value;
+    const input = document.getElementById('txCategory');
+    if(v===VALOR_OTRA){
+      input.hidden = false;
+      input.value = '';
+      input.focus();
+    } else if(v){
+      input.value = v;
+      input.hidden = true;
+    } else {
+      input.hidden = false;
+    }
+  });
   document.getElementById('typeToggle').addEventListener('click', (e)=>{
     const pill = e.target.closest('.type-pill'); if(!pill) return;
     currentTxType = pill.dataset.type;
@@ -415,15 +442,33 @@ import { iconoHtml } from './ui/iconos.js';
       const t = data.transactions.find(x=>x.id===id); if(!t) return;
       if(t.type==='income' || t.type==='expense'){
         titleEl.textContent = t.type==='income' ? 'Editar ingreso' : 'Editar gasto';
-        const listId = t.type==='income' ? 'incomeCategoryList' : 'expenseCategoryList';
+        const baseCats = t.type==='income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+        const usedCats = data.transactions.filter(x=>x.type===t.type).map(x=>x.category).filter(Boolean);
+        const todasCats = [...new Set([...baseCats, ...usedCats])];
+        const enLista = !t.category || todasCats.includes(t.category);
+        const catOptions = todasCats.map(c=>`<option value="${escapeAttr(c)}" ${t.category===c?'selected':''}>${escapeAttr(c)}</option>`).join('') +
+          `<option value="${VALOR_OTRA}" ${!enLista?'selected':''}>Otra categoría (escribir…)</option>`;
+        const esPersona = esTransferenciaPersona(t);
         const accOptions = '<option value="">Sin cuenta asociada</option>' + data.accounts.map(a=>`<option value="${escapeAttr(a.id)}" ${t.accountId===a.id?'selected':''}>${escapeAttr(a.name)}</option>`).join('');
         fieldsEl.innerHTML = `
           <div class="modal-field"><label>Monto (COP)</label><input type="number" id="editTxAmount" value="${escapeAttr(t.amount)}" min="0" step="1000"></div>
-          <div class="modal-field"><label>Categoría</label><input type="text" id="editTxCategory" list="${listId}" value="${escapeAttr(t.category||'')}"></div>
-          <div class="modal-field"><label>Comercio</label><input type="text" id="editTxComercio" value="${escapeAttr(t.comercio||'')}" autocomplete="off"></div>
+          <div class="modal-field"><label>Categoría</label>
+            <div class="cat-selector">
+              <select id="editTxCategorySelect">${catOptions}</select>
+              <input type="text" id="editTxCategory" class="cat-otra-input" placeholder="Escribe la categoría (ej. Empanadas)" value="${escapeAttr(t.category||'')}" ${enLista?'hidden':''}>
+            </div>
+          </div>
+          <div class="modal-field"><label>Comercio o concepto (ej. Empanadas)</label><input type="text" id="editTxComercio" value="${escapeAttr(t.comercio||'')}" autocomplete="off"></div>
+          <label class="campo-check"><input type="checkbox" id="editTxRecordar" ${esPersona?'':'checked'}> Recordar categoría para este comercio</label>
           <div class="modal-field"><label>Cuenta</label><select id="editTxAccount">${accOptions}</select></div>
           <div class="modal-field"><label>Fecha</label><input type="date" id="editTxDate" value="${escapeAttr(t.date)}"></div>
           <div class="modal-field"><label>Nota</label><textarea id="editTxNote">${escapeAttr(t.note||'')}</textarea></div>`;
+        const selEdit = document.getElementById('editTxCategorySelect');
+        const inEdit = document.getElementById('editTxCategory');
+        selEdit.addEventListener('change', ()=>{
+          if(selEdit.value===VALOR_OTRA){ inEdit.hidden = false; inEdit.value = ''; inEdit.focus(); }
+          else { inEdit.hidden = true; inEdit.value = selEdit.value; }
+        });
       } else {
         const isAbono = t.type==='transfer_in';
         const esRecurso = t.type==='transfer_in' || t.type==='withdraw_out';
@@ -434,6 +479,30 @@ import { iconoHtml } from './ui/iconos.js';
           <div class="modal-field"><label>Fecha</label><input type="date" id="editTxDate" value="${escapeAttr(t.date)}"></div>
           <div class="modal-field"><label>Nota</label><textarea id="editTxNote">${escapeAttr(t.note||'')}</textarea></div>`;
       }
+    } else if(type==='cuadre'){
+      const acc = data.accounts.find(a=>a.id===id); if(!acc) return;
+      const bal = accountBalance(acc);
+      titleEl.textContent = `Cuadrar saldo · ${acc.name}`;
+      fieldsEl.innerHTML = `
+        <div class="cuadre-resumen">Saldo actual en la app<b class="monto">${formatCOP(bal)}</b></div>
+        <div class="modal-field"><label>¿Cuánto tiene tu cuenta hoy? (COP)</label><input type="number" id="cuadreSaldoReal" value="${escapeAttr(bal)}" step="1000" autofocus></div>
+        <div class="nota" id="cuadreDiffTexto">Escribe el saldo real que ves en tu banco para ver la diferencia.</div>
+        <div class="cuadre-opciones margen-arriba-chico">
+          <label class="cuadre-opcion"><input type="radio" name="cuadreModo" value="inicial" checked><span><b>Ajustar saldo inicial (recomendado)</b><small>Deja el saldo exacto hoy sin crear ingresos ni gastos falsos este mes. Ideal si falta historial viejo.</small></span></label>
+          <label class="cuadre-opcion"><input type="radio" name="cuadreModo" value="movimiento"><span><b>Registrar movimiento de ajuste</b><small>Crea un gasto o ingreso de ajuste hoy para reflejar movimientos que no anotaste.</small></span></label>
+        </div>`;
+      const inReal = document.getElementById('cuadreSaldoReal');
+      const diffEl = document.getElementById('cuadreDiffTexto');
+      const actualizarDiff = ()=>{
+        if(inReal.value===''){ diffEl.textContent = 'Escribe el saldo real de la cuenta.'; return; }
+        const r = calcularCuadreCuenta(data, id, Number(inReal.value), { fecha: hoyKey() });
+        if(!r.necesario){ diffEl.textContent = 'Tu cuenta ya coincide al peso.'; return; }
+        diffEl.textContent = r.diferencia > 0
+          ? `Diferencia: +${formatCOP(r.diferencia)} (en el banco hay más de lo que dice la app).`
+          : `Diferencia: −${formatCOP(-r.diferencia)} (en el banco hay menos de lo que dice la app).`;
+      };
+      inReal.addEventListener('input', actualizarDiff);
+      actualizarDiff();
     }
 
     cerrarEditModalFn?.(true);
@@ -499,9 +568,10 @@ import { iconoHtml } from './ui/iconos.js';
       t.amount = amount; t.date = date; t.note = note;
       if(t.type==='income' || t.type==='expense'){
         t.comercio = document.getElementById('editTxComercio').value.trim();
-        const categoriaNueva = document.getElementById('editTxCategory').value.trim() || t.category;
-        // Corregir la categoría de un comercio enseña la regla para los siguientes.
-        if(categoriaNueva!==t.category && t.comercio) data.reglas = aprender(data.reglas, t.comercio, categoriaNueva);
+        const selVal = document.getElementById('editTxCategorySelect')?.value;
+        const categoriaNueva = (selVal===VALOR_OTRA ? document.getElementById('editTxCategory').value.trim() : (selVal || document.getElementById('editTxCategory').value.trim())) || t.category;
+        const recordar = document.getElementById('editTxRecordar')?.checked !== false;
+        if(recordar && categoriaNueva!==t.category && t.comercio) data.reglas = aprender(data.reglas, t.comercio, categoriaNueva);
         t.category = categoriaNueva;
         t.accountId = document.getElementById('editTxAccount').value || null;
       } else if(t.transferencia_id){
@@ -509,6 +579,18 @@ import { iconoHtml } from './ui/iconos.js';
         // el otro lado se sincroniza para que ambos saldos recalculen bien
         const pair = data.transactions.find(x=>x.transferencia_id===t.transferencia_id && x.id!==t.id);
         if(pair){ pair.amount = amount; pair.date = date; pair.note = note; }
+      }
+    } else if(type==='cuadre'){
+      const acc = data.accounts.find(a=>a.id===id); if(!acc) return;
+      const raw = document.getElementById('cuadreSaldoReal').value;
+      if(raw===''){ showToast('Escribe el saldo real actual'); return; }
+      const r = calcularCuadreCuenta(data, id, Number(raw), { fecha: hoyKey() });
+      if(!r.necesario){ closeEditModal(); showToast('La cuenta ya estaba cuadrada'); return; }
+      const modo = document.querySelector('input[name="cuadreModo"]:checked')?.value || 'inicial';
+      if(modo==='inicial'){
+        acc.startBalance = r.nuevoStartBalance;
+      } else {
+        data.transactions.push({ id: uid('m'), ...r.movimientoAjuste });
       }
     }
 
@@ -538,12 +620,18 @@ import { iconoHtml } from './ui/iconos.js';
           <div class="fila-cuerpo">
             <div class="fila-detalle">${digitos ? escapeAttr(digitos) : 'Sin dígitos registrados: agrégalos para que los correos del banco se asocien solos.'}</div>
             <div class="fila-acciones">
+              <button class="btn-mini acc-cuadre-btn">${iconoHtml('check')}Cuadrar saldo</button>
               <button class="btn-mini acc-edit-btn">${iconoHtml('editar')}Editar</button>
               <button class="btn-mini peligro acc-del-btn">${iconoHtml('eliminar')}Eliminar</button>
             </div>
           </div>
         </details>`;
       }).join('');
+      listEl.querySelectorAll('.acc-cuadre-btn').forEach(btn=>{
+        btn.addEventListener('click', ()=>{
+          openEditModal('cuadre', btn.closest('.acc-row').dataset.acc);
+        });
+      });
       listEl.querySelectorAll('.acc-edit-btn').forEach(btn=>{
         btn.addEventListener('click', ()=>{
           openEditModal('account', btn.closest('.acc-row').dataset.acc);

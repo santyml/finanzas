@@ -98,7 +98,12 @@ function asociar(parseado, regla, datos) {
 /** Construye el movimiento en estado inicial a partir de la salida del parser. */
 export function aMovimiento(parseado, item, datos, contexto) {
   const regla = MAPA_TIPOS[parseado.tipo] ?? { type: 'expense' };
-  const { categoria } = categorizar(parseado.comercio, parseado.tipo, datos.reglas, contexto.diccionario);
+  const { categoria, fuente: origenCategoria } = categorizar(
+    parseado.comercio,
+    parseado.tipo,
+    datos.reglas,
+    contexto.diccionario,
+  );
   const { tarjetaId, accountId } = asociar(parseado, regla, datos);
   const efectivo = regla.efectivo ? datos.accounts.find((a) => a.tipo === 'efectivo') : null;
   const fuente = { fuente: item.fuente, rowId: item.rowId, patronId: parseado.patronId };
@@ -113,6 +118,11 @@ export function aMovimiento(parseado, item, datos, contexto) {
     tarjetaId,
     cuentaDestinoId: efectivo?.id ?? null,
     comercio: parseado.comercio ?? '',
+    ...(origenCategoria === 'diccionario' ||
+    (origenCategoria === 'usuario' &&
+      categorizar(parseado.comercio, parseado.tipo, [], contexto.diccionario).fuente === 'diccionario')
+      ? { comercioConocido: parseado.comercio }
+      : {}),
     note: '',
     method: tarjetaId ? 'Crédito' : '',
     origen: item.fuente === 'gmail' ? 'gmail' : 'importacion',
@@ -234,14 +244,39 @@ export function registrarDiferida(datos, mov, nuevoId) {
   });
 }
 
-/** Pasa un movimiento pendiente a confirmado y aprende su categoría si el usuario la cambió. */
+/** El diccionario opcional permite comprobar también comercios de movimientos anteriores. */
+export function esTransferenciaPersona(mov, diccionario) {
+  if (
+    mov.type === 'transferencia' ||
+    ['transferencia_enviada', 'transferencia_recibida', 'pago_qr'].includes(mov.tipoMensaje)
+  )
+    return true;
+  const comercio = mov.comercio?.trim();
+  if (
+    !comercio ||
+    comercio === mov.comercioConocido ||
+    (diccionario && categorizar(comercio, mov.tipoMensaje, [], diccionario).fuente === 'diccionario')
+  )
+    return false;
+  const telefono = comercio.replace(/[\s().-]/g, '');
+  if (/^(?:nequi:?)?(?:\+?57)?3\d{9}$/i.test(telefono)) return true;
+  return (
+    /^[\p{L}]{2,}(?: [\p{L}]{2,}){1,4}$/u.test(comercio) &&
+    !/\b(?:tienda|supermercado|panader[ií]a|restaurante|almac[eé]n|sas|ltda)\b/i.test(comercio)
+  );
+}
+
+/** Confirma el movimiento y recuerda la corrección salvo que el usuario lo desactive. */
 export function confirmar(datos, id, cambios = {}, contexto = {}) {
   const mov = datos.transactions.find((t) => t.id === id);
   if (!mov) throw new Error('El movimiento ya no existe');
   const categoriaPrevia = mov.category;
-  Object.assign(mov, cambios, { estado: 'confirmado' });
+  const { comercio, note, ...resto } = cambios;
+  Object.assign(mov, resto, { estado: 'confirmado' });
+  if (comercio !== undefined) mov.comercio = comercio;
+  if (note !== undefined) mov.note = note;
   delete mov.conciliarCon;
-  if (mov.category !== categoriaPrevia && mov.comercio)
+  if (contexto.recordarRegla !== false && mov.category !== categoriaPrevia && mov.comercio)
     datos.reglas = aprender(datos.reglas, mov.comercio, mov.category);
   if (mov.type === 'expense' && mov.esCuota && mov.tarjetaId) {
     if (!contexto.nuevoId) throw new Error('Falta el generador de identificadores para la compra a cuotas');

@@ -94,8 +94,10 @@ export function crearMock({
       return { ok: true, version: 1, serverTime: new Date().toISOString(), cursor: String(i), items };
     }
     if (accion === 'ack') {
-      const ids = (Array.isArray(q.ids) ? q.ids : String(q.ids ?? '').split(',')).filter(Boolean);
-      if (!ids.length) return { ok: false, error: 'bad_request' };
+      const ids = (Array.isArray(q.ids) ? q.ids : String(q.ids ?? '').split(','))
+        .map((s) => String(s).trim())
+        .filter(Boolean);
+      if (!ids.length || ids.length > 100) return { ok: false, error: 'bad_request' };
       estado.peticionesAck.push(ids);
       let acked = 0;
       for (const f of filas) {

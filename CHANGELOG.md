@@ -1,5 +1,54 @@
 # Cambios
 
+## 7.2.0
+Importador CSV avanzado, mejor clasificación de transferencias/QR, cuadre de saldos, cobertura anual y captura histórica en Gmail.
+
+### Importador de extractos (Excel `.xlsx` y CSV) y bancos
+- **Lectura nativa de extractos Excel (`.xlsx`)** sin dependencias externas (como los extractos trimestrales de Bancolombia con fechas `D/MM` resueltas por rango `DESDE`/`HASTA` y columna `DCTO.`).
+- **Plantilla CSV descargable** con formato propio y **carga de múltiples extractos a la vez** (`.xlsx` o `.csv`, por ejemplo varios extractos trimestrales en una sola tanda).
+- **Cruce inteligente sin duplicar** contra movimientos ya importados de Gmail: empareja por referencias (`REF`, `CUS`, `AUT`, `DCTO.`) y ventanas de compensación de ±2–3 días, enriquece las referencias del movimiento existente y permite seleccionar fila por fila qué importar.
+- **Banco de Bogotá** agregado al registro de parsers y al filtro de remitentes de `Code.gs`.
+
+### Clasificación, saldos y cobertura
+- **Clasificación cómoda de transferencias y QR** (p. ej. Nequi a personas): selector desplegable de categorías con opción **"Otra categoría (escribir…)"**, campo **"¿Qué fue?"** para describir el movimiento y opción para no memorizar reglas por nombre de persona.
+- **Cuadrar saldo actual** de cualquier cuenta: permite ajustar el saldo inicial sin distorsionar el mes actual o registrar un movimiento de ajuste explícito.
+- **Cobertura anual**: muestra qué meses tienen datos, qué fuentes los alimentan y detecta huecos de fechas sin registros.
+
+### Captura histórica automática en Gmail (`Code.gs`)
+- Nuevas funciones en Apps Script para importar correos antiguos sin superar el límite de ejecución:
+  - `importarHistorialAnioActual()`, `importarDesdeOctubre()` e `iniciarImportacionHistorica(desde, hasta)` (paginado por ventanas mensuales, escritura en lote y disparador automático cada 5 minutos).
+  - `estadoImportacionHistorica()` y `detenerImportacionHistorica()` para consultar el progreso o cancelar el proceso.
+  - `actualizarConsultaTodosLosBancos()` para actualizar `CONSULTA_GMAIL` en instalaciones existentes e incluir todos los bancos soportados.
+
+## 7.1.0
+Pulido visual, bandeja por lotes en Pendientes, modales accesibles y endurecimiento de seguridad.
+
+### Diseño y usabilidad
+- **Pulido visual (Impeccable)** conservando la paleta verde bosque, crema y modo oscuro, con mejor jerarquía, contraste y espaciado.
+- **Bandeja por lotes en Pendientes**: botones **"Confirmar N listos"** y **"Descartar visibles"**, además de edición directa del monto antes de confirmar.
+- **Modales accesibles**: cierre con tecla `Escape` y restauración/manejo correcto del foco.
+- **Gastos fijos en Próximos pagos**: los compromisos fijos programados se muestran junto a tarjetas, deudas y CDT en los próximos 30 días.
+- **Montos dictados en palabras** en la entrada rápida (p. ej. "veinte mil", "cincuenta mil").
+
+### Seguridad y correcciones
+- **`prepararRestauracion`**: restaurar una copia ahora conserva el PIN, la biometría configurada y la conexión de ingesta del dispositivo.
+- **Hardening**: escapes reforzados en plantillas de `js/app.js`, protección contra inyección de fórmulas en exportes CSV y en Google Sheets (`literalHoja_` y formato texto plano), y lista de caché actualizada en `service-worker.js`.
+- **Deshacer sin pérdida**: deshacer un borrado ya no sobrescribe movimientos registrados posteriormente.
+
+## 7.0.0
+Esquema v4: biometría nativa, seguridad reforzada, entrada rápida, gastos fijos, importador CSV, más bancos colombianos y respaldo cifrado en Google Drive.
+
+### Seguridad y acceso
+- **Biometría nativa (WebAuthn)**: desbloqueo con Huella dactilar, Face ID o Windows Hello con verificación de usuario y reto criptográfico.
+- **PIN y bloqueo reforzados**: derivación PBKDF2-SHA256 con 310.000 iteraciones, comparación en tiempo constante, espera progresiva tras intentos fallidos, auto-bloqueo por inactividad y al cambiar de app con protección de miniatura del sistema (`body.bloqueado`).
+- **Respaldo cifrado extremo a extremo en Google Drive** vía `Code.gs` (`backup_save`, `backup_load`, `backup_info`): cifrado AES-256-GCM en el navegador (`finanzas-cifrado-v1`); el script nunca ve la clave ni los datos en claro y conserva copia de la versión anterior.
+
+### Registro, fijos e importación
+- **Entrada rápida en 1 línea**, **plantillas de 1 toque** y herramienta de **cuadre de efectivo**.
+- **Gastos fijos programados** con migración automática del esquema a versión 4.
+- **Importador CSV** para cargar extractos bancarios directamente en la app.
+- **Más bancos colombianos**: soporte en parsers y en `Code.gs` para **Nequi, Daviplata, Davivienda, Nu y Lulo Bank**, además de Bancolombia.
+
 ## 6.0.1
 - **Icono nuevo** en los verdes de la app (el anterior era morado sobre negro). Incluye versión
   adaptable (`maskable`) para que Android lo recorte sin borde blanco. El celular puede tardar en

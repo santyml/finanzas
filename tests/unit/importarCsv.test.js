@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { crc32, deflateRawSync } from 'node:zlib';
+import { descomprimirEntradaZip, esXlsx, leerEntradasZip, xlsxACsv } from '../../js/services/importarXlsx.js';
 import {
   parsearCsv,
   detectarColumnas,
@@ -7,7 +9,12 @@ import {
   normalizarMontoCsv,
   analizarExtractoCsv,
   importarFilasCsv,
+  analizarVariosCsv,
+  plantillaCsvMovimientos,
+  buscarCoincidenciaExistente,
+  extraerReferencia,
 } from '../../js/services/importarCsv.js';
+import { tablasPowerBi, archivosCsv } from '../../js/services/exportacion.js';
 import { crearParserOtrosBancos } from '../../js/parsers/bancos/otros.js';
 
 for (const sep of [',', ';', '\t']) {
@@ -33,7 +40,17 @@ for (const sep of [',', ';', '\t']) {
 test('encabezados acentuados y compuestos, alias y columnas ausentes', () => {
   assert.deepEqual(
     detectarColumnas(['DATE', 'Comercio', 'Importe', 'Valor Débito', 'Valor CRÉDITO', 'Documento']),
-    { fecha: 0, descripcion: 1, monto: 2, debito: 3, credito: 4, referencia: 5 },
+    {
+      fecha: 0,
+      descripcion: 1,
+      monto: 2,
+      debito: 3,
+      credito: 4,
+      referencia: 5,
+      tipo: -1,
+      categoria: -1,
+      nota: -1,
+    },
   );
   for (const texto of ['Descripción;Importe', 'Fecha;Detalle', '', 'sólo metadatos']) {
     assert.throws(() => analizarExtractoCsv(texto, {}), /fecha y valor/);
@@ -69,7 +86,7 @@ test('débitos y créditos, categorización y conteos de filas inválidas', () =
   const { filas, ...resumen } = analizarExtractoCsv(texto, datos, {
     diccionario: { A: 'Otro', B: 'Salario' },
   });
-  assert.deepEqual(resumen, { total: 7, nuevos: 2, duplicados: 0, omitidas: 5 });
+  assert.deepEqual(resumen, { total: 7, nuevos: 2, duplicados: 0, omitidas: 5, periodo: null });
   assert.deepEqual(
     filas.map((f) => [f.amount, f.type, f.category]),
     [
@@ -133,6 +150,7 @@ test('importación seleccionada, persistencia de la fuente y reintentos', () => 
       accountId: 'a',
       tarjetaId: 't',
       note: '',
+      referenciaBanco: null,
       method: 'Crédito',
       fuentes: [{ fuente: 'csv', hash: filas[0].hashLinea }],
     },
@@ -175,6 +193,7 @@ for (const [banco, mensaje, tipo, comercio] of [
       cuotas: null,
       confianza: 0.75,
       banco,
+      referencia: null,
     });
   });
 }
@@ -194,6 +213,7 @@ test('parser conserva los datos explícitos de tarjeta y fecha', () => {
     cuotas: 3,
     confianza: 0.95,
     banco: 'Nu',
+    referencia: null,
   });
 });
 
@@ -210,4 +230,303 @@ test('no reconoce otros bancos, publicidad, saldos ni compras fallidas', () => {
     assert.equal(parser.parsear(texto, recibido), null);
   }
   assert.equal(parser.parsear('Nequi: enviaste $0 a Luis', recibido), null);
+});
+
+test('plantilla y movimientos.csv conservan monto, tipo, comercio y categoría', () => {
+  const datos = { accounts: [], transactions: [] };
+  const { filas } = analizarExtractoCsv(plantillaCsvMovimientos(), datos);
+  assert.deepEqual(
+    filas.map((f) => f.type),
+    ['expense', 'income'],
+  );
+  let id = 0;
+  importarFilasCsv(filas, datos, { nuevoId: () => ++id });
+  assert.deepEqual(
+    datos.transactions.map((t) => [t.note, t.referenciaBanco]),
+    [
+      ['Compra de pan', '123456'],
+      ['Primera quincena', '987654'],
+    ],
+  );
+  datos.transactions.push({
+    id: 3,
+    date: '2026-01-16',
+    amount: 45,
+    type: 'transferencia',
+    category: 'Propias',
+    comercio: 'Banco',
+  });
+  const csv = archivosCsv(tablasPowerBi(datos, '2026-01-16'))['movimientos.csv'];
+  const revision = analizarExtractoCsv(csv, {});
+  assert.deepEqual(
+    revision.filas.map((f) => [f.type, f.amount, f.descripcion, f.category]),
+    datos.transactions.map((t) => [t.type, t.amount, t.comercio, t.category]),
+  );
+});
+
+test('referencia exacta tiene prioridad incluso si la compensación fue otro mes', () => {
+  for (const prefijo of ['REF', 'CUS', 'AUT', 'DOC', 'COMP'])
+    assert.equal(extraerReferencia(`Compra ${prefijo} 00123456`), '123456');
+  assert.equal(extraerReferencia('00 12 345'), '12345');
+  assert.equal(extraerReferencia('0012'), null);
+  const movimientos = [
+    { id: 1, date: '2026-03-01', amount: 500, type: 'expense' },
+    { id: 2, date: '2026-02-01', amount: -500, note: 'CUS 123456' },
+  ];
+  const {
+    filas: [f],
+  } = analizarExtractoCsv('Fecha;Monto;Concepto\n20260301;-500;Compra REF 00123456', {
+    transactions: movimientos,
+  });
+  assert.deepEqual([f.duplicadoDe, f.motivoDuplicado, f.seleccionada], [2, 'Misma referencia', false]);
+});
+
+test('cruce de correo ±2–3 días, enriquecimiento idempotente y selección forzada', () => {
+  for (const dia of ['07', '08', '12', '13']) {
+    const t = {
+      id: 1,
+      date: `2026-05-${dia}`,
+      type: 'expense',
+      amount: 500,
+      origen: 'gmail',
+      comercio: 'Mercado',
+    };
+    const datos = { transactions: [t] };
+    const {
+      filas: [f],
+    } = analizarExtractoCsv('Fecha;Cargo;Detalle;CUS\n20260510;500;Mercado Centro;00012345', datos);
+    assert.equal(f.motivoDuplicado, `Coincide con correo del ${t.date}`);
+    const opciones = { nuevoId: () => 2 };
+    importarFilasCsv([f], datos, opciones);
+    f.forzar = true;
+    importarFilasCsv([f], datos, opciones);
+    assert.equal(datos.transactions.length, 1);
+    assert.equal(t.referenciaBanco, '12345');
+    assert.deepEqual(t.fuentes, [{ fuente: 'csv', hash: f.hashLinea }]);
+    f.seleccionada = true;
+    assert.equal(importarFilasCsv([f], datos, opciones).importados, 1);
+  }
+});
+
+test('transferencia existente cruza según la cuenta origen o destino', () => {
+  const t = { accountId: 'A', cuentaDestinoId: 'B', type: 'transferencia', amount: 50, date: '2026-01-01' };
+  for (const [type, accountId, coincide] of [
+    ['expense', 'A', true],
+    ['income', 'B', true],
+    ['expense', 'B', false],
+    ['income', null, false],
+  ]) {
+    const r = buscarCoincidenciaExistente({ type, amount: 50, fecha: t.date }, [t], { accountId });
+    assert.equal(Boolean(r), coincide);
+  }
+});
+
+test('tres extractos trimestrales comparten bordes y conservan sus conteos', () => {
+  const archivos = [
+    ['marzo', '20260331;-10'],
+    ['junio', '20260331;-10\n20260630;20'],
+    ['septiembre', '20260630;20\n20260930;30\nmal;3'],
+  ].map(([nombre, registros]) => ({ nombre, texto: 'Fecha;Monto\n' + registros }));
+  const r = analizarVariosCsv(archivos, {});
+  assert.deepEqual([r.total, r.nuevos, r.duplicados, r.omitidas], [6, 3, 2, 1]);
+  assert.deepEqual(
+    r.archivos.map((a) => [a.nombre, a.duplicados]),
+    [
+      ['marzo', 0],
+      ['junio', 1],
+      ['septiembre', 1],
+    ],
+  );
+  assert.equal(importarFilasCsv(r.filas, { transactions: [] }, { nuevoId: () => 'id' }).importados, 3);
+});
+
+test('Banco de Bogotá: reconoce el banco y captura la autorización', () => {
+  const t = parser.parsear('Banco de Bogotá: compraste $500 en Metro. Autorización: AB-1234', recibido);
+  assert.equal(t.banco, 'Banco de Bogotá');
+  assert.equal(t.referencia, 'AB-1234');
+});
+
+function crearZip(archivos, comentario = '') {
+  const locales = [];
+  const directorio = [];
+  let offset = 0;
+  for (const [ruta, texto, metodo = 8] of archivos) {
+    const nombre = Buffer.from(ruta);
+    const contenido = Buffer.from(texto);
+    const datos = metodo === 8 ? deflateRawSync(contenido) : contenido;
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(metodo, 8);
+    local.writeUInt32LE(crc32(contenido), 14);
+    local.writeUInt32LE(datos.length, 18);
+    local.writeUInt32LE(contenido.length, 22);
+    local.writeUInt16LE(nombre.length, 26);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50);
+    central.writeUInt16LE(20, 4);
+    local.copy(central, 6, 4, 28);
+    central.writeUInt32LE(offset, 42);
+    locales.push(local, nombre, datos);
+    directorio.push(central, nombre);
+    offset += local.length + nombre.length + datos.length;
+  }
+  const central = Buffer.concat(directorio);
+  const fin = Buffer.alloc(22);
+  fin.writeUInt32LE(0x06054b50);
+  fin.writeUInt16LE(archivos.length, 8);
+  fin.writeUInt16LE(archivos.length, 10);
+  fin.writeUInt32LE(central.length, 12);
+  fin.writeUInt32LE(offset, 16);
+  fin.writeUInt16LE(Buffer.byteLength(comentario), 20);
+  return Buffer.concat([...locales, central, fin, Buffer.from(comentario)]);
+}
+
+function crearLibro(filas, cadenas) {
+  const base = 'http://schemas.openxmlformats.org';
+  const ns = `${base}/spreadsheetml/2006/main`;
+  const rel = `${base}/officeDocument/2006/relationships`;
+  const hoja = `worksheets/sheet${cadenas ? 2 : 1}.xml`;
+  const partes = [
+    ['xl/workbook.xml', 'sheet.main+xml'],
+    [`xl/${hoja}`, 'worksheet+xml'],
+  ];
+  if (cadenas) partes.push(['xl/sharedStrings.xml', 'sharedStrings+xml']);
+  const relaciones = (items) =>
+    `<Relationships xmlns="${base}/package/2006/relationships">${items
+      .map(([tipo, ruta], i) => `<Relationship Id="rId${i + 1}" Type="${rel}/${tipo}" Target="${ruta}"/>`)
+      .join('')}</Relationships>`;
+  const vinculadas = [['worksheet', hoja]];
+  if (cadenas) vinculadas.push(['sharedStrings', 'sharedStrings.xml']);
+  const archivos = [
+    [
+      '[Content_Types].xml',
+      `<Types xmlns="${base}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>${partes
+        .map(
+          ([ruta, tipo]) =>
+            `<Override PartName="/${ruta}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.${tipo}"/>`,
+        )
+        .join('')}</Types>`,
+    ],
+    ['_rels/.rels', relaciones([['officeDocument', 'xl/workbook.xml']])],
+    [
+      'xl/workbook.xml',
+      `<workbook xmlns="${ns}" xmlns:r="${rel}"><sheets><sheet name="Extracto" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    ],
+    ['xl/_rels/workbook.xml.rels', relaciones(vinculadas)],
+    [`xl/${hoja}`, `<worksheet xmlns="${ns}"><sheetData>${filas}</sheetData></worksheet>`],
+  ];
+  if (cadenas) archivos.push(['xl/sharedStrings.xml', `<sst xmlns="${ns}">${cadenas}</sst>`, 0]);
+  return crearZip(archivos, 'x'.repeat(65535));
+}
+
+test('XLSX trimestral sin referencias de celda: período, pesos y conciliación por DCTO.', async () => {
+  const filas = [
+    ['DESDE', 'HASTA', 'TIPO CUENTA', 'NRO CUENTA', 'SUCURSAL'],
+    ['2025/12/31', '2026/03/31', 'CUENTA DE AHORROS', '0000', 'Prueba'],
+    ['FECHA', 'DESCRIPCIÓN', 'SUCURSAL', 'DCTO.', 'VALOR', 'SALDO'],
+    ['31/12', 'Interés', '', '', '.57', '1'],
+    ['1/01', 'Compra', '', '00054321', '-79,000.00', '0'],
+    ['15/03', 'Retiro', '', '', '-200,000.00', '0'],
+  ];
+  const xml = filas
+    .map((fila) => `<row>${fila.map((v) => `<c t="inlineStr"><is><t>${v}</t></is></c>`).join('')}</row>`)
+    .join('');
+  const libro = crearLibro(xml);
+  assert.ok(esXlsx(libro));
+  const datos = {
+    transactions: [{ id: 1, origen: 'gmail', date: '2025-12-20', amount: 79000, note: 'CUS 54321' }],
+  };
+  const r = analizarExtractoCsv(await xlsxACsv(Uint8Array.from(libro).buffer), datos);
+  assert.deepEqual(r.periodo, { desde: '2025-12-31', hasta: '2026-03-31' });
+  assert.deepEqual(
+    r.filas.map((f) => [f.fecha, f.amount, f.type]),
+    [
+      ['2025-12-31', 1, 'income'],
+      ['2026-01-01', 79000, 'expense'],
+      ['2026-03-15', 200000, 'expense'],
+    ],
+  );
+  assert.deepEqual([r.filas[1].motivoDuplicado, r.filas[1].duplicadoDe], ['Misma referencia', 1]);
+  let id = 1;
+  assert.deepEqual(importarFilasCsv(r.filas, datos, { nuevoId: () => ++id }), { importados: 2, omitidos: 1 });
+  assert.equal(datos.transactions[0].referenciaBanco, '54321');
+});
+
+test('XLSX: cadenas compartidas, columnas saltadas, celdas vacías y escapado CSV', async () => {
+  const libro = crearLibro(
+    `<row><c r="A1" t="s"><v>1</v></c><c r="C1" t="b"><v>1</v></c><c/><c><v>0</v></c></row>
+     <row><c t="str"><v>&lt;&#65;&#x42;&gt;</v></c></row>`,
+    '<si/><si><r><t>&quot;A&quot;,</t></r><r><t>&amp;&apos;\nB</t></r></si>',
+  );
+  assert.equal(await xlsxACsv(libro), `"""A"",&'\nB",,1,,0\r\n<AB>`);
+});
+
+test('período sin etiquetas, fechas sin contexto o fuera del rango y decimales sin cero', () => {
+  assert.deepEqual(parsearCsv('2026-01-01;2026-03-31\nFecha;Monto').periodo, {
+    desde: '2026-01-01',
+    hasta: '2026-03-31',
+  });
+  assert.equal(normalizarFechaCsv('29/02', { anioDefecto: 2024 }), '2024-02-29');
+  assert.equal(normalizarFechaCsv('29/02'), null);
+  assert.equal(normalizarFechaCsv('1/04', { desde: '2025-12-31', hasta: '2026-03-31' }), null);
+  assert.equal(normalizarMontoCsv('-.50'), -1);
+  assert.equal(normalizarMontoCsv('.00'), 0);
+});
+
+test('XLSX rechaza ZIP truncado, directorio dañado, datos alterados y tamaños excesivos', async () => {
+  const zip = crearZip([['xl/worksheets/sheet1.xml', '<row/>', 0]]);
+  const [entrada] = leerEntradasZip(zip).values();
+  assert.equal(await descomprimirEntradaZip(entrada.bytes, 0), entrada.bytes);
+  assert.equal(esXlsx(new Uint8Array(3)), false);
+  for (const pos of [
+    0,
+    zip.length - 22,
+    zip.length - 22 - 46 - entrada.nombre.length,
+    30 + entrada.nombre.length,
+  ]) {
+    const copia = Buffer.from(zip);
+    copia[pos] ^= 1;
+    await assert.rejects(xlsxACsv(copia), /ZIP\/XLSX/);
+  }
+  await assert.rejects(xlsxACsv(zip.subarray(0, 10)), /ZIP\/XLSX/);
+  await assert.rejects(xlsxACsv(crearZip([['otro', '']])), /hoja/);
+  await assert.rejects(descomprimirEntradaZip(zip, 99), /compresión.*99/);
+  await assert.rejects(descomprimirEntradaZip(zip, 8), /ZIP dañada/);
+  await assert.rejects(descomprimirEntradaZip(deflateRawSync('abc'), 8, 2), /demasiado grande/);
+  await assert.rejects(xlsxACsv(new Uint8Array(15 * 1024 * 1024 + 1)), /15 MB/);
+});
+
+test('XLSX con prefijos XML (<x:row>) salta el bloque Resumen antes de Movimientos', async () => {
+  const filas = [
+    ['DESDE', 'HASTA', 'TIPO CUENTA', 'NRO CUENTA', 'SUCURSAL', '', '', ''],
+    ['2026/03/31', '2026/06/30', 'CUENTA DE AHORROS', '0000', 'Prueba', '', '', ''],
+    ['Resumen:', '', '', '', '', '', '', ''],
+    ['SALDO ANTERIOR', 'TOTAL ABONOS', 'TOTAL CARGOS', 'SALDO ACTUAL', 'SALDO PROMEDIO', '', '', ''],
+    ['100,000.00', '50,000.00', '20,000.00', '130,000.00', '110,000.00', '', '', ''],
+    ['Movimientos:', '', '', '', '', '', '', ''],
+    ['FECHA', 'DESCRIPCIÓN', 'SUCURSAL', 'DCTO.', 'VALOR', 'SALDO', '', ''],
+    ['1/04', 'TRANSFERENCIA DESDE NEQUI', '', '', '12,000.00', '112,000.00', '', ''],
+    ['1/04', 'PAGO QR TIENDA', '', '998877', '-4,500.00', '107,500.00', '', ''],
+  ];
+  const xml =
+    '<x:row />' +
+    filas
+      .map((fila) => `<x:row>${fila.map((v) => `<x:c t="str"><x:v>${v}</x:v></x:c>`).join('')}</x:row>`)
+      .join('');
+  const zip = crearZip([
+    [
+      'xl/worksheets/sheet1.xml',
+      `<x:worksheet xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><x:sheetData>${xml}</x:sheetData></x:worksheet>`,
+    ],
+  ]);
+  const r = analizarExtractoCsv(await xlsxACsv(zip), { transactions: [] });
+  assert.deepEqual(r.periodo, { desde: '2026-03-31', hasta: '2026-06-30' });
+  assert.deepEqual(
+    r.filas.map((f) => [f.fecha, f.amount, f.type, f.referencia]),
+    [
+      ['2026-04-01', 12000, 'income', null],
+      ['2026-04-01', 4500, 'expense', '998877'],
+    ],
+  );
 });

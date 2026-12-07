@@ -96,24 +96,20 @@ prueba('flujo completo: mensaje del script → pendiente → confirmado → ack'
   await p.waitForSelector('.acc-row');
   assert.ok(!(await p.textContent('#accountsList')).includes('undefined'));
 
+  const recibido = new Date().toISOString();
   estado.agregar(
     'gmail',
     'g1',
-    '2026-11-07T07:58:12-05:00',
+    recibido,
     'Bancolombia: Pagaste $5,500.00 a COMUNICACION CELULAR COMCEL S desde tu producto 1234 el 05/11/2026 07:02:40.',
   );
   estado.agregar(
     'gmail',
     'g2',
-    '2026-11-07T07:58:12-05:00',
+    recibido,
     'Bancolombia: Recibiste una transferencia por $116,500 de <img src=x onerror=alert(1)> EJEMPLO en tu cuenta **1234, el 01/11/2026 a las 14:23.',
   );
-  estado.agregar(
-    'gmail',
-    'g3',
-    '2026-11-07T07:58:12-05:00',
-    'Bancolombia: formato <b>desconocido</b> nunca visto',
-  );
+  estado.agregar('gmail', 'g3', recibido, 'Bancolombia: formato <b>desconocido</b> nunca visto');
 
   await tab(p, 'Más');
   const url = p.locator('#vistaAjustesIngesta input[type=url]');
