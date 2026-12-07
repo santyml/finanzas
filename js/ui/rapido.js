@@ -21,6 +21,16 @@ export function crearRapidoUI(ctx, recursos) {
   const hoy = () => diaBogota();
   let mostrarFormFijo = false;
   let editandoFijoId = null;
+  let borradorFijo = null;
+
+  // Desde "Recurrentes" (detectados solos) se puede convertir uno en gasto fijo editable.
+  document.addEventListener('programar-fijo', (e) => {
+    borradorFijo = e.detail ?? null;
+    editandoFijoId = null;
+    mostrarFormFijo = true;
+    renderFijos();
+    document.getElementById('vistaFijos')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
 
   /** Genera pendientes de los gastos fijos cuyo día de cobro ya llegó este mes. */
   async function generarFijosSiToca() {
@@ -314,7 +324,11 @@ export function crearRapidoUI(ctx, recursos) {
       return h(
         'details',
         { class: 'detalle' },
-        h('summary', {}, h('span', {}, 'Cuadrar efectivo · ', h('span', { class: 'con-cifras' }, formatear(actual)))),
+        h(
+          'summary',
+          {},
+          h('span', {}, 'Cuadrar efectivo · ', h('span', { class: 'con-cifras' }, formatear(actual))),
+        ),
         h(
           'div',
           { class: 'cuadre-fila' },
@@ -400,21 +414,22 @@ export function crearRapidoUI(ctx, recursos) {
     const formFijo = () => {
       if (!mostrarFormFijo) return null;
       const actual = lista.find((f) => f.id === editandoFijoId);
+      const base = actual ?? borradorFijo;
       const nombre = h('input', {
         type: 'text',
         placeholder: 'Ej: Arriendo, Internet, Plan celular',
-        value: actual?.nombre,
+        value: base?.nombre,
       });
-      const montoIn = entradaMonto({ placeholder: 'Monto habitual (COP)', value: actual?.monto });
+      const montoIn = entradaMonto({ placeholder: 'Monto habitual (COP)', value: base?.monto });
       const diaIn = h('input', {
         type: 'number',
         inputmode: 'numeric',
         min: '1',
         max: '31',
-        value: actual?.diaMes ?? '1',
+        value: base?.diaMes ?? '1',
         placeholder: 'Día del mes (1-31)',
       });
-      const { tipo, cat, medio } = camposClasificacion(datos, actual, 'Servicios');
+      const { tipo, cat, medio } = camposClasificacion(datos, base, 'Servicios');
       const guardar = accion(async () => {
         const v = medio.value;
         const fijo = validarGastoFijo({
@@ -436,6 +451,7 @@ export function crearRapidoUI(ctx, recursos) {
         }
         editandoFijoId = null;
         mostrarFormFijo = false;
+        borradorFijo = null;
         await ctx.guardar();
         ctx.toast(actual ? 'Gasto fijo actualizado' : 'Gasto fijo programado');
         ctx.renderAll();

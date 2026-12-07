@@ -145,6 +145,20 @@ html,
 body {
   margin: 0;
   padding: 0;
+  /* Es una app, no una página: tocar un texto no debe abrir "Tocar para buscar" de Google
+     ni el menú de copiar. Los campos de texto siguen siendo seleccionables. */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+input,
+textarea,
+select,
+[contenteditable='true'] {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
 }
 html {
   -webkit-text-size-adjust: 100%;
