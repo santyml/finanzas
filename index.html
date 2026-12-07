@@ -22,6 +22,28 @@
 </head>
 <body>
 
+<div class="barra-superior">
+  <button type="button" class="menu-toggle" id="menuBtn" aria-label="Abrir menú" aria-expanded="false"></button>
+  <span class="barra-superior-marca">Finanzas</span>
+</div>
+
+<div class="menu-backdrop" id="menuBackdrop" hidden></div>
+<aside class="menu-drawer" id="menuDrawer" aria-label="Menú lateral" hidden>
+  <div class="menu-drawer-cab">
+    <span class="menu-drawer-titulo">Menú</span>
+    <button type="button" class="modal-close" id="menuCloseBtn" aria-label="Cerrar menú"></button>
+  </div>
+  <nav class="menu-drawer-lista">
+    <button type="button" class="menu-drawer-item" data-menu-ir="analisis">Análisis por etiqueta</button>
+    <button type="button" class="menu-drawer-item" data-menu-ir="importar">Importar extractos (.xlsx / .csv)</button>
+    <hr class="menu-drawer-sep">
+    <button type="button" class="menu-drawer-item" data-menu-ir="mas" data-menu-seccion="vistaPresupuesto">Presupuestos y cobros fijos</button>
+    <button type="button" class="menu-drawer-item" data-menu-ir="mas" data-menu-seccion="seccionCopias">Reportes, exportar y copias</button>
+    <button type="button" class="menu-drawer-item" data-menu-ir="mas" data-menu-seccion="vistaAjustes">Ingesta Gmail y Google Drive</button>
+    <button type="button" class="menu-drawer-item" data-menu-ir="mas" data-menu-seccion="vistaAjustes">Seguridad, tema y diagnóstico</button>
+  </nav>
+</aside>
+
 <header class="top" data-tab="inicio">
   <div class="hero">
     <div class="hero-fila">
@@ -51,10 +73,9 @@
   </div>
 </header>
 <header class="titulo-pagina" data-tab="movimientos"><h1>Movimientos</h1><p>Lo que entra, lo que sale y lo que falta por revisar.</p></header>
-<header class="titulo-pagina" data-tab="tarjetas"><h1>Tarjetas y deudas</h1><p>Cuánto debes, cuándo pagar y cómo salir más rápido.</p></header>
-<header class="titulo-pagina" data-tab="ahorro"><h1>Ahorro</h1><p>Cuentas, bolsillos, metas e inversiones.</p></header>
-<header class="titulo-pagina" data-tab="analisis"><h1>Análisis</h1><p>En qué se te va la plata, por mes y por etiqueta.</p></header>
-<header class="titulo-pagina" data-tab="mas"><h1>Más</h1><p>Presupuesto, reportes y ajustes.</p></header>
+<header class="titulo-pagina" data-tab="tarjetas"><h1>Deudas y amortización</h1><p>Tus créditos, abonos a capital, tarjetas y estrategia.</p></header>
+<header class="titulo-pagina" data-tab="ahorro"><h1>Cuentas y metas</h1><p>Tus saldos, bolsillos, metas e inversiones.</p></header>
+<header class="titulo-pagina" data-tab="mas"><h1>Ajustes y planeación</h1><p>Presupuesto, cobros fijos, copias y seguridad.</p></header>
 
 <main id="principal">
 
@@ -258,28 +279,28 @@
   </section>
 
   <section data-tab="ahorro">
-    <div class="section-head">
-      <h2>Inversiones</h2>
-    </div>
     <div class="card">
-      <div id="investList"></div>
-      <div class="extra-toggle-row"><button type="button" class="enlace" id="invFormToggle">+ nuevo CDT</button></div>
-      <div class="extra-fields formulario" id="invFormFields">
-        <label class="campo"><span class="campo-etiqueta">Entidad</span><input type="text" id="invEntity" placeholder="Ej. Banco AV Villas" aria-label="Entidad"></label>
-        <div class="fila-campos">
-          <label class="campo"><span class="campo-etiqueta">Monto invertido (COP)</span><input type="number" id="invAmount" placeholder="Ej. 3000000" aria-label="Monto invertido" min="0" step="10000"></label>
-          <label class="campo"><span class="campo-etiqueta">Tasa EA (%)</span><input type="number" id="invRate" placeholder="Ej. 10.5" aria-label="Tasa efectiva anual" min="0" step="0.01"></label>
+      <details class="detalle">
+        <summary>Inversiones y CDT (opcional)</summary>
+        <div class="margen-arriba-chico">
+          <div id="investList"></div>
+          <div class="extra-toggle-row"><button type="button" class="enlace" id="invFormToggle">+ nuevo CDT</button></div>
+          <div class="extra-fields formulario" id="invFormFields">
+            <label class="campo"><span class="campo-etiqueta">Entidad</span><input type="text" id="invEntity" placeholder="Ej. Banco AV Villas" aria-label="Entidad"></label>
+            <div class="fila-campos">
+              <label class="campo"><span class="campo-etiqueta">Monto invertido (COP)</span><input type="number" id="invAmount" placeholder="Ej. 3000000" aria-label="Monto invertido" min="0" step="10000"></label>
+              <label class="campo"><span class="campo-etiqueta">Tasa EA (%)</span><input type="number" id="invRate" placeholder="Ej. 10.5" aria-label="Tasa efectiva anual" min="0" step="0.01"></label>
+            </div>
+            <div class="fila-campos">
+              <label class="campo"><span class="campo-etiqueta">Plazo (meses)</span><input type="number" id="invTerm" placeholder="12" aria-label="Plazo en meses" min="1" step="1"></label>
+              <label class="campo"><span class="campo-etiqueta">Fecha de apertura</span><input type="date" id="invStart" aria-label="Fecha de apertura"></label>
+            </div>
+            <button class="btn-accent" id="addInvBtn">Registrar CDT</button>
+          </div>
         </div>
-        <div class="fila-campos">
-          <label class="campo"><span class="campo-etiqueta">Plazo (meses)</span><input type="number" id="invTerm" placeholder="12" aria-label="Plazo en meses" min="1" step="1"></label>
-          <label class="campo"><span class="campo-etiqueta">Fecha de apertura</span><input type="date" id="invStart" aria-label="Fecha de apertura"></label>
-        </div>
-        <button class="btn-accent" id="addInvBtn">Registrar CDT</button>
-      </div>
+      </details>
     </div>
   </section>
-
-  <section data-tab="analisis" id="vistaAnalisis" aria-label="Análisis por mes y categoría"></section>
 
   <nav class="mas-indice filtros" data-tab="mas" id="masIndice" aria-label="Secciones de Más">
     <button type="button" class="filtro" data-ir-seccion="vistaPresupuesto" aria-pressed="true">Planear</button>
@@ -340,7 +361,6 @@
   <section data-tab="mas" id="vistaAjustes" aria-label="Ingesta, seguridad y diagnóstico"></section>
 </main>
 
-<button class="fab" id="fabRegistrar" aria-label="Registrar movimiento"></button>
 <nav class="nav-inferior" id="navInferior" aria-label="Secciones"></nav>
 <div class="snackbar" id="snackbar" role="status" aria-live="polite"></div>
 <div class="overlay-pin" id="overlayPin" hidden></div>

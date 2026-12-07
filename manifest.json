@@ -8,8 +8,8 @@
   "display": "standalone",
   "display_override": ["window-controls-overlay", "standalone"],
   "orientation": "portrait-primary",
-  "background_color": "#0B3D2E",
-  "theme_color": "#0B3D2E",
+  "background_color": "#18181B",
+  "theme_color": "#18181B",
   "lang": "es-CO",
   "categories": ["finance", "productivity"],
   "shortcuts": [

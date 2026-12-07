@@ -156,3 +156,129 @@ export function proyeccionCdt({ monto, tasaEA, dias, retencion = 4 }) {
     neto: capital + rendimiento - retenido,
   };
 }
+
+/** Convierte tasa mensual vencida (%) a efectiva anual (%) y viceversa. */
+export function tasaMvAEa(mv) {
+  return (Math.pow(1 + Math.max(0, Number(mv)) / 100, 12) - 1) * 100;
+}
+
+export function tasaEaAMv(ea) {
+  return (Math.pow(1 + Math.max(0, Number(ea)) / 100, 1 / 12) - 1) * 100;
+}
+
+function cuotaFijaMensual(capital, i, n) {
+  if (n <= 0 || capital <= 0) return 0;
+  if (i <= 0) return Math.round(capital / n);
+  return Math.round((capital * i) / (1 - Math.pow(1 + i, -n)));
+}
+
+/**
+ * Tabla completa de amortización francesa de un préstamo con tasa mensual vencida (%)
+ * y estado tras `cuotasPagadas`.
+ */
+export function tablaAmortizacionPrestamo({ montoInicial, plazoMeses, tasaMV, cuotasPagadas = 0 }) {
+  const principal = aEntero(montoInicial);
+  const n = Math.max(1, Math.round(Number(plazoMeses) || 1));
+  const pagadas = Math.min(n, Math.max(0, Math.round(Number(cuotasPagadas) || 0)));
+  const i = Math.max(0, Number(tasaMV) || 0) / 100;
+  const cuotaMensual = cuotaFijaMensual(principal, i, n);
+
+  const tabla = [];
+  let saldo = principal;
+  let capitalPagado = 0;
+  let interesesPagados = 0;
+  let interesesRestantes = 0;
+
+  for (let k = 1; k <= n; k++) {
+    const interes = Math.round(saldo * i);
+    const capital = k === n ? saldo : Math.min(saldo, Math.max(0, cuotaMensual - interes));
+    const cuota = capital + interes;
+    saldo = Math.max(0, saldo - capital);
+    const pagada = k <= pagadas;
+    if (pagada) {
+      capitalPagado += capital;
+      interesesPagados += interes;
+    } else {
+      interesesRestantes += interes;
+    }
+    tabla.push({ cuotaNum: k, cuota, interes, capital, saldo, pagada });
+  }
+
+  const saldoActual = pagadas > 0 ? tabla[pagadas - 1].saldo : principal;
+  return {
+    cuotaMensual,
+    totalAPagar: tabla.reduce((s, r) => s + r.cuota, 0),
+    totalIntereses: interesesPagados + interesesRestantes,
+    cuotasPagadas: pagadas,
+    cuotasRestantes: n - pagadas,
+    capitalPagado,
+    interesesPagados,
+    saldoActual,
+    interesesRestantes,
+    tabla,
+  };
+}
+
+/**
+ * Compara las dos modalidades de abono extraordinario a capital en Colombia:
+ * 1) Reducir plazo (misma cuota, termina antes y ahorra más intereses).
+ * 2) Reducir valor de cuota (mismo plazo restante, baja el pago mensual).
+ */
+export function simularAbonoCapital({
+  montoInicial,
+  plazoMeses,
+  tasaMV,
+  cuotasPagadas = 0,
+  abonoUnico = 0,
+  abonoMensual = 0,
+}) {
+  const base = tablaAmortizacionPrestamo({ montoInicial, plazoMeses, tasaMV, cuotasPagadas });
+  const i = Math.max(0, Number(tasaMV) || 0) / 100;
+  const extraHoy = Math.min(base.saldoActual, Math.max(0, aEntero(abonoUnico)));
+  const extraMes = Math.max(0, aEntero(abonoMensual));
+  const saldoTrasAbono = Math.max(0, base.saldoActual - extraHoy);
+
+  // Opción 1: Reducir plazo (manteniendo cuota original + extra mensual opcional)
+  let s1 = saldoTrasAbono;
+  let meses1 = 0;
+  let int1 = 0;
+  while (s1 > 0 && meses1 < 600) {
+    meses1++;
+    const interes = Math.round(s1 * i);
+    const pago = Math.min(s1 + interes, base.cuotaMensual + extraMes);
+    const cap = Math.max(0, pago - interes);
+    s1 = Math.max(0, s1 - cap);
+    int1 += interes;
+  }
+
+  // Opción 2: Reducir cuota (manteniendo los mismos meses restantes; sin extra mensual)
+  const nRest = base.cuotasRestantes;
+  const cuotaNueva2 = cuotaFijaMensual(saldoTrasAbono, i, nRest);
+  let s2 = saldoTrasAbono;
+  let int2 = 0;
+  for (let k = 1; k <= nRest && s2 > 0; k++) {
+    const interes = Math.round(s2 * i);
+    const cap = k === nRest ? s2 : Math.min(s2, Math.max(0, cuotaNueva2 - interes));
+    s2 = Math.max(0, s2 - cap);
+    int2 += interes;
+  }
+
+  return {
+    base,
+    saldoTrasAbono,
+    reducirPlazo: {
+      cuotaNueva: base.cuotaMensual + extraMes,
+      cuotasNuevas: meses1,
+      cuotasAhorradas: Math.max(0, nRest - meses1),
+      interesesNuevos: int1,
+      interesesAhorrados: Math.max(0, base.interesesRestantes - int1),
+    },
+    reducirCuota: {
+      cuotaNueva: cuotaNueva2,
+      ahorroMensualCuota: Math.max(0, base.cuotaMensual - cuotaNueva2),
+      cuotasNuevas: saldoTrasAbono > 0 ? nRest : 0,
+      interesesNuevos: int2,
+      interesesAhorrados: Math.max(0, base.interesesRestantes - int2),
+    },
+  };
+}

@@ -40,7 +40,29 @@ async function nuevaPagina(opciones = {}) {
   });
   return { contexto, pagina };
 }
-const tab = (p, nombre) => p.locator('#navInferior button', { hasText: nombre }).click();
+const tab = async (p, nombre) => {
+  if (nombre === 'Más') {
+    const menu = p.locator('#menuBtn');
+    if (await menu.isVisible()) {
+      await menu.click();
+      await p.locator('#menuDrawer [data-menu-ir="mas"]').first().click();
+      return;
+    }
+    await p.locator('#navInferior .riel-mas').click();
+    return;
+  }
+  if (nombre === 'Análisis') {
+    await p.locator('#navInferior button', { hasText: 'Movs' }).click();
+    await p.locator('#vistaIngesta .subtab', { hasText: 'Análisis' }).click();
+    return;
+  }
+  const mapa = { Tarjetas: 'Deudas', Ahorro: 'Cuentas' };
+  await p.locator('#navInferior button', { hasText: mapa[nombre] ?? nombre }).click();
+  if (nombre === 'Tarjetas') {
+    const sub = p.locator('#vistaTarjetas .subtab', { hasText: 'Tarjetas' });
+    if (await sub.isVisible()) await sub.click();
+  }
+};
 const foto = async (p, nombre) => {
   if (SALIDA) await p.screenshot({ path: join(SALIDA, `${nombre}.png`), fullPage: true });
 };
@@ -143,7 +165,9 @@ prueba('flujo completo: mensaje del script → pendiente → confirmado → ack'
   );
   await fila.getByLabel('Tipo').selectOption('income');
   await p.getByRole('button', { name: 'Confirmar' }).click();
-  await p.waitForFunction(() => document.querySelectorAll('.subtab')[0].textContent.includes('(0)'));
+  await p.waitForFunction(() =>
+    document.querySelectorAll('#vistaIngesta .subtab')[0].textContent.includes('(0)'),
+  );
   assert.equal((await datos(p)).transactions.find((t) => t.amount === 116500).estado, 'confirmado');
   await p.locator('.subtab', { hasText: 'No reconocidos' }).click();
   assert.ok((await p.textContent('#vistaIngesta')).includes('<b>desconocido</b>'), 'se ve como texto');
@@ -214,7 +238,9 @@ prueba('pegado manual y registro funcionan sin conexión, y el SW sirve la app',
       'Bancolombia: Transferiste $19,000 desde tu cuenta *1234 a la cuenta *00000000000 el 06/11/2026 a las 16:01.\n\nBancolombia: Recargaste 30,000.00 a Tarjeta Civica desde tu cuenta *1234 el 04/11/2026 16:52',
     );
   await p.getByRole('button', { name: 'Importar mensajes' }).click();
-  await p.waitForFunction(() => document.querySelectorAll('.subtab')[0].textContent.includes('(2)'));
+  await p.waitForFunction(() =>
+    document.querySelectorAll('#vistaIngesta .subtab')[0].textContent.includes('(2)'),
+  );
   await p.fill('#txAmount', '1000');
   await p.click('#addTxBtn');
   await p.waitForTimeout(200);
@@ -500,6 +526,7 @@ prueba('traslado entre cuentas, abono a una deuda y buscador del historial', asy
 
   // Abono a un préstamo: el capital baja la deuda y solo el interés es gasto.
   await tab(p, 'Tarjetas');
+  await p.locator('#vistaTarjetas .subtab', { hasText: 'Estrategia' }).click();
   const v = p.locator('#vistaTarjetas');
   await p.locator('summary', { hasText: 'Agregar deuda' }).click();
   await v.getByLabel('Nombre').fill('Libranza');

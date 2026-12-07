@@ -9,13 +9,13 @@ import { crearRapidoUI } from './rapido.js';
 import { crearAnalisisUI } from './analisis.js';
 import { tieneBloqueoActivo } from '../services/seguridad.js';
 
-const PESTANAS = [
+const PESTANAS_IZQ = [
   ['inicio', 'Inicio', 'inicio'],
   ['movimientos', 'Movs', 'movimientos'],
-  ['tarjetas', 'Tarjetas', 'tarjeta'],
-  ['ahorro', 'Ahorro', 'ahorro'],
-  ['analisis', 'Análisis', 'analisis'],
-  ['mas', 'Más', 'mas'],
+];
+const PESTANAS_DER = [
+  ['tarjetas', 'Deudas', 'tarjeta'],
+  ['ahorro', 'Cuentas', 'ahorro'],
 ];
 
 /**
@@ -74,22 +74,49 @@ function crearNavegacion(alCambiar, alRegistrar) {
     icono('sumar'),
     h('span', {}, 'Registrar'),
   );
+  const crearBotonNav = ([id, texto, nombreIcono]) => {
+    const badge = h('span', { class: 'nav-badge', hidden: true });
+    const boton = h(
+      'button',
+      { class: 'nav-btn', 'aria-label': texto, onclick: () => ir(id) },
+      icono(nombreIcono),
+      h('span', {}, texto),
+      badge,
+    );
+    botones.set(id, { boton, badge });
+    return boton;
+  };
+  const btnCentral = h(
+    'button',
+    {
+      type: 'button',
+      id: 'fabRegistrar',
+      class: 'nav-btn nav-btn-add',
+      'aria-label': 'Registrar movimiento',
+      onclick: () => alRegistrar?.(),
+    },
+    icono('sumar'),
+  );
+  const btnMenuRiel = h(
+    'button',
+    {
+      type: 'button',
+      class: 'nav-btn riel-mas',
+      'aria-label': 'Ajustes y planeación',
+      onclick: () => ir('mas'),
+    },
+    icono('mas'),
+    h('span', {}, 'Ajustes'),
+  );
+  botones.set('mas', { boton: btnMenuRiel, badge: null });
   const nav = montar(
     'navInferior',
     marca,
     btnRegistrar,
-    PESTANAS.map(([id, texto, nombreIcono]) => {
-      const badge = h('span', { class: 'nav-badge', hidden: true });
-      const boton = h(
-        'button',
-        { class: 'nav-btn', 'aria-label': texto, onclick: () => ir(id) },
-        icono(nombreIcono),
-        h('span', {}, texto),
-        badge,
-      );
-      botones.set(id, { boton, badge });
-      return boton;
-    }),
+    PESTANAS_IZQ.map(crearBotonNav),
+    btnCentral,
+    PESTANAS_DER.map(crearBotonNav),
+    btnMenuRiel,
   );
   function aplicar() {
     document.querySelectorAll('[data-tab]').forEach((el) => {
@@ -112,7 +139,7 @@ function crearNavegacion(alCambiar, alRegistrar) {
     nav,
     marcarInsignia: (id, n) => {
       const { badge, boton } = botones.get(id);
-      const texto = PESTANAS.find(([p]) => p === id)[1];
+      const texto = [...PESTANAS_IZQ, ...PESTANAS_DER].find(([p]) => p === id)[1];
       badge.hidden = !n;
       badge.textContent = n > 99 ? '99+' : String(n);
       boton.setAttribute('aria-label', n ? `${texto}: ${n} por revisar` : texto);
@@ -164,11 +191,11 @@ function registrarServiceWorker() {
  */
 export async function iniciarInterfaz(interfaz, ctx) {
   const recursos = await cargarRecursos(ctx);
-  const ingesta = crearIngestaUI(ctx, recursos);
+  const analisis = crearAnalisisUI(ctx);
+  const ingesta = crearIngestaUI(ctx, recursos, { onAnalisis: () => analisis.render() });
   const tarjetas = crearTarjetasUI(ctx);
   const panel = crearPanelUI(ctx, ingesta);
   const rapido = crearRapidoUI(ctx, recursos);
-  const analisis = crearAnalisisUI(ctx);
   const abrirRegistro = () => {
     nav.ir('movimientos');
     document.getElementById('seccionRegistrar')?.scrollIntoView();
@@ -217,14 +244,50 @@ export async function iniciarInterfaz(interfaz, ctx) {
   };
 
   document.addEventListener('ir-a', (e) => {
-    if (e.detail === 'importar') {
+    if (e.detail === 'importar' || e.detail === 'analisis') {
       nav.ir('movimientos');
-      ingesta.abrirSubtab?.('importar');
+      ingesta.abrirSubtab?.(e.detail);
       return;
     }
     nav.ir(e.detail);
   });
-  document.getElementById('fabRegistrar').append(icono('sumar'));
+
+  const menuBtn = document.getElementById('menuBtn');
+  const menuDrawer = document.getElementById('menuDrawer');
+  const menuBackdrop = document.getElementById('menuBackdrop');
+  const cerrarMenu = () => {
+    if (menuDrawer) menuDrawer.hidden = true;
+    if (menuBackdrop) menuBackdrop.hidden = true;
+    menuBtn?.setAttribute('aria-expanded', 'false');
+  };
+  const abrirMenu = () => {
+    if (menuDrawer) menuDrawer.hidden = false;
+    if (menuBackdrop) menuBackdrop.hidden = false;
+    menuBtn?.setAttribute('aria-expanded', 'true');
+  };
+  menuBtn?.replaceChildren(icono('mas'));
+  menuBtn?.addEventListener('click', () => (menuDrawer?.hidden ? abrirMenu() : cerrarMenu()));
+  document.getElementById('menuCloseBtn')?.replaceChildren(icono('cerrar'));
+  document.getElementById('menuCloseBtn')?.addEventListener('click', cerrarMenu);
+  menuBackdrop?.addEventListener('click', cerrarMenu);
+  menuDrawer?.addEventListener('click', (e) => {
+    const item = e.target.closest('[data-menu-ir]');
+    if (!item) return;
+    cerrarMenu();
+    const destino = item.dataset.menuIr;
+    const seccion = item.dataset.menuSeccion;
+    if (destino === 'importar' || destino === 'analisis') {
+      nav.ir('movimientos');
+      ingesta.abrirSubtab?.(destino);
+      return;
+    }
+    nav.ir(destino);
+    if (seccion)
+      setTimeout(() => document.getElementById(seccion)?.scrollIntoView({ behavior: 'smooth' }), 30);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && menuDrawer && !menuDrawer.hidden) cerrarMenu();
+  });
   document.getElementById('editModalCloseBtn')?.replaceChildren(icono('cerrar'));
   document.getElementById('bloquearBtn')?.addEventListener('click', () => panel.bloquearAhora());
   document.getElementById('masIndice')?.addEventListener('click', (e) => {

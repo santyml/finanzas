@@ -1,5 +1,5 @@
 // Offline primero: la app completa queda en caché. Cambia VERSION en cada entrega.
-const VERSION = '7.2.5';
+const VERSION = '8.0.0';
 const CACHE_NAME = `finanzas-tracker-${VERSION}`;
 const APP_SHELL = [
   './',
@@ -48,6 +48,7 @@ const APP_SHELL = [
   './js/services/reportes.js',
   './js/services/seguridad.js',
   './js/services/sync.js',
+  './js/ui/amortizacion.js',
   './js/ui/analisis.js',
   './js/ui/categoriaSelector.js',
   './js/ui/dom.js',

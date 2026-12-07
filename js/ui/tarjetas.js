@@ -30,6 +30,7 @@ import {
   cicloVigente,
 } from '../domain/tarjetas.js';
 import { compararEstrategias, flujoCaja, pagarVsCdt } from '../domain/deudas.js';
+import { crearAmortizacionUI } from './amortizacion.js';
 import { detectarRecurrentes } from '../domain/presupuesto.js';
 import { estadisticasMes, saldoCuenta, saldoDeuda } from '../domain/movimientos.js';
 import { sumarMeses } from '../domain/fechas.js';
@@ -44,6 +45,8 @@ export function crearTarjetasUI(ctx) {
   const accion = (fn) => seguro(fn, ctx.toast);
   let formularioAbierto = false;
   let presupuestoSim = '';
+  let subtab = null;
+  const amortizacionUI = crearAmortizacionUI(ctx);
 
   const nuevaTarjeta = () => {
     const alias = h('input', { type: 'text', placeholder: 'Visa Bancolombia' });
@@ -841,34 +844,86 @@ export function crearTarjetasUI(ctx) {
   }
 
   function render() {
-    const tarjetas = ctx.datos().tarjetas.filter((t) => t.estado !== 'cerrada');
-    montar(
-      'vistaTarjetas',
-      encabezado('Tarjetas de crédito', 'pasivo'),
-      h(
-        'div',
-        { class: 'card' },
-        tarjetas.length
-          ? tarjetas.map(tarjetaVisual)
-          : vacio('Sin tarjetas', 'Agrégalas para ver tu deuda, las fechas de pago y las compras a cuotas.'),
+    const datos = ctx.datos();
+    const tarjetas = datos.tarjetas.filter((t) => t.estado !== 'cerrada');
+    if (!subtab) subtab = (datos.prestamos ?? []).length ? 'amortizaciones' : 'tarjetas';
+    const tabs = h(
+      'div',
+      { class: 'subtabs', role: 'tablist', 'aria-label': 'Secciones de deudas' },
+      [
+        ['amortizaciones', 'Amortizaciones'],
+        ['tarjetas', 'Tarjetas'],
+        ['estrategia', 'Estrategia'],
+      ].map(([id, label]) =>
         h(
-          'details',
+          'button',
           {
-            class: 'detalle',
-            open: formularioAbierto,
-            ontoggle: (e) => {
-              formularioAbierto = e.target.open;
+            type: 'button',
+            class: 'subtab',
+            role: 'tab',
+            'aria-selected': String(subtab === id),
+            onclick: () => {
+              subtab = id;
+              render();
             },
           },
-          h('summary', {}, 'Agregar tarjeta'),
-          nuevaTarjeta(),
+          label,
         ),
       ),
-      vistaDeudas(),
-      vistaSimulador(),
-      vistaFlujo(),
-      vistaComparador(),
     );
+
+    let contenido;
+    if (subtab === 'amortizaciones') {
+      contenido = amortizacionUI.render();
+    } else if (subtab === 'estrategia') {
+      contenido = h(
+        'div',
+        { class: 'formulario' },
+        vistaDeudas(),
+        vistaSimulador(),
+        vistaFlujo(),
+        h(
+          'div',
+          { class: 'card' },
+          h(
+            'details',
+            { class: 'detalle' },
+            h('summary', {}, 'Comparador: pagar deuda vs. CDT'),
+            vistaComparador(),
+          ),
+        ),
+      );
+    } else {
+      contenido = h(
+        'div',
+        { class: 'formulario' },
+        encabezado('Tarjetas de crédito', 'pasivo'),
+        h(
+          'div',
+          { class: 'card' },
+          tarjetas.length
+            ? tarjetas.map(tarjetaVisual)
+            : vacio(
+                'Sin tarjetas',
+                'Agrégalas para ver tu deuda, las fechas de pago y las compras a cuotas.',
+              ),
+          h(
+            'details',
+            {
+              class: 'detalle',
+              open: formularioAbierto,
+              ontoggle: (e) => {
+                formularioAbierto = e.target.open;
+              },
+            },
+            h('summary', {}, 'Agregar tarjeta'),
+            nuevaTarjeta(),
+          ),
+        ),
+      );
+    }
+
+    montar('vistaTarjetas', tabs, contenido);
   }
 
   return { render };

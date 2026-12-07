@@ -142,7 +142,7 @@ export function separarMensajes(texto) {
     .filter((t) => t.length > 5);
 }
 
-export function crearIngestaUI(ctx, recursos) {
+export function crearIngestaUI(ctx, recursos, opciones = {}) {
   let registro = null;
   let sincronizando = false;
   let reloj = null;
@@ -287,6 +287,7 @@ export function crearIngestaUI(ctx, recursos) {
     const nr = noReconocidos().length;
     const pestanas = [
       ['pendientes', `Pendientes (${total})`],
+      ['analisis', 'Análisis'],
       ['conciliacion', `Conciliar (${pares})`],
       ['noreconocidos', `No reconocidos (${nr})`],
       ['importar', 'Importar'],
@@ -312,6 +313,7 @@ export function crearIngestaUI(ctx, recursos) {
     );
     const vistas = {
       pendientes: vistaPendientes,
+      analisis: () => h('div', { id: 'vistaAnalisis', class: 'margen-arriba-chico' }),
       conciliacion: vistaConciliacion,
       noreconocidos: vistaNoReconocidos,
       importar: vistaImportar,
@@ -321,6 +323,7 @@ export function crearIngestaUI(ctx, recursos) {
       encabezado('Por revisar', conf().activa ? 'ingesta activa' : 'ingesta apagada'),
       h('div', { class: 'card' }, barraSincronizar(), lista, vistas[subtab]()),
     );
+    if (subtab === 'analisis') opciones.onAnalisis?.();
   }
 
   function vistaPendientes() {
@@ -1263,7 +1266,7 @@ export function crearIngestaUI(ctx, recursos) {
   }
 
   function abrirSubtab(id) {
-    if (['pendientes', 'conciliacion', 'noreconocidos', 'importar'].includes(id)) subtab = id;
+    if (['pendientes', 'analisis', 'conciliacion', 'noreconocidos', 'importar'].includes(id)) subtab = id;
     render();
   }
 
