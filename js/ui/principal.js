@@ -6,6 +6,7 @@ import { crearIngestaUI } from './ingesta.js';
 import { crearTarjetasUI } from './tarjetas.js';
 import { crearPanelUI } from './panel.js';
 import { crearRapidoUI } from './rapido.js';
+import { crearAnalisisUI } from './analisis.js';
 import { tieneBloqueoActivo } from '../services/seguridad.js';
 
 const PESTANAS = [
@@ -13,6 +14,7 @@ const PESTANAS = [
   ['movimientos', 'Movs', 'movimientos'],
   ['tarjetas', 'Tarjetas', 'tarjeta'],
   ['ahorro', 'Ahorro', 'ahorro'],
+  ['analisis', 'Análisis', 'analisis'],
   ['mas', 'Más', 'mas'],
 ];
 
@@ -166,6 +168,7 @@ export async function iniciarInterfaz(interfaz, ctx) {
   const tarjetas = crearTarjetasUI(ctx);
   const panel = crearPanelUI(ctx, ingesta);
   const rapido = crearRapidoUI(ctx, recursos);
+  const analisis = crearAnalisisUI(ctx);
   const abrirRegistro = () => {
     nav.ir('movimientos');
     document.getElementById('seccionRegistrar')?.scrollIntoView();
@@ -195,6 +198,7 @@ export async function iniciarInterfaz(interfaz, ctx) {
     panel.renderOnboarding();
     ingesta.render();
     tarjetas.render();
+    analisis.render();
     panel.renderPresupuesto();
     panel.renderAjustes();
     nav.marcarInsignia('movimientos', ingesta.contarPendientes());
@@ -226,7 +230,9 @@ export async function iniciarInterfaz(interfaz, ctx) {
   document.getElementById('masIndice')?.addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-ir-seccion]');
     if (!btn) return;
-    document.querySelectorAll('#masIndice button').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+    document
+      .querySelectorAll('#masIndice button')
+      .forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
     document.getElementById(btn.dataset.irSeccion)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
   // En segundo plano ocultamos montos si hay bloqueo activo para proteger la miniatura del sistema.

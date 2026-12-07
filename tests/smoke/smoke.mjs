@@ -224,7 +224,7 @@ prueba('pegado manual y registro funcionan sin conexión, y el SW sirve la app',
 
 prueba('sin scroll horizontal en ninguna pestaña y objetivos táctiles de 48 px', async () => {
   const p = COMPARTIDO.p;
-  for (const t of ['Inicio', 'Movs', 'Tarjetas', 'Ahorro', 'Más']) {
+  for (const t of ['Inicio', 'Movs', 'Tarjetas', 'Ahorro', 'Análisis', 'Más']) {
     await tab(p, t);
     const desborde = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     if (desborde > 0) {
@@ -266,7 +266,7 @@ prueba('montos de millones en 320, 360 y 390 px: sin desbordes ni cifras recorta
     );
     await p.reload();
     await p.waitForSelector('#vistaPanel .patrimonio-neto');
-    for (const t of ['Inicio', 'Movs', 'Tarjetas', 'Ahorro', 'Más']) {
+    for (const t of ['Inicio', 'Movs', 'Tarjetas', 'Ahorro', 'Análisis', 'Más']) {
       await tab(p, t);
       await p.evaluate(() => document.querySelectorAll('details').forEach((d) => (d.open = true)));
       const r = await p.evaluate(() => ({
@@ -399,7 +399,7 @@ prueba(
     );
     await p.reload();
     await p.waitForSelector('#vistaPanel .patrimonio-neto');
-    for (const t of ['Inicio', 'Movs', 'Tarjetas', 'Ahorro', 'Más']) {
+    for (const t of ['Inicio', 'Movs', 'Tarjetas', 'Ahorro', 'Análisis', 'Más']) {
       await tab(p, t);
       await p.evaluate(() => document.querySelectorAll('details').forEach((d) => (d.open = true)));
       assert.equal(await p.locator('[data-inyectado]').count(), 0, `HTML inyectado en ${t}`);
@@ -428,7 +428,7 @@ prueba('modo discreto oculta toda cifra de dinero y el bloqueo con PIN es opaco'
   );
   await p.reload();
   await p.waitForSelector('#vistaPanel .patrimonio-neto');
-  for (const t of ['Inicio', 'Movs', 'Tarjetas', 'Ahorro', 'Más']) {
+  for (const t of ['Inicio', 'Movs', 'Tarjetas', 'Ahorro', 'Análisis', 'Más']) {
     await tab(p, t);
     const fugas = await p.evaluate(() => {
       const oculto = (e) => {

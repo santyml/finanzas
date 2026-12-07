@@ -1,0 +1,318 @@
+/** Pestaña Análisis: desglose mensual o anual por etiqueta, detalle de pagos y reetiquetado en lote. */
+
+import { h, montar, monto, campo, selector, vacio, encabezado, seguro } from './dom.js';
+import { CATEGORIAS_GASTO, CATEGORIAS_INGRESO } from '../domain/categorias.js';
+import { diaBogota } from '../domain/fechas.js';
+
+const pl = (n, s, p) => `${n} ${Math.abs(n) === 1 ? s : p}`;
+const esGasto = (t) => t.type === 'expense' || t.type === 'interes' || t.type === 'cuota_manejo';
+
+export function crearAnalisisUI(ctx) {
+  let mesSeleccionado = diaBogota().slice(0, 7);
+  let todoElAnio = false;
+  let clase = 'gastos';
+  let etiquetaActiva = '';
+  let editandoEtiqueta = '';
+
+  const avisar = ctx.toast;
+  const accion = (fn) => seguro(fn, avisar);
+
+  function filtrarMovimientos(datos) {
+    const confirmados = (datos.transactions ?? []).filter(
+      (t) =>
+        (!t.estado || t.estado === 'confirmado') &&
+        (todoElAnio || (t.date ?? '').startsWith(mesSeleccionado)),
+    );
+    return confirmados.filter((t) => (clase === 'ingresos' ? t.type === 'income' : esGasto(t)));
+  }
+
+  function agruparPorEtiqueta(movimientos) {
+    const grupos = new Map();
+    for (const m of movimientos) {
+      const cat = (m.category || '').trim() || 'Sin categoría';
+      if (!grupos.has(cat)) grupos.set(cat, { nombre: cat, total: 0, movimientos: [] });
+      const g = grupos.get(cat);
+      g.total += m.amount;
+      g.movimientos.push(m);
+    }
+    return [...grupos.values()].sort((a, b) => b.total - a.total || a.nombre.localeCompare(b.nombre));
+  }
+
+  function render() {
+    const contenedor = document.getElementById('vistaAnalisis');
+    if (!contenedor) return;
+    const datos = ctx.datos();
+    const movimientos = filtrarMovimientos(datos);
+    const grupos = agruparPorEtiqueta(movimientos);
+    const total = grupos.reduce((s, g) => s + g.total, 0);
+
+    if (etiquetaActiva && !grupos.some((g) => g.nombre === etiquetaActiva)) etiquetaActiva = '';
+    if (!etiquetaActiva && grupos.length) etiquetaActiva = grupos[0].nombre;
+
+    const mesIn = h('input', {
+      type: 'month',
+      class: 'mes-compacto',
+      value: mesSeleccionado,
+      disabled: todoElAnio,
+      'aria-label': 'Mes del análisis',
+      onchange: (e) => {
+        if (!e.target.value) return;
+        mesSeleccionado = e.target.value;
+        todoElAnio = false;
+        editandoEtiqueta = '';
+        render();
+      },
+    });
+    const btnTodo = h(
+      'button',
+      {
+        type: 'button',
+        class: 'filtro',
+        'aria-pressed': String(todoElAnio),
+        onclick: () => {
+          todoElAnio = !todoElAnio;
+          editandoEtiqueta = '';
+          render();
+        },
+      },
+      'Todo el historial',
+    );
+    const btnGastos = h(
+      'button',
+      {
+        type: 'button',
+        class: 'filtro',
+        'aria-pressed': String(clase === 'gastos'),
+        onclick: () => {
+          clase = 'gastos';
+          etiquetaActiva = '';
+          editandoEtiqueta = '';
+          render();
+        },
+      },
+      'Gastos',
+    );
+    const btnIngresos = h(
+      'button',
+      {
+        type: 'button',
+        class: 'filtro',
+        'aria-pressed': String(clase === 'ingresos'),
+        onclick: () => {
+          clase = 'ingresos';
+          etiquetaActiva = '';
+          editandoEtiqueta = '';
+          render();
+        },
+      },
+      'Ingresos',
+    );
+
+    const controles = h(
+      'div',
+      { class: 'card formulario' },
+      h('div', { class: 'analisis-controles' }, mesIn, btnTodo),
+      h(
+        'div',
+        { class: 'filtros', role: 'group', 'aria-label': 'Tipo de movimiento' },
+        btnGastos,
+        btnIngresos,
+      ),
+    );
+
+    if (!grupos.length) {
+      montar(
+        contenedor,
+        controles,
+        vacio(
+          'Sin movimientos en este periodo',
+          todoElAnio
+            ? `No hay ${clase} registrados todavía.`
+            : `No hay ${clase} en ${mesSeleccionado}. Prueba con otro mes o toca "Todo el historial".`,
+        ),
+      );
+      return;
+    }
+
+    const mayor = grupos[0];
+    const pctMayor = total > 0 ? Math.round((mayor.total / total) * 100) : 0;
+
+    const resumen = h(
+      'div',
+      { class: 'summary-cards' },
+      h(
+        'div',
+        { class: 'summary-card' },
+        h('div', { class: 'label' }, clase === 'gastos' ? 'Total gastado' : 'Total ingresos'),
+        h('div', { class: 'value' }, monto(total)),
+      ),
+      h(
+        'div',
+        { class: 'summary-card' },
+        h('div', { class: 'label' }, 'Movimientos'),
+        h('div', { class: 'value' }, String(movimientos.length)),
+      ),
+      h(
+        'div',
+        { class: 'summary-card' },
+        h('div', { class: 'label' }, 'Mayor etiqueta'),
+        h('div', { class: 'value analisis-pct' }, `${pctMayor}%`),
+      ),
+    );
+
+    const listaEtiquetas = h(
+      'div',
+      { class: 'card' },
+      encabezado('Por etiqueta', `${grupos.length} ${grupos.length === 1 ? 'categoría' : 'categorías'}`),
+      h(
+        'div',
+        { class: 'analisis-lista' },
+        grupos.map((g) => {
+          const pct = total > 0 ? Math.round((g.total / total) * 100) : 0;
+          const seleccionada = g.nombre === etiquetaActiva;
+          const barra = h('span', { class: 'analisis-barra-relleno' });
+          barra.style.setProperty('width', `${Math.max(pct, 2)}%`);
+          return h(
+            'button',
+            {
+              type: 'button',
+              class: `analisis-item${seleccionada ? ' activa' : ''}`,
+              'aria-pressed': String(seleccionada),
+              onclick: () => {
+                etiquetaActiva = g.nombre;
+                editandoEtiqueta = '';
+                render();
+              },
+            },
+            h(
+              'div',
+              { class: 'analisis-item-cab' },
+              h('span', { class: 'analisis-item-nombre' }, g.nombre),
+              h('span', { class: 'analisis-item-cifras' }, monto(g.total), ` (${pct}%)`),
+            ),
+            h('div', { class: 'analisis-barra' }, barra),
+            h('div', { class: 'analisis-item-sub' }, pl(g.movimientos.length, 'pago', 'pagos')),
+          );
+        }),
+      ),
+    );
+
+    const grupoActivo = grupos.find((g) => g.nombre === etiquetaActiva) ?? grupos[0];
+    const categoriasBase = clase === 'ingresos' ? CATEGORIAS_INGRESO : CATEGORIAS_GASTO;
+    const renombrarBtn = h(
+      'button',
+      {
+        type: 'button',
+        class: 'btn-ghost',
+        onclick: () => {
+          editandoEtiqueta = editandoEtiqueta === grupoActivo.nombre ? '' : grupoActivo.nombre;
+          render();
+        },
+      },
+      editandoEtiqueta === grupoActivo.nombre ? 'Cancelar edición' : 'Editar / unificar etiqueta',
+    );
+
+    let panelEditar = null;
+    if (editandoEtiqueta === grupoActivo.nombre) {
+      const sugerida = selector(
+        [['', 'Elige una categoría estándar…'], ...categoriasBase.map((c) => [c, c])],
+        categoriasBase.includes(grupoActivo.nombre) ? grupoActivo.nombre : '',
+      );
+      const nuevoNombre = h('input', {
+        type: 'text',
+        value: grupoActivo.nombre,
+        placeholder: 'Nombre correcto (ej. Pensión y ahorro)',
+        'aria-label': 'Nuevo nombre de la etiqueta',
+      });
+      sugerida.onchange = () => {
+        if (sugerida.value) nuevoNombre.value = sugerida.value;
+      };
+      const guardarEtiqueta = accion(async () => {
+        const destino = nuevoNombre.value.trim();
+        if (!destino) throw new Error('Escribe el nombre correcto de la etiqueta');
+        if (destino === grupoActivo.nombre) {
+          editandoEtiqueta = '';
+          render();
+          return;
+        }
+        const coinciden = datos.transactions.filter((t) => {
+          const cat = (t.category || '').trim() || 'Sin categoría';
+          const coincideTipo = clase === 'ingresos' ? t.type === 'income' : esGasto(t);
+          return coincideTipo && cat === grupoActivo.nombre;
+        });
+        if (
+          !(await ctx.preguntar(
+            `¿Cambiar la etiqueta «${grupoActivo.nombre}» por «${destino}» en todos los ${pl(coinciden.length, 'movimiento', 'movimientos')} del historial?`,
+          ))
+        )
+          return;
+        for (const t of coinciden) t.category = destino;
+        if (Array.isArray(datos.reglas)) {
+          for (const r of datos.reglas) {
+            if (r.categoria === grupoActivo.nombre) r.categoria = destino;
+          }
+        }
+        await ctx.guardar();
+        etiquetaActiva = destino;
+        editandoEtiqueta = '';
+        avisar(
+          `${pl(coinciden.length, 'movimiento actualizado', 'movimientos actualizados')} a «${destino}».`,
+        );
+        ctx.renderAll();
+      });
+      panelEditar = h(
+        'div',
+        { class: 'formulario analisis-editar' },
+        campo('Elegir categoría estándar', sugerida),
+        campo('O escribir el nombre exacto', nuevoNombre),
+        h(
+          'button',
+          { type: 'button', class: 'btn-accent', onclick: guardarEtiqueta },
+          'Aplicar a todos los pagos',
+        ),
+      );
+    }
+
+    const movsOrdenados = [...grupoActivo.movimientos].sort(
+      (a, b) => (b.date ?? '').localeCompare(a.date ?? '') || b.amount - a.amount,
+    );
+    const detalleEtiqueta = h(
+      'div',
+      { class: 'card' },
+      encabezado(grupoActivo.nombre, `${pl(movsOrdenados.length, 'movimiento', 'movimientos')}`),
+      h('div', { class: 'analisis-detalle-total con-cifras' }, 'Total: ', monto(grupoActivo.total)),
+      renombrarBtn,
+      panelEditar,
+      h(
+        'div',
+        { class: 'analisis-movs' },
+        movsOrdenados
+          .slice(0, 80)
+          .map((m) =>
+            h(
+              'div',
+              { class: 'analisis-mov-fila' },
+              h(
+                'div',
+                { class: 'analisis-mov-info' },
+                h('div', { class: 'analisis-mov-titulo' }, m.comercio || m.note || grupoActivo.nombre),
+                h(
+                  'div',
+                  { class: 'analisis-mov-sub' },
+                  `${m.date}${m.note && m.comercio ? ` · ${m.note}` : ''}`,
+                ),
+              ),
+              monto(m.amount),
+            ),
+          ),
+        movsOrdenados.length > 80
+          ? h('p', { class: 'nota' }, `Mostrando los 80 más recientes de ${movsOrdenados.length}.`)
+          : null,
+      ),
+    );
+
+    montar(contenedor, controles, resumen, listaEtiquetas, detalleEtiqueta);
+  }
+
+  return { render };
+}
