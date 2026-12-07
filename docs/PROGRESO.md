@@ -1,6 +1,6 @@
 # Bitácora
 
-## Estado: v7.2.0 (esquema v4)
+## Estado: v7.2.5 (esquema v4)
 
 | Versión / Fase | Esquema | Resultado |
 |---|---|---|
@@ -8,7 +8,8 @@
 | v6.0.0 – v6.0.1 | v3 | Rediseño completo, paleta verde bosque/crema y tema oscuro, Manrope e iconos propios sin fuentes externas, cierre estimado del mes, próximos pagos, patrimonio neto, abonos a deudas (capital/interés) y eliminación total de SMS |
 | v7.0.0 | v4 | WebAuthn (Huella / Face ID / Windows Hello), seguridad reforzada (PBKDF2 310k, tiempo constante, espera progresiva, auto-bloqueo y protección de miniatura), entrada rápida en 1 línea + plantillas de 1 toque + cuadre de efectivo, gastos fijos programados, importador CSV, más bancos colombianos (Nequi, Daviplata, Davivienda, Nu, Lulo Bank) y respaldo cifrado extremo a extremo en Google Drive vía `Code.gs` |
 | v7.1.0 | v4 | Pulido visual Impeccable, bandeja por lotes en Pendientes (Confirmar N listos / Descartar visibles / edición de monto), modales accesibles (Escape/foco), hardening de seguridad (`prepararRestauracion` conservando PIN/biometría/conexión, escapes en `app.js`, protección de fórmulas CSV/Sheets, `service-worker.js`), Deshacer sin perder movimientos posteriores, fijos en Próximos pagos y montos dictados en palabras |
-| v7.2.0 | v4 | Importador CSV avanzado (plantilla descargable, carga múltiple, cruce por referencias `REF`/`CUS`/`AUT` y ±2–3 días contra Gmail, selección fila por fila y enriquecimiento), Banco de Bogotá en parsers, clasificación cómoda de transferencias/QR (selector con "Otra categoría (escribir…)", campo "¿Qué fue?" y opción para no memorizar por persona), Cuadrar saldo actual + Cobertura anual, y captura histórica automática en Gmail en `Code.gs` (`importarHistorialAnioActual()`, `importarDesdeOctubre()`, `iniciarImportacionHistorica(desde, hasta)`, `estadoImportacionHistorica()`, `detenerImportacionHistorica()`, `actualizarConsultaTodosLosBancos()`) |
+| v7.2.0 | v4 | Importador CSV/XLSX avanzado (plantilla descargable, lectura nativa `.xlsx`, carga múltiple, cruce por referencias `REF`/`CUS`/`AUT`/`DCTO.` y ±2–3 días contra Gmail, selección fila por fila y enriquecimiento), Banco de Bogotá en parsers, clasificación cómoda de transferencias/QR (selector con "Otra categoría (escribir…)", campo "¿Qué fue?" y opción para no memorizar por persona), Cuadrar saldo actual + Cobertura anual, y captura histórica automática en Gmail en `Code.gs` (`importarHistorialAnioActual()`, `importarDesdeOctubre()`, `iniciarImportacionHistorica(desde, hasta)`, `estadoImportacionHistorica()`, `detenerImportacionHistorica()`, `actualizarConsultaTodosLosBancos()`) |
+| v7.2.1 – v7.2.5 | v4 | Botón **Aceptar todos (N)** con cuenta por defecto + **Descargar movimientos CSV** + **Vaciar movimientos (empezar de 0)**; filtro **Todo** + selector de categoría en Historial; nueva pestaña **Análisis** (mes/todo, Gastos/Ingresos, barras por etiqueta y renombrado/unificación en lote); bloqueo de selección accidental en Android ("Tocar para buscar"); y unificación de **Cobros fijos y suscripciones** en filas desplegables `<details class="fila">` sin duplicados ni botones sueltos |
 
 ## Historial de la construcción base (v5.0.0, 2026-11-07)
 

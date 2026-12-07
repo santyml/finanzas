@@ -1,5 +1,29 @@
 # Cambios
 
+## 7.2.5
+Unificación de cobros fijos y suscripciones sin duplicados ni botones sueltos.
+- **Sección única `Cobros fijos y suscripciones`** en **Más → Planear**: combina en una sola lista los cobros programados y los detectados automáticamente (sin duplicar los ya ajustados).
+- **Filas desplegables coherentes**: cada cobro usa `<details class="fila">` (solo muestra título, día/categoría y monto; al tocar se despliegan **Editar**, **Pausar/Reanudar**, **Eliminar** o **Editar día y monto**).
+
+## 7.2.4
+Mejora táctil móvil y corrección rápida de suscripciones detectadas.
+- **Sin menú web al tocar textos**: desactivada la selección accidental (`user-select: none`, `-webkit-touch-callout: none`) en etiquetas de la app para evitar "Tocar para buscar by Google", manteniendo selección en campos de entrada.
+- **Ajuste directo de cobros recurrentes**: botón para corregir día de cobro y monto desde el historial detectado hacia **Gastos fijos programados**.
+
+## 7.2.3
+Nueva pestaña **Análisis** en la barra inferior.
+- **Pestaña Análisis** (entre **Ahorro** y **Más**): desglose por mes o **Todo el historial**, conmutador Gastos/Ingresos, barras porcentuales por etiqueta y detalle de pagos al tocar cada categoría.
+- **Edición / unificación de etiquetas en lote**: permite corregir nombres mal codificados o unificar categorías en todos los movimientos del historial de una sola vez.
+
+## 7.2.2
+Filtros avanzados en **Movs → Historial**.
+- **Botón `Todo`** junto al selector de mes y **selector de categoría** en Historial para consultar acumulados históricos por comercio o categoría (p. ej. pagos totales a una entidad).
+
+## 7.2.1
+Gestión rápida de tandas grandes en Pendientes y exportación directa.
+- **Botón `Aceptar todos (N)`** en **Movs → Pendientes** con selector de cuenta por defecto para confirmar cientos de mensajes pendientes en un toque sin memorizar reglas por persona.
+- **Botón `Descargar movimientos CSV`** en **Más → Exportar** y **`Vaciar movimientos (empezar de 0)`** en **Más → Diagnóstico** (conservando cuentas, tarjetas, script, token y PIN).
+
 ## 7.2.0
 Importador CSV avanzado, mejor clasificación de transferencias/QR, cuadre de saldos, cobertura anual y captura histórica en Gmail.
 

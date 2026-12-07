@@ -1,6 +1,6 @@
 # Finanzas Tracker
 
-PWA de finanzas personales para Colombia (v7.2.0, esquema v4). Los datos viven en tu dispositivo: sin backend propio, sin servidor externo y con respaldo cifrado extremo a extremo opcional en tu propio Google Drive.
+PWA de finanzas personales para Colombia (v7.2.5, esquema v4). Los datos viven en tu dispositivo: sin backend propio, sin servidor externo y con respaldo cifrado extremo a extremo opcional en tu propio Google Drive.
 
 ## Qué hace
 
@@ -11,7 +11,7 @@ PWA de finanzas personales para Colombia (v7.2.0, esquema v4). Los datos viven e
 - **Tarjetas y deudas**: cupos, ciclos de corte y pago, amortización de cuota fija real (sistema francés), y simulador avalancha/bola de nieve para decidir cómo pagar más rápido.
 - **Comparador con CDT**: qué conviene más, pagar la tarjeta o invertir, con la retención de impuestos ya incluida en la cuenta.
 - **Salud financiera y gasto diario**: puntaje de 0 a 100, fondo de emergencia, tasa de ahorro, uso de tarjetas y carga de deuda con meta y qué hacer, más cuánto puedes gastar hoy sin pasarte del mes.
-- **Análisis del mes**: cierre estimado del gasto, cada categoría frente a su promedio, próximos pagos de 30 días y evolución del patrimonio neto.
+- **Análisis dedicado y cobros fijos unificados**: pestaña **Análisis** (por mes o todo el historial, desglose por etiqueta y edición/unificación en lote), filtro `Todo` + categoría en Historial, y sección única **Cobros fijos y suscripciones** en filas desplegables sin duplicados.
 - **Tema claro y oscuro**, paleta verde bosque/crema pulida, tipografía e iconos propios y modales accesibles (Escape/foco): no pide nada a servidores externos.
 - Reportes mensuales con análisis local (sin IA, sin conexión) y exportación lista para Power BI.
 - **Seguridad desde el diseño**: biometría nativa **WebAuthn** (Huella / Face ID / Windows Hello), PIN PBKDF2-SHA256 (310 000 iteraciones, tiempo constante y espera progresiva), auto-bloqueo con protección de miniatura, modo discreto, CSP estricta, copias JSON cifradas y **respaldo cifrado extremo a extremo en Google Drive** (AES-256-GCM vía `Code.gs`). Ver [Seguridad](docs/SEGURIDAD.md).
