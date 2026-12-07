@@ -34,7 +34,7 @@ import { tamanoDatos } from '../db.js';
 import { migrar, VERSION_ACTUAL } from '../services/migraciones.js';
 import { CATEGORIAS_GASTO } from '../domain/categorias.js';
 
-export const VERSION_APP = '7.2.0';
+export const VERSION_APP = '7.2.1';
 const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 // Colores de la composición del patrimonio (distintos entre sí también para daltonismo).
 const COLOR_ACTIVO = { cuentas: '#199E70', bolsillos: '#3987E5', metas: '#C98500', inversiones: '#8A63D2' };
@@ -368,7 +368,10 @@ export function crearPanelUI(ctx, ingesta) {
           cupo ? kpi(`${uso.porcentaje} %`, 'Uso de tarjetas', false) : null,
         ),
       ),
-      encabezado(`Historial ${mes.slice(0, 4)}`, `${cobertura.mesesCubiertos}/${cobertura.mesesTranscurridos} meses`),
+      encabezado(
+        `Historial ${mes.slice(0, 4)}`,
+        `${cobertura.mesesCubiertos}/${cobertura.mesesTranscurridos} meses`,
+      ),
       h(
         'div',
         { class: 'card formulario' },
@@ -396,7 +399,11 @@ export function crearPanelUI(ctx, ingesta) {
               { class: 'nota' },
               `Sin movimientos en: ${cobertura.mesesVacios.join(', ')}.${cobertura.huecos.length ? ` Hay ${plural(cobertura.huecos.length, 'tramo', 'tramos')} de más de 14 días sin registros.` : ''}`,
             )
-          : h('p', { class: 'nota' }, 'Tienes movimientos registrados en todos los meses transcurridos del año.'),
+          : h(
+              'p',
+              { class: 'nota' },
+              'Tienes movimientos registrados en todos los meses transcurridos del año.',
+            ),
         h(
           'button',
           {
@@ -563,7 +570,8 @@ export function crearPanelUI(ctx, ingesta) {
       ctx.renderAll();
     });
     const quitarPin = accion(async () => {
-      if (!(await ctx.preguntar('Para quitar el PIN primero debes verificar tu identidad. ¿Continuar?'))) return;
+      if (!(await ctx.preguntar('Para quitar el PIN primero debes verificar tu identidad. ¿Continuar?')))
+        return;
       await exigirPin({ forzar: true, titulo: 'Verifica para quitar el PIN' });
       delete s.pinHash;
       delete s.pinSal;
@@ -576,7 +584,9 @@ export function crearPanelUI(ctx, ingesta) {
     });
     const activarBiometria = accion(async () => {
       if (!(await soportaBiometria()))
-        throw new Error('Tu navegador o dispositivo no tiene huella/Face ID disponible (requiere HTTPS o localhost)');
+        throw new Error(
+          'Tu navegador o dispositivo no tiene huella/Face ID disponible (requiere HTTPS o localhost)',
+        );
       if (tieneBloqueoActivo(s)) {
         await exigirPin({ forzar: true, titulo: 'Verifica tu identidad para activar biometría' });
       }
@@ -668,7 +678,11 @@ export function crearPanelUI(ctx, ingesta) {
           clave: claveNube.value,
         });
         if (!r.encontrado) throw new Error('Aún no hay copia guardada en Google Drive');
-        if (!(await ctx.preguntar('Esto reemplazará los datos actuales de este dispositivo por la copia en Drive. ¿Continuar?')))
+        if (
+          !(await ctx.preguntar(
+            'Esto reemplazará los datos actuales de este dispositivo por la copia en Drive. ¿Continuar?',
+          ))
+        )
           return;
         const nuevos = prepararRestauracion(ctx.datos(), r.datos, migrar);
         nuevos.settings.nube = { ultimoRespaldo: r.updatedAt };
@@ -686,6 +700,30 @@ export function crearPanelUI(ctx, ingesta) {
       for (const [nombre, contenido] of Object.entries(archivos))
         ctx.descargar(nombre, `﻿${contenido}`, 'text/csv;charset=utf-8');
       ctx.toast(`${Object.keys(archivos).length} archivos CSV descargados`);
+    });
+    const exportarMovimientosCsv = accion(async () => {
+      const { movimientos } = tablasPowerBi(datos, hoy());
+      if (!movimientos.length) throw new Error('No hay movimientos confirmados para exportar');
+      const contenido = archivosCsv({ movimientos })['movimientos.csv'];
+      ctx.descargar(`movimientos-${hoy()}.csv`, `\uFEFF${contenido}`, 'text/csv;charset=utf-8');
+      ctx.toast(`${plural(movimientos.length, 'movimiento exportado', 'movimientos exportados')} en CSV`);
+    });
+    const vaciarMovimientos = accion(async () => {
+      if (
+        !(await ctx.preguntar(
+          '¿Borrar todos los movimientos, pendientes y reglas aprendidas para empezar de 0? Se conservan tus cuentas (en $0), tarjetas, URL del script, token y PIN.',
+        ))
+      )
+        return;
+      datos.transactions = [];
+      datos.ingesta = [];
+      datos.comprasDiferidas = [];
+      datos.reglas = [];
+      datos.reglasParser = [];
+      for (const acc of datos.accounts) acc.startBalance = 0;
+      await ctx.guardar();
+      ctx.renderAll();
+      ctx.toast('Movimientos vaciados. Ya puedes empezar de 0.');
     });
     const exportarJson = () =>
       ctx.descargar(
@@ -796,8 +834,16 @@ export function crearPanelUI(ctx, ingesta) {
               ? h(
                   'div',
                   { class: 'btn-row' },
-                  h('button', { class: 'btn-accent flex-uno', onclick: subirNube, disabled: operacionNube }, 'Subir a Drive'),
-                  h('button', { class: 'btn-ghost flex-uno', onclick: bajarNube, disabled: operacionNube }, 'Restaurar de Drive'),
+                  h(
+                    'button',
+                    { class: 'btn-accent flex-uno', onclick: subirNube, disabled: operacionNube },
+                    'Subir a Drive',
+                  ),
+                  h(
+                    'button',
+                    { class: 'btn-ghost flex-uno', onclick: bajarNube, disabled: operacionNube },
+                    'Restaurar de Drive',
+                  ),
                 )
               : null,
           ),
@@ -811,7 +857,9 @@ export function crearPanelUI(ctx, ingesta) {
           ? h(
               'div',
               { class: 'estado-seguridad' },
-              tieneBio ? h('span', { class: 'pildora-ok' }, icono('huella'), 'Huella / Face ID activo') : null,
+              tieneBio
+                ? h('span', { class: 'pildora-ok' }, icono('huella'), 'Huella / Face ID activo')
+                : null,
               tienePin ? h('span', { class: 'pildora-ok' }, icono('candado'), 'PIN activo') : null,
             )
           : null,
@@ -875,6 +923,7 @@ export function crearPanelUI(ctx, ingesta) {
       h(
         'div',
         { class: 'card formulario' },
+        h('button', { class: 'btn-accent', onclick: exportarMovimientosCsv }, 'Descargar movimientos CSV'),
         h('button', { class: 'btn-ghost', onclick: exportarCsv }, 'Descargar CSV (6 archivos)'),
         h('button', { class: 'btn-ghost', onclick: exportarJson }, 'Descargar JSON'),
       ),
@@ -885,7 +934,11 @@ export function crearPanelUI(ctx, ingesta) {
         h(
           'details',
           { class: 'detalle' },
-          h('summary', {}, `Estado técnico · ${plural(datos.transactions.length, 'movimiento', 'movimientos')}`),
+          h(
+            'summary',
+            {},
+            `Estado técnico · ${plural(datos.transactions.length, 'movimiento', 'movimientos')}`,
+          ),
           h(
             'div',
             { class: 'margen-arriba-chico' },
@@ -915,6 +968,11 @@ export function crearPanelUI(ctx, ingesta) {
                   errores.map((e) => h('li', {}, `${e.fecha.slice(0, 16)}: ${e.mensaje}`)),
                 )
               : h('p', { class: 'nota' }, 'Sin errores.'),
+            h(
+              'button',
+              { class: 'btn-ghost peligro margen-arriba-chico', onclick: vaciarMovimientos },
+              'Vaciar movimientos (empezar de 0)',
+            ),
           ),
         ),
       ),
@@ -1112,7 +1170,9 @@ export function crearPanelUI(ctx, ingesta) {
           tieneBio && tienePin ? h('div', { class: 'pin-divisor' }, 'o con PIN') : null,
           entrada,
           btnPin,
-          forzar ? h('button', { type: 'button', class: 'btn-ghost', onclick: cancelarForzado }, 'Cancelar') : null,
+          forzar
+            ? h('button', { type: 'button', class: 'btn-ghost', onclick: cancelarForzado }, 'Cancelar')
+            : null,
           mensaje,
         ),
       );

@@ -398,6 +398,44 @@ export function crearIngestaUI(ctx, recursos) {
       );
     });
 
+    const aceptarTodos = accion(async () => {
+      const ids = visibles.map((t) => t.id);
+      const defectoId = cuentaDefecto?.value || '';
+      const nombreDefecto = datos.accounts.find((a) => a.id === defectoId)?.name;
+      if (
+        ids.length > 5 &&
+        !(await ctx.preguntar(
+          `¿Aceptar todos los ${pl(ids.length, 'pendiente visible', 'pendientes visibles')}?${nombreDefecto ? ` Los que no tengan cuenta usarán «${nombreDefecto}».` : ''} Después podrás descargarlos en CSV o clasificarlos.`,
+        ))
+      )
+        return;
+      const n = await conRespaldo(() => {
+        const actuales = vigentes(ids);
+        for (const id of actuales) {
+          const mov = datos.transactions.find((t) => t.id === id);
+          if (!mov) continue;
+          if (esListoParaLote(mov, datos)) {
+            confirmar(datos, id, {}, { ...contexto(), recordarRegla: false });
+            continue;
+          }
+          const cambios = {};
+          const accId = mov.accountId || defectoId || null;
+          if (!mov.accountId && !mov.tarjetaId && accId) cambios.accountId = accId;
+          if (
+            mov.type === 'transferencia' &&
+            (!accId || !mov.cuentaDestinoId || accId === mov.cuentaDestinoId)
+          )
+            cambios.type = 'expense';
+          if (['pago_tarjeta', 'avance'].includes(mov.type) && (!mov.tarjetaId || !accId))
+            cambios.type = 'expense';
+          confirmar(datos, id, cambios, { ...contexto(), recordarRegla: false });
+        }
+        return actuales.length;
+      });
+      ctx.renderAll();
+      avisar(`${pl(n, 'movimiento aceptado', 'movimientos aceptados')}.`);
+    });
+
     const descartarVisibles = accion(async () => {
       const ids = visibles.map((t) => t.id);
       if (
@@ -418,6 +456,15 @@ export function crearIngestaUI(ctx, recursos) {
       ctx.renderAll();
       avisar(`${pl(n, 'pendiente descartado', 'pendientes descartados')}.`);
     });
+
+    const faltan = visibles.length - listos.length;
+    const cuentaDefecto =
+      faltan > 0 && datos.accounts.length
+        ? selector(
+            [['', 'Sin cuenta'], ...datos.accounts.map((a) => [a.id, a.name])],
+            datos.accounts[0]?.id ?? '',
+          )
+        : null;
 
     return h(
       'div',
@@ -456,7 +503,15 @@ export function crearIngestaUI(ctx, recursos) {
             { class: 'btn-accent ancho', onclick: confirmarListos },
             `Confirmar ${pl(listos.length, 'listo', 'listos')}`,
           )
-        : h('p', { class: 'nota' }, 'Ninguno está listo: completa la cuenta o concilia antes de confirmar.'),
+        : null,
+      faltan > 0 && cuentaDefecto ? campo('Cuenta por defecto para los sin cuenta', cuentaDefecto) : null,
+      faltan > 0
+        ? h(
+            'button',
+            { class: listos.length ? 'btn-ghost ancho' : 'btn-accent ancho', onclick: aceptarTodos },
+            `Aceptar todos (${visibles.length})`,
+          )
+        : null,
       h(
         'button',
         { class: 'btn-ghost ancho', onclick: descartarVisibles },
