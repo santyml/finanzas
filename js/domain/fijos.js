@@ -76,19 +76,28 @@ export function validarGastoFijo(fijo) {
  * llegaron por otra vía (correo, extracto, registro a mano) con el mismo comercio, aunque el monto
  * cambie (un servicio que varía). Así el cobro real reemplaza al fijo y no se cuenta dos veces.
  */
-export function cobrosDelFijo(transacciones, fijo, mes) {
-  const nombres = new Set([normalizarComercio(fijo.nombre), normalizarComercio(fijo.comercio)]);
-  nombres.delete('');
-  const esDelTipo = (t) => (fijo.tipo === 'income' ? t.type === 'income' : TIPOS_GASTO.has(t.type));
+export function cobrosDelFijo(transacciones, fijo, mes, fijos = null) {
+  const porNombre = (f, t) => {
+    const nombres = new Set([normalizarComercio(f.nombre), normalizarComercio(f.comercio)]);
+    nombres.delete('');
+    const esDelTipo = f.tipo === 'income' ? t.type === 'income' : TIPOS_GASTO.has(t.type);
+    return esDelTipo && nombres.has(normalizarComercio(t.comercio || t.note)) && mismoMedio(t, f);
+  };
+  // Con la lista de fijos, un cobro real que encaja con varios (internet y celular "Claro" en la
+  // misma cuenta) es de uno solo: el de monto más parecido.
+  const esElMejor = (t) => {
+    if (!fijos) return true;
+    const candidatos = fijos.filter((f) => f.activo !== false && porNombre(f, t));
+    if (candidatos.length < 2) return true;
+    const dif = (f) => Math.abs(aEntero(f.monto) - aEntero(t.amount));
+    const mejor = candidatos.reduce((a, b) => (dif(b) < dif(a) ? b : a));
+    return mejor.id === fijo.id;
+  };
   return (transacciones ?? []).filter(
     (t) =>
       cuenta(t) &&
       String(t.date).slice(0, 7) === mes &&
-      (t.fijoId === fijo.id ||
-        (!t.fijoId &&
-          esDelTipo(t) &&
-          nombres.has(normalizarComercio(t.comercio || t.note)) &&
-          mismoMedio(t, fijo))),
+      (t.fijoId === fijo.id || (!t.fijoId && porNombre(fijo, t) && esElMejor(t))),
   );
 }
 
@@ -108,7 +117,7 @@ function yaRegistrado(datos, fijo, mes) {
   return (
     (datos.transactions ?? []).some(
       (t) => t.fijoId === fijo.id && t.estado !== 'descartado' && String(t.date).slice(0, 7) === mes,
-    ) || cobrosDelFijo(datos.transactions, fijo, mes).length > 0
+    ) || cobrosDelFijo(datos.transactions, fijo, mes, datos.gastosFijos).length > 0
   );
 }
 
@@ -119,11 +128,11 @@ function yaRegistrado(datos, fijo, mes) {
  * (`ultimoMesGenerado`) y el usuario lo descartó o lo borró, sin otro movimiento que lo reemplace.
  * @returns {{registrado:boolean, pendiente:object|null, descartado:boolean}}
  */
-export function estadoFijoEnMes(transacciones, fijo, mes) {
+export function estadoFijoEnMes(transacciones, fijo, mes, fijos = null) {
   const delMes = (transacciones ?? []).filter(
     (t) => t.fijoId === fijo.id && String(t.date).slice(0, 7) === mes,
   );
-  const registrado = cobrosDelFijo(transacciones, fijo, mes).length > 0;
+  const registrado = cobrosDelFijo(transacciones, fijo, mes, fijos).length > 0;
   const pendiente = registrado ? null : (delMes.find((t) => t.estado === 'pendiente_revision') ?? null);
   const descartado = !registrado && !pendiente && fijo.ultimoMesGenerado === mes;
   return { registrado, pendiente, descartado };
@@ -237,5 +246,10 @@ export function movimientoDesdePlantilla(plantilla, { id, fecha, montoOverride }
 export function fijoYaCobrado(datos, t) {
   if (t.estado !== 'pendiente_revision' || !t.fijoId) return false;
   const fijo = (datos.gastosFijos ?? []).find((f) => f.id === t.fijoId);
-  return !!fijo && cobrosDelFijo(datos.transactions, fijo, String(t.date).slice(0, 7)).length > 0;
+  if (!fijo) return false;
+  // Las otras partes del mismo cobro dividido no lo reemplazan: son el mismo cobro.
+  const raiz = t.divididoDe ?? t.id;
+  return cobrosDelFijo(datos.transactions, fijo, String(t.date).slice(0, 7), datos.gastosFijos).some(
+    (c) => (c.divididoDe ?? c.id) !== raiz,
+  );
 }

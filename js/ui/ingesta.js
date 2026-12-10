@@ -432,8 +432,15 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
             datos,
           ),
         );
-        for (const id of actuales) confirmar(datos, id, {}, contexto());
-        return actuales.length;
+        // Primero los cobros reales; el fijo previsto que uno de ellos ya cubre no se confirma.
+        let hechos = 0;
+        for (const id of ordenLote(datos, actuales)) {
+          const t = datos.transactions.find((x) => x.id === id);
+          if (!t || t.estado !== 'pendiente_revision' || fijoYaCobrado(datos, t)) continue;
+          confirmar(datos, id, {}, contexto());
+          hechos++;
+        }
+        return hechos;
       });
       ctx.renderAll();
       avisar(
@@ -459,9 +466,11 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
         const actuales = vigentes(ids).filter(
           (id) => !datos.transactions.find((t) => t.id === id)?.conciliarCon,
         );
-        for (const id of actuales) {
+        for (const id of ordenLote(datos, actuales)) {
           const mov = datos.transactions.find((t) => t.id === id);
           if (!mov) continue;
+          // El fijo previsto que un cobro real del lote ya cubrió no se acepta (sería doble).
+          if (mov.estado !== 'pendiente_revision' || fijoYaCobrado(datos, mov)) continue;
           if (esListoParaLote(mov, datos)) {
             confirmar(datos, id, {}, { ...contexto(), recordarRegla: false });
             continue;
@@ -473,7 +482,8 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
           }
           confirmar(datos, id, cambios, { ...contexto(), recordarRegla: false });
         }
-        return actuales.length - omitidos;
+        return actuales.filter((id) => datos.transactions.find((t) => t.id === id)?.estado === 'confirmado')
+          .length;
       });
       ctx.renderAll();
       avisar(
@@ -1400,4 +1410,10 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
 export function mezclaTarjetaYCuenta(archivos) {
   const tarjeta = archivos.filter((a) => a.banco?.tarjeta).length;
   return tarjeta > 0 && tarjeta < archivos.length;
+}
+
+/** En un lote, los movimientos reales van antes que los cobros fijos previstos. */
+export function ordenLote(datos, ids) {
+  const esFijo = (id) => datos.transactions.find((t) => t.id === id)?.origen === 'fijo';
+  return [...ids.filter((id) => !esFijo(id)), ...ids.filter(esFijo)];
 }

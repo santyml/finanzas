@@ -161,10 +161,10 @@ export function cobrosFijosDelMes(datos, hoy) {
   let total = 0;
   for (const fijo of datos.gastosFijos ?? []) {
     if (fijo.activo === false || fijo.tipo === 'income') continue;
-    const estado = estadoFijoEnMes(tx, fijo, mes);
+    const estado = estadoFijoEnMes(tx, fijo, mes, datos.gastosFijos);
     if (estado.descartado) continue;
     if (estado.registrado) {
-      const pagado = sumar(cobrosDelFijo(tx, fijo, mes).map((t) => aEntero(t.amount)));
+      const pagado = sumar(cobrosDelFijo(tx, fijo, mes, datos.gastosFijos).map((t) => aEntero(t.amount)));
       cobrado += pagado;
       total += pagado;
       continue;
@@ -292,7 +292,7 @@ export function eventosProyeccion(datos, hoy, fin) {
     for (const mes of meses) {
       // Lo confirmado ya está en la liquidez; lo pendiente de revisión todavía no, así que se
       // proyecta (hoy, si su día ya pasó) para que no desaparezca de la caja.
-      const estado = estadoFijoEnMes(tx, fijo, mes);
+      const estado = estadoFijoEnMes(tx, fijo, mes, datos.gastosFijos);
       if (estado.registrado || estado.descartado) continue;
       const fecha = diaEfectivoDelMes(mes, fijo.diaMes);
       if (

@@ -999,3 +999,67 @@ test('presupuesto: $99.600 de $100.000 no supera el límite; un gasto futuro no 
   );
   assert.equal(r.gastado, 0);
 });
+
+test('fijos: un solo cobro "Claro" cubre un solo fijo (el de monto más parecido)', async () => {
+  const { cobrosDelFijo } = await import('../../js/domain/fijos.js');
+  const internet = { id: 'i', nombre: 'Claro', tipo: 'expense', monto: 80000, accountId: 'A' };
+  const celular = { id: 'c', nombre: 'Claro', tipo: 'expense', monto: 50000, accountId: 'A' };
+  const tx = [
+    {
+      id: 'x',
+      type: 'expense',
+      amount: 80000,
+      date: '2026-12-05',
+      comercio: 'CLARO',
+      accountId: 'A',
+      estado: 'confirmado',
+    },
+  ];
+  const fijos = [internet, celular];
+  assert.equal(cobrosDelFijo(tx, internet, '2026-12', fijos).length, 1);
+  assert.equal(cobrosDelFijo(tx, celular, '2026-12', fijos).length, 0);
+});
+
+test('fijo dividido: confirmar una parte no esconde la otra', async () => {
+  const { fijoYaCobrado } = await import('../../js/domain/fijos.js');
+  const datos = {
+    gastosFijos: [{ id: 'f', nombre: 'Luz', tipo: 'expense', monto: 120000, accountId: 'A' }],
+    transactions: [
+      {
+        id: 'p1',
+        type: 'expense',
+        amount: 70000,
+        date: '2026-12-05',
+        comercio: 'Luz',
+        accountId: 'A',
+        fijoId: 'f',
+        origen: 'fijo',
+        estado: 'confirmado',
+      },
+      {
+        id: 'p2',
+        type: 'expense',
+        amount: 50000,
+        date: '2026-12-05',
+        comercio: 'Luz',
+        accountId: 'A',
+        fijoId: 'f',
+        origen: 'fijo',
+        divididoDe: 'p1',
+        estado: 'pendiente_revision',
+      },
+    ],
+  };
+  assert.equal(fijoYaCobrado(datos, datos.transactions[1]), false);
+});
+
+test('lote: los cobros reales van antes que los fijos previstos', async () => {
+  const { ordenLote } = await import('../../js/ui/ingesta.js');
+  const datos = {
+    transactions: [
+      { id: 'f', origen: 'fijo' },
+      { id: 'g', origen: 'gmail' },
+    ],
+  };
+  assert.deepEqual(ordenLote(datos, ['f', 'g']), ['g', 'f']);
+});
