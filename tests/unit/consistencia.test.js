@@ -1048,3 +1048,27 @@ test('puedes gastar hoy: con solo un bolsillo, la caja también limita', async (
   assert.ok(r.caja, 'la caja se calcula con el bolsillo');
   assert.ok(r.porDia <= r.caja.porDia);
 });
+
+test('préstamo saldado y eliminado: sigue en el pasivo de los meses pasados', async () => {
+  const { deudasDelUsuario } = await import('../../js/domain/deudas.js');
+  const { datosAlCorte } = await import('../../js/domain/presupuesto.js');
+  const datos = {
+    deudas: [],
+    prestamos: [
+      {
+        id: 'p',
+        nombre: 'Moto',
+        montoInicial: 1200000,
+        plazoMeses: 12,
+        tasaMV: 0,
+        cuotasPagadas: 12,
+        desde: '2025-12-01',
+        eliminada: '2026-12-10',
+        fechasCuotas: ['2026-12-01'],
+      },
+    ],
+    transactions: [],
+  };
+  assert.equal(deudasDelUsuario(datos).length, 0);
+  assert.equal(deudasDelUsuario(datosAlCorte(datos, '2026-11-30')).length, 1);
+});

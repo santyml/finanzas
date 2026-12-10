@@ -629,19 +629,21 @@ export function crearTarjetasUI(ctx) {
         'div',
         { class: 'card' },
         // Los préstamos con tabla de amortización también son pasivo: se listan aquí y se manejan en Amortizaciones.
-        (datos.prestamos ?? []).map((p) => {
-          const e = tablaAmortizacionPrestamo(p);
-          return h(
-            'div',
-            { class: 'presupuesto' },
-            h('div', { class: 'fila-simple' }, h('span', {}, p.nombre), monto(e.saldoActual)),
-            h(
+        (datos.prestamos ?? [])
+          .filter((p) => !p.eliminada)
+          .map((p) => {
+            const e = tablaAmortizacionPrestamo(p);
+            return h(
               'div',
-              { class: 'nota' },
-              `Préstamo con amortización: ${e.cuotasRestantes} de ${p.plazoMeses} cuotas por pagar. Se maneja en Amortizaciones.`,
-            ),
-          );
-        }),
+              { class: 'presupuesto' },
+              h('div', { class: 'fila-simple' }, h('span', {}, p.nombre), monto(e.saldoActual)),
+              h(
+                'div',
+                { class: 'nota' },
+                `Préstamo con amortización: ${e.cuotasRestantes} de ${p.plazoMeses} cuotas por pagar. Se maneja en Amortizaciones.`,
+              ),
+            );
+          }),
         datos.deudas.some((d) => !d.eliminada)
           ? datos.deudas
               .filter((d) => !d.eliminada)
@@ -713,7 +715,7 @@ export function crearTarjetasUI(ctx) {
                     : null,
                 );
               })
-          : (datos.prestamos ?? []).length
+          : (datos.prestamos ?? []).filter((p) => !p.eliminada).length
             ? null
             : vacio('Sin otras deudas', 'Agrega préstamos o libranzas para verlos en tu pasivo.'),
         h(
@@ -1028,7 +1030,7 @@ export function crearTarjetasUI(ctx) {
   function render() {
     const datos = ctx.datos();
     const tarjetas = datos.tarjetas.filter((t) => t.estado !== 'cerrada');
-    if (!subtab) subtab = (datos.prestamos ?? []).length ? 'amortizaciones' : 'tarjetas';
+    if (!subtab) subtab = (datos.prestamos ?? []).some((p) => !p.eliminada) ? 'amortizaciones' : 'tarjetas';
     const tabs = h(
       'div',
       { class: 'subtabs', role: 'tablist', 'aria-label': 'Secciones de deudas' },

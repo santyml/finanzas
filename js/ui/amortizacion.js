@@ -256,8 +256,23 @@ export function crearAmortizacionUI(ctx) {
                 type: 'button',
                 class: 'btn-mini peligro',
                 onclick: accion(async () => {
-                  if (!(await ctx.preguntar(`¿Eliminar el préstamo "${prestamo.nombre}"?`))) return;
-                  ctx.datos().prestamos = (ctx.datos().prestamos ?? []).filter((p) => p.id !== prestamo.id);
+                  // Las mismas reglas de "Otras deudas": con cuotas pagadas y saldo es una deuda real;
+                  // saldado, se archiva para que los meses pasados conserven su pasivo.
+                  const { saldoActual } = tablaAmortizacionPrestamo(prestamo);
+                  const pagadas = Number(prestamo.cuotasPagadas) || 0;
+                  if (pagadas > 0 && saldoActual > 0)
+                    throw new Error(
+                      `${prestamo.nombre} todavía debe ${formatear(saldoActual)}. Registra las cuotas que faltan (o corrige el préstamo) antes de eliminarlo.`,
+                    );
+                  if (
+                    !(await ctx.preguntar(
+                      `¿Eliminar el préstamo "${prestamo.nombre}"?${saldoActual > 0 ? ` Tu pasivo bajará ${formatear(saldoActual)}.` : ''}`,
+                    ))
+                  )
+                    return;
+                  if (pagadas > 0) prestamo.eliminada = diaBogota();
+                  else
+                    ctx.datos().prestamos = (ctx.datos().prestamos ?? []).filter((p) => p.id !== prestamo.id);
                   activoId = null;
                   await ctx.guardar();
                   ctx.renderAll();
@@ -359,7 +374,7 @@ export function crearAmortizacionUI(ctx) {
 
   function render() {
     const datos = ctx.datos();
-    const prestamos = datos.prestamos ?? [];
+    const prestamos = (datos.prestamos ?? []).filter((p) => !p.eliminada);
     if (activoId && !prestamos.some((p) => p.id === activoId)) activoId = null;
     if (!activoId && prestamos.length) activoId = prestamos[0].id;
     const actual = prestamos.find((p) => p.id === activoId) ?? null;
@@ -420,7 +435,7 @@ export function crearAmortizacionUI(ctx) {
               // préstamo que se estaba editando.
               if (!formAbierto && editandoId) {
                 editandoId = null;
-                render();
+                ctx.renderAll();
               }
             },
           },

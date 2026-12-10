@@ -350,20 +350,22 @@ export function deudasDelUsuario(datos) {
             .map((t) => t.amount),
         ),
     }));
-  const prestamos = (datos.prestamos || []).map((p) => {
-    const e = tablaAmortizacionPrestamo(p);
-    return {
-      id: p.id,
-      nombre: p.nombre,
-      origen: 'prestamo',
-      saldo: e.saldoActual,
-      cuota: e.cuotasRestantes > 0 ? e.cuotaMensual : 0,
-      tasaEA: Number(tasaMvAEa(Number(p.tasaMV) || 0).toFixed(2)),
-      diaPago: Number(p.diaPago) || null,
-      cuotasRestantes: e.cuotasRestantes,
-      pagadoEn: (mes) => (p.ultimaCuotaMes === mes ? e.cuotaMensual : 0),
-    };
-  });
+  const prestamos = (datos.prestamos || [])
+    .filter((p) => !p.eliminada)
+    .map((p) => {
+      const e = tablaAmortizacionPrestamo(p);
+      return {
+        id: p.id,
+        nombre: p.nombre,
+        origen: 'prestamo',
+        saldo: e.saldoActual,
+        cuota: e.cuotasRestantes > 0 ? e.cuotaMensual : 0,
+        tasaEA: Number(tasaMvAEa(Number(p.tasaMV) || 0).toFixed(2)),
+        diaPago: Number(p.diaPago) || null,
+        cuotasRestantes: e.cuotasRestantes,
+        pagadoEn: (mes) => (p.ultimaCuotaMes === mes ? e.cuotaMensual : 0),
+      };
+    });
   return [...otras, ...prestamos];
 }
 

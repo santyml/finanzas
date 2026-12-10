@@ -126,9 +126,10 @@ export function datosAlCorte(datos, corte) {
         return vigente;
       }),
     prestamos: (datos.prestamos || [])
-      .filter((p) => !p.desde || String(p.desde) <= hasta)
+      .filter((p) => (!p.desde || String(p.desde) <= hasta) && (!p.eliminada || String(p.eliminada) > hasta))
       .map((p) => ({
         ...p,
+        eliminada: undefined,
         cuotasPagadas: Math.max(
           0,
           (Number(p.cuotasPagadas) || 0) - (p.fechasCuotas || []).filter((f) => String(f) > hasta).length,
