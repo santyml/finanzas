@@ -923,3 +923,76 @@ test('importar el CSV de la app: una fila sin cuenta sigue sin cuenta; un trasla
   assert.equal(traslado.type, 'transferencia');
   assert.equal(traslado.estado, 'pendiente_revision');
 });
+
+test('ida y vuelta: un retiro de bolsillo conserva el vínculo de sus dos patas', async () => {
+  const { tablasPowerBi, archivosCsv } = await import('../../js/services/exportacion.js');
+  const base = () => ({ accounts: [{ id: 'b' }], pockets: [{ id: 'p' }], tarjetas: [], reglas: [] });
+  const original = {
+    ...base(),
+    transactions: [
+      {
+        id: 'o',
+        type: 'withdraw_out',
+        amount: 200000,
+        date: '2026-11-20',
+        targetType: 'pocket',
+        targetId: 'p',
+        transferencia_id: 'tr9',
+        estado: 'confirmado',
+      },
+      {
+        id: 'i',
+        type: 'withdraw_in',
+        amount: 200000,
+        date: '2026-11-20',
+        accountId: 'b',
+        transferencia_id: 'tr9',
+        estado: 'confirmado',
+      },
+    ],
+  };
+  const csv = archivosCsv({ movimientos: tablasPowerBi(original, '2026-12-10').movimientos })[
+    'movimientos.csv'
+  ];
+  const destino = { ...base(), transactions: [] };
+  const analisis = analizarExtractoCsv(csv, destino, { accountId: 'b', invertirSigno: false });
+  let n = 0;
+  importarFilasCsv(analisis.filas, destino, { accountId: 'b', nuevoId: () => `n${++n}` });
+  assert.deepEqual(
+    destino.transactions.map((t) => t.transferencia_id),
+    ['tr9', 'tr9'],
+  );
+});
+
+test('vista previa del CSV de la app: cada fila se compara con su propia cuenta o tarjeta', async () => {
+  const { tablasPowerBi, archivosCsv } = await import('../../js/services/exportacion.js');
+  const datos = {
+    accounts: [{ id: 'A' }],
+    tarjetas: [{ id: 'V', estado: 'activa' }],
+    reglas: [],
+    transactions: [
+      {
+        id: '1',
+        type: 'expense',
+        amount: 10000,
+        date: '2026-11-02',
+        comercio: 'PAN',
+        accountId: 'A',
+        estado: 'confirmado',
+      },
+      {
+        id: '2',
+        type: 'expense',
+        amount: 20000,
+        date: '2026-11-03',
+        comercio: 'CINE',
+        tarjetaId: 'V',
+        accountId: null,
+        estado: 'confirmado',
+      },
+    ],
+  };
+  const csv = archivosCsv({ movimientos: tablasPowerBi(datos, '2026-12-10').movimientos })['movimientos.csv'];
+  const r = analizarExtractoCsv(csv, datos, { accountId: 'A', invertirSigno: false });
+  assert.equal(r.duplicados, 2);
+});

@@ -459,9 +459,11 @@ export function analizarExtractoCsv(
       ...columnasPropias(registro, c),
       hashLinea: hashTexto(JSON.stringify(registro)),
     };
+    // El mismo destino con que se importará la fila (en el CSV de la app, el de cada fila).
+    const destinoFila = destinoDeFila(fila, datos, accountId, tarjetaId);
     const cruce = buscarCoincidenciaExistente(fila, datos.transactions ?? [], {
-      accountId,
-      tarjetaId,
+      accountId: destinoFila.accountId,
+      tarjetaId: destinoFila.tarjetaId,
       usados,
     });
     if (cruce) usados.add(cruce.existente);
@@ -553,6 +555,8 @@ function planDeCuotas(datos, mov, cuotaActual, nuevoId) {
  * Destino de una fila del CSV que exporta la app: su cuenta, tarjeta, destino, bolsillo/meta/CDT y
  * deuda, si existen en estos datos. Si no (otro dispositivo), manda el destino elegido al importar.
  */
+const TIPOS_TRASLADO = new Set(['transfer_in', 'transfer_out', 'withdraw_in', 'withdraw_out']);
+
 function destinoDeFila(f, datos, accountId, tarjetaId) {
   const p = f.destinoPropio;
   if (!p) return { accountId, tarjetaId, extra: {} };
@@ -573,7 +577,9 @@ function destinoDeFila(f, datos, accountId, tarjetaId) {
   if (listas[tipoRec] && existe(listas[tipoRec], idRec))
     Object.assign(extra, { targetType: tipoRec, targetId: idRec });
   if (existe(datos.deudas, p.deudaId)) extra.deudaId = p.deudaId;
-  if (extra.targetType && p.trasladoId) extra.transferencia_id = p.trasladoId;
+  // Toda pata de un traslado interno (también la entrada a la cuenta de un retiro de bolsillo, que
+  // no lleva recurso) conserva su vínculo.
+  if (p.trasladoId && (extra.targetType || TIPOS_TRASLADO.has(f.type))) extra.transferencia_id = p.trasladoId;
   return cuenta || tarjeta
     ? { accountId: cuenta, tarjetaId: tarjeta, extra }
     : { accountId, tarjetaId, extra };
