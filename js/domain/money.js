@@ -27,6 +27,18 @@ export function formatear(valor) {
 }
 
 /**
+ * Monto con signo explícito para flujos: `+$1.000` (entra), `−$1.000` (sale, con el signo menos
+ * tipográfico U+2212) y `$0`. El signo distingue el sentido sin depender del color.
+ * @param {number} valor
+ * @returns {string}
+ */
+export function formatearConSigno(valor) {
+  const n = aEntero(valor);
+  if (n === 0) return formatear(0);
+  return `${n > 0 ? '+' : '\u2212'}${formatear(Math.abs(n))}`;
+}
+
+/**
  * Reparte un total en partes enteras proporcionales a `pesos`; la suma da exactamente el total.
  * Método del mayor residuo.
  * @param {number} total

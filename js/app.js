@@ -2,7 +2,7 @@
  * Pantallas originales de la app: cuentas, bolsillos, metas, CDT, historial y reportes.
  * Las reglas de dinero viven en js/domain; las pantallas nuevas, en js/ui.
  */
-import { aEntero, formatear } from './domain/money.js';
+import { aEntero, formatear, formatearConSigno } from './domain/money.js';
 import { CATEGORIAS_GASTO, CATEGORIAS_INGRESO } from './domain/categorias.js';
 import { saldoCuenta, estadisticasMes, cuenta as esVigente, textoTasaAhorro } from './domain/movimientos.js';
 import { patrimonio } from './domain/presupuesto.js';
@@ -913,10 +913,11 @@ import { VALOR_OTRA } from './ui/categoriaSelector.js';
     const thisMonthKey = hoyKey().slice(0,7);
     document.getElementById('summaryMonthLabel').textContent = monthLabel(thisMonthKey);
     const { income, expense, balance } = monthStats(thisMonthKey);
-    document.getElementById('sumIncome').textContent = formatCOP(income);
-    document.getElementById('sumExpense').textContent = formatCOP(expense);
+    // Signo explícito: el sentido del dinero se lee sin depender del color.
+    document.getElementById('sumIncome').textContent = formatearConSigno(income);
+    document.getElementById('sumExpense').textContent = formatearConSigno(-expense);
     const balEl = document.getElementById('sumBalance');
-    balEl.textContent = formatCOP(balance);
+    balEl.textContent = formatearConSigno(balance);
     balEl.classList.toggle('up', balance>=0);
     balEl.classList.toggle('down', balance<0);
 

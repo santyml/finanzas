@@ -1,6 +1,6 @@
 /** Utilidades de interfaz. Todo texto entra como nodo de texto: aquí nunca se usa innerHTML. */
 
-import { formatear } from '../domain/money.js';
+import { formatear, formatearConSigno } from '../domain/money.js';
 
 /**
  * Crea un elemento. `on*` son eventos; `class` y `dataset` se tratan aparte; el resto, atributos.
@@ -90,12 +90,27 @@ export function s(etiqueta, attrs = {}, ...hijos) {
 export function montar(id, ...hijos) {
   const el = typeof id === 'string' ? document.getElementById(id) : id;
   el.replaceChildren();
+  // Las secciones arrancan con un esqueleto y aria-busy; el primer render los retira.
+  if (el.tagName === 'SECTION') el.removeAttribute('aria-busy');
   agregar(el, hijos);
   return el;
 }
 
 /** Monto formateado que "modo discreto" puede ocultar. */
 export const monto = (valor) => h('span', { class: 'monto' }, formatear(valor));
+
+/**
+ * Monto de un flujo: `+$` si entra, `−$` si sale. El signo y la clase (`entra`/`sale`) lo
+ * distinguen; el color solo acompaña.
+ */
+export const montoFlujo = (valor) => {
+  const n = Number(valor) || 0;
+  return h(
+    'span',
+    { class: `monto monto-flujo${n > 0 ? ' entra' : n < 0 ? ' sale' : ''}` },
+    formatearConSigno(n),
+  );
+};
 
 /** Campo con etiqueta asociada, para lectores de pantalla. */
 let contador = 0;
@@ -125,13 +140,23 @@ export function selector(opciones, seleccionado, props = {}) {
 }
 
 /** Estado vacío útil: dice qué pasa y qué hacer. */
-export const vacio = (titulo, texto) =>
+export const vacio = (titulo, texto, accion) =>
   h(
     'div',
     { class: 'vacio' },
     h('div', { class: 'vacio-titulo' }, titulo),
     h('div', { class: 'vacio-texto' }, texto),
+    accion
+      ? h(
+          'button',
+          { type: 'button', class: 'btn-ghost vacio-accion', onclick: accion.alHacer },
+          accion.texto,
+        )
+      : null,
   );
+
+/** Acción de un estado vacío que lleva a otra pantalla (`ir-a` lo atiende principal.js). */
+export const irA = (destino) => () => document.dispatchEvent(new CustomEvent('ir-a', { detail: destino }));
 
 export const encabezado = (titulo, etiqueta) =>
   h(
