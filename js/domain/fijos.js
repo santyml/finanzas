@@ -209,6 +209,10 @@ export function actualizarPendienteDelFijo(datos, fijo, mes) {
   let n = 0;
   for (const t of datos.transactions ?? []) {
     if (t.fijoId !== fijo.id || t.origen !== 'fijo' || t.estado !== 'pendiente_revision') continue;
+    // Un pendiente dividido en partes ya repartió su monto: el nuevo no se copia en cada parte.
+    const dividido =
+      t.divididoDe != null || (datos.transactions ?? []).some((o) => o !== t && o.divididoDe === t.id);
+    if (dividido) continue;
     if (String(t.date).slice(0, 7) !== mes) continue;
     Object.assign(t, {
       type: fijo.tipo ?? 'expense',

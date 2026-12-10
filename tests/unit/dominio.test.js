@@ -1321,3 +1321,26 @@ test('editar un fijo: su cobro pendiente del mes toma el monto nuevo; el confirm
   assert.equal(datos.transactions[0].amount, 90000);
   assert.equal(datos.transactions[1].amount, 80000);
 });
+
+test('editar un fijo: las partes de su pendiente dividido no toman cada una el monto completo', async () => {
+  const { actualizarPendienteDelFijo } = await import('../../js/domain/fijos.js');
+  const fijo = { id: 'f', nombre: 'Arriendo', tipo: 'expense', monto: 1100000, diaMes: 5, accountId: 'a' };
+  const base = {
+    fijoId: 'f',
+    origen: 'fijo',
+    estado: 'pendiente_revision',
+    date: '2026-12-05',
+    accountId: 'a',
+  };
+  const datos = {
+    transactions: [
+      { ...base, id: 'p', amount: 700000 },
+      { ...base, id: 'q', amount: 300000, divididoDe: 'p' },
+    ],
+  };
+  actualizarPendienteDelFijo(datos, fijo, '2026-12');
+  assert.deepEqual(
+    datos.transactions.map((t) => t.amount),
+    [700000, 300000],
+  );
+});
