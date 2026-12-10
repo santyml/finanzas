@@ -321,6 +321,65 @@ La tercera ronda encontró casos de deduplicación, CDT, proyección y deudas. Q
   - Un conflicto entre pestañas bloquea la pestaña vieja y todo error de guardado se muestra.
   - Al volver a la app se ven los fijos nuevos.
 
+### Quinta ronda de auditoría
+Desde esta ronda cada área la revisa siempre el mismo modelo: funcionalidad, Astra; pantallas y cifras, Neon; flujos de datos, un agente de Claude (DeepSeek no tenía cuota). Cada hallazgo se verificó en el código antes de clasificarlo.
+
+| Clase | Verificados | Regresiones | Falsos positivos |
+|---|---|---|---|
+| ALTO | 4 | 1 | 0 |
+| MEDIO | 17 | 0 | 0 |
+| BAJO | 9 | 0 | 0 |
+
+Además hubo 3 hallazgos repetidos entre modelos (contados una vez). La regresión: "Duplicar" heredaba el `pagoId` que una ronda anterior agregó a los abonos.
+
+Lo arreglado (ALTO y MEDIO), cada uno con una prueba que falla antes:
+- **Abonos y cuotas:**
+  - "+1 cuota" de un préstamo agrupa capital e interés con `pagoId`.
+  - "Duplicar" no hereda `pagoId` ni el cobro de un CDT.
+  - Conciliar ofrece un abono con interés para el correo de su débito total.
+- **Extractos:**
+  - El débito de la cuenta se une al pago visto en el extracto de la tarjeta, en cualquier orden.
+  - El abono del cobro de un CDT se reconoce como ya registrado.
+  - Un extracto de tarjeta no entra a una cuenta aunque se elija en Destino.
+- **Traslados y fijos:**
+  - Un traslado a mano recibe el correo de la salida y el de la entrada.
+  - Un fijo pagado con otro texto lo cubre el mismo monto en su medio, a 3 días o menos (decisión 25).
+  - Editar un fijo actualiza su cobro pendiente.
+- **Tarjetas:**
+  - Sin deuda no quedan cuotas por pagar, y un abono parcial las topa.
+  - Compromisos por mes usa el mismo calendario que Próximos pagos.
+  - Una tasa vacía no rompe la Estrategia.
+  - Si este límite no cobra nada, el mínimo es el siguiente pago esperado.
+- **Deudas:**
+  - La cuota de otras deudas no pasa de lo que falta.
+  - La cuota vencida de este mes sigue por pagar en Próximos pagos y en el flujo.
+- **Pantallas:**
+  - El mes en curso va hasta hoy en Este mes, el anillo, En qué se va, 50/30/20 y Análisis (decisión 26).
+  - El aviso de CDT de Inicio no muestra los cobrados.
+  - El historial nombra los préstamos de Amortización.
+  - La serie de patrimonio empieza en el primer movimiento que cuenta.
+  - El monto de un movimiento de un CDT cobrado no se edita suelto.
+
+### Bajos conocidos
+Casos de borde, de texto o que exigen varias condiciones raras. Quedan anotados y sin arreglar:
+- **Tarjetas:**
+  - Una tarjeta ya cerrada con deuda de datos anteriores suma en Patrimonio pero no aparece en Deudas › Tarjetas, el simulador ni la carga de deuda. Hoy no se puede cerrar una tarjeta que debe.
+  - Se puede cerrar una tarjeta en $0 que tiene una compra fechada en el futuro.
+- **Cuentas, bolsillos e importación:**
+  - Se puede eliminar una cuenta en $0 que es destino de un traslado programado a futuro.
+  - Editar un bolsillo admite un saldo inicial negativo (crearlo no).
+  - Un traslado a un bolsillo que no existe (CSV propio importado en otro dispositivo) se puede confirmar desde Por revisar sin elegir el bolsillo.
+- **Guardado y formularios:**
+  - Si guardar falla (almacenamiento lleno), el registro manual no se deshace y reintentar lo duplica. Registro rápido sí lo deshace.
+  - Dos pestañas que guardan en el mismo milisegundo pueden pasar la comprobación de revisión a la vez.
+  - Una sincronización de fondo que termina mientras se llena un formulario de varios campos lo redibuja al salir del campo; se pierde lo escrito, no dinero.
+- **Textos y ajustes:**
+  - Cuando la caja limita "Puedes gastar hoy", la explicación nombra las salidas pero no las entradas esperadas antes de la fecha crítica.
+  - "Otras deudas" no tiene el tipo "Préstamo".
+  - Hay dos caminos para cuadrar el efectivo.
+  - No se puede generar el reporte de un mes pasado a mano.
+  - Respaldo y restauración están en dos secciones de Ajustes.
+
 ### Validación con extractos reales
 La importación se probó en local con los extractos reales del usuario. Esos archivos y lo que se deriva de ellos no están en el repositorio ni en `tests/fixtures`. Resultados:
 - Cada archivo se lee sin errores, con el banco detectado y las fechas dentro del periodo.

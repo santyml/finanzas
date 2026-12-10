@@ -68,6 +68,15 @@ Las funciones nuevas de la v8.1 (ver `docs/ESTADO_v8.1.md`) y una sola fuente pa
   - Préstamos archivados.
   - Conflicto entre pestañas visible.
   - Dictado de montos compuestos.
+- **Quinta ronda de auditoría:**
+  - Cuotas de préstamo y abonos reconocidos en correo y extracto.
+  - Traslados a mano con correo de cada lado.
+  - Cobro de CDT reconocido en el extracto.
+  - Fijos pagados con otro texto.
+  - Tarjetas pagadas sin cuotas fantasma.
+  - Compromisos por mes iguales a Próximos pagos.
+  - Mes en curso hasta hoy en todas las pantallas.
+  - Cuotas vencidas de deudas siguen por pagar.
 - Decisiones de producto en `docs/DECISIONES.md`.
 
 ### Inicio responde "¿cuánto puedo gastar hoy?"
