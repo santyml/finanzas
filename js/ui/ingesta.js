@@ -49,6 +49,12 @@ export const TIPOS_PARSER = [
   ['rechazo', 'Transacción rechazada'],
 ];
 
+const NOMBRE_TIPO = {
+  pago_deuda: 'Abono a deuda',
+  transfer_in: 'Abono a bolsillo o meta',
+  withdraw_out: 'Retiro de bolsillo o meta',
+};
+
 const CLASES = [
   ['expense', 'Gasto'],
   ['income', 'Ingreso'],
@@ -604,7 +610,12 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
       ],
       medioDe(t),
     );
-    const clase = selector(CLASES, t.type);
+    // Un tipo que el editor no ofrece (abono a deuda, retiro de bolsillo) se conserva: si no, el
+    // selector caería en "Gasto" y lo convertiría al confirmar.
+    const clase = selector(
+      CLASES.some(([v]) => v === t.type) ? CLASES : [...CLASES, [t.type, NOMBRE_TIPO[t.type] ?? t.type]],
+      t.type,
+    );
     const destino = selector(
       [['', 'Sin cuenta de destino'], ...datos.accounts.map((a) => [a.id, a.name])],
       t.cuentaDestinoId ?? '',
@@ -659,7 +670,8 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
       );
       if (error) throw new Error(error);
       const cambios = {
-        category: catSelector.valor() || t.category,
+        // Un abono a deuda o un traslado no llevan categoría de gasto.
+        category: NOMBRE_TIPO[clase.value] ? '' : catSelector.valor() || t.category,
         type: clase.value,
         comercio: comercioIn.value.trim() || t.comercio,
       };
