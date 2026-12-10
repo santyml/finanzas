@@ -30,6 +30,12 @@ import {
   cicloVigente,
 } from '../domain/tarjetas.js';
 import { compararEstrategias, flujoCaja, pagarVsCdt } from '../domain/deudas.js';
+import {
+  avanceDiferida,
+  fechaDeCompra,
+  proponerCausacionTodas,
+  aplicarCausacion,
+} from '../domain/causacion.js';
 import { crearAmortizacionUI } from './amortizacion.js';
 import { detectarRecurrentes } from '../domain/presupuesto.js';
 import { estadisticasMes, saldoCuenta, saldoDeuda } from '../domain/movimientos.js';
@@ -339,7 +345,15 @@ export function crearTarjetasUI(ctx) {
               : 'Con el pago mínimo estimado, esta deuda no se terminaría de pagar.',
           )
         : null,
-      diferidas.length ? h('div', {}, h('h3', {}, 'Compras a cuotas'), diferidas.map(filaDiferida)) : null,
+      diferidas.length
+        ? h(
+            'div',
+            {},
+            h('h3', {}, 'Compras a cuotas'),
+            diferidas.map((c) => filaDiferida(c, t)),
+            botonCausar(t),
+          )
+        : null,
       h('details', { class: 'detalle' }, h('summary', {}, 'Registrar pago'), formPago(t, saldo)),
       formExtracto(t),
       h(
@@ -361,10 +375,37 @@ export function crearTarjetasUI(ctx) {
     );
   }
 
-  function filaDiferida(c) {
+  /** Propone causar intereses y avanzar cuotas según los cortes; idempotente. */
+  function botonCausar(t) {
+    const datos = ctx.datos();
+    const propuestas = proponerCausacionTodas(
+      { ...datos, comprasDiferidas: datos.comprasDiferidas.filter((c) => c.tarjetaId === t.id) },
+      { nuevoId: () => ctx.uid('t') },
+    );
+    if (!propuestas.length) return null;
+    const total = propuestas.reduce((s, p) => s + p.movimientos.reduce((a, m) => a + m.amount, 0), 0);
+    return h(
+      'button',
+      {
+        class: 'btn-ghost',
+        onclick: accion(async () => {
+          const r = aplicarCausacion(datos, propuestas);
+          await ctx.guardar();
+          ctx.toast(`Cuotas al día: ${r.cuotas} cuota(s) y ${formatear(r.intereses)} de intereses causados`);
+          ctx.renderAll();
+        }),
+      },
+      `Poner cuotas al día (${formatear(total)} de intereses)`,
+    );
+  }
+
+  function filaDiferida(c, t) {
     const e = estadoDiferida(c);
-    const mov = ctx.datos().transactions.find((t) => t.id === c.movimientoId);
+    const mov = ctx.datos().transactions.find((tx) => tx.id === c.movimientoId);
     const { valorCuota, totalIntereses } = amortizacion(c.montoOriginal, c.nCuotas, c.tasaEA);
+    const av = t?.diaCorte
+      ? avanceDiferida(c, t, { fechaCompra: fechaDeCompra(c, ctx.datos().transactions) })
+      : null;
     return h(
       'div',
       { class: 'fila-simple' },
@@ -377,6 +418,15 @@ export function crearTarjetasUI(ctx) {
           { class: 'nota' },
           `Cuota ${formatear(valorCuota)}, faltan ${e.restantes} de ${c.nCuotas}. Saldo ${formatear(e.saldoPendiente)}. Intereses totales ${formatear(totalIntereses)}.`,
         ),
+        av
+          ? h(
+              'div',
+              { class: 'nota' },
+              av.cuotaActual > 0
+                ? `Cuota ${av.cuotaActual} de ${av.nCuotas} según cortes. Interés del periodo ${formatear(av.interesPeriodo)}. Capital pendiente ${formatear(av.saldoCapital)}.`
+                : `Cuota 1 de ${av.nCuotas} se factura el ${fechaLegible(av.proximoCorte)}.`,
+            )
+          : null,
       ),
       h(
         'button',

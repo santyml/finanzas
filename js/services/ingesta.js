@@ -241,6 +241,7 @@ export function registrarDiferida(datos, mov, nuevoId) {
     cuotasPagadas: 0,
     tasaEA: tarjeta.tasaEA,
     mesInicio: mov.date.slice(0, 7),
+    fechaCompra: mov.date,
   });
 }
 
