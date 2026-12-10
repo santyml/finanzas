@@ -118,8 +118,10 @@ export function saldoMeta(datos, meta, corte) {
   }
   const tx = datos.transactions;
   let total = 0;
-  if (meta.includeContributions !== false)
-    total += sumar((meta.contributions || []).map((c) => c.amount)) + saldoRecurso(tx, 'goal', meta.id);
+  // El dinero abonado a la propia meta siempre es de la meta (también suma al patrimonio), aunque
+  // luego se desmarquen los abonos manuales para seguirla con bolsillos o CDT.
+  const propio = sumar((meta.contributions || []).map((c) => c.amount)) + saldoRecurso(tx, 'goal', meta.id);
+  if (meta.includeContributions !== false || propio !== 0) total += propio;
   for (const id of meta.pocketIds || []) {
     const p = (datos.pockets || []).find((x) => x.id === id);
     if (p) total += aEntero(p.startBalance) + saldoRecurso(tx, 'pocket', id);

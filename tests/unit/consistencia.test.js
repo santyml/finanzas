@@ -806,3 +806,48 @@ test('mover una compra a cuotas a otra tarjeta: la deuda y sus intereses pasan c
   assert.equal(saldoTarjeta(datos.tarjetas[1], datos.transactions) > 100000, true);
   assert.ok(total > 100000);
 });
+
+test('meta sin abonos manuales: lo que se le abonó igual cuenta en su avance, como en el patrimonio', async () => {
+  const { saldoMeta } = await import('../../js/domain/patrimonio.js');
+  const meta = {
+    id: 'g',
+    name: 'Viaje',
+    target: 2000000,
+    includeContributions: false,
+    pocketIds: ['p'],
+    contributions: [],
+  };
+  const datos = {
+    accounts: [{ id: 'a', startBalance: 1000000 }],
+    pockets: [{ id: 'p', startBalance: 100000 }],
+    goals: [meta],
+    investments: [],
+    tarjetas: [],
+    deudas: [],
+    transactions: [
+      {
+        id: 'o',
+        type: 'transfer_out',
+        amount: 500000,
+        date: '2026-12-01',
+        accountId: 'a',
+        targetType: 'goal',
+        targetId: 'g',
+        transferencia_id: 't',
+        estado: 'confirmado',
+      },
+      {
+        id: 'i',
+        type: 'transfer_in',
+        amount: 500000,
+        date: '2026-12-01',
+        targetType: 'goal',
+        targetId: 'g',
+        transferencia_id: 't',
+        estado: 'confirmado',
+      },
+    ],
+  };
+  assert.equal(saldoMeta(datos, meta), 600000);
+  assert.equal(patrimonio(datos).desglose.metas, 500000);
+});
