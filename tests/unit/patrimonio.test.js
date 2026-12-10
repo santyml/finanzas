@@ -168,6 +168,20 @@ test('ritmoMeta promedia los últimos meses completos, sin el actual', () => {
   assert.equal(ritmoMeta(datosMeta(sinPropios, tx), sinPropios, '2026-11'), 100000);
 });
 
+test('serieNetoMensual: abonos de meta futuros no cuentan en meses anteriores', () => {
+  const d = base({
+    goals: [{ id: 'g', target: 100, contributions: [{ amount: 500, date: '2026-10-15' }] }],
+    transactions: [mov({ type: 'income', amount: 0, date: '2026-09-01' })],
+  });
+  const serie = serieNetoMensual(d, '2026-10');
+  assert.equal(serie[1].neto - serie[0].neto, 500);
+});
+
+test('planMeta: mes 13 en targetDate no es fecha válida', () => {
+  const plan = planMeta({ target: 100, targetDate: '2026-13' }, { actual: 0, ritmo: 10, hoy: '2026-10-01' });
+  assert.equal(plan.mesesRestantes, null);
+});
+
 test('planMeta: a tiempo cuando el ritmo alcanza antes de la fecha', () => {
   const plan = planMeta(
     { target: 1200000, targetDate: '2027-03-31' },

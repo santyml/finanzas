@@ -23,7 +23,7 @@ import { activarCombobox } from './ui/combobox.js';
 import { iconoHtml } from './ui/iconos.js';
 import { VALOR_OTRA } from './ui/categoriaSelector.js';
 import { h } from './ui/dom.js';
-import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, etiquetasDe } from './domain/etiquetas.js';
+import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, etiquetasDe, claveEtiqueta } from './domain/etiquetas.js';
 
 
   const EXPENSE_CATEGORIES = CATEGORIAS_GASTO;
@@ -1080,7 +1080,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     if(historyCategoria && !catsDisponibles.includes(historyCategoria)) historyCategoria = '';
     const etiqSelect = document.getElementById('historyEtiqueta');
     const etiqsDisponibles = etiquetasDisponibles(delMes);
-    if(historyEtiqueta && !etiqsDisponibles.includes(historyEtiqueta)) historyEtiqueta = '';
+    if(historyEtiqueta) historyEtiqueta = etiqsDisponibles.find(e=>claveEtiqueta(e)===claveEtiqueta(historyEtiqueta)) ?? '';
     if(etiqSelect){
       etiqSelect.replaceChildren(h('option',{value:''},'Todas las etiquetas'), ...etiqsDisponibles.map(e=>h('option',{value:e},e)));
       etiqSelect.value = historyEtiqueta;

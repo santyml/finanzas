@@ -129,7 +129,7 @@ export function crearLadderingUI() {
           monto: aEntero(montoEl.value),
           fechaInicio: inicio.value,
           escalones: interpretarEscalones(plazos.value),
-          retencion: Number(retencion.value),
+          retencion: retencion.value === '' ? undefined : Number(retencion.value),
           gmf: gmf.checked,
         });
         montar(salida, resultado(r));

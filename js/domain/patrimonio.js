@@ -12,7 +12,7 @@ import { sumarMeses, diaDelMes } from './fechas.js';
 import { cuenta } from './movimientos.js';
 import { patrimonio, saldoRecurso } from './presupuesto.js';
 
-const MES_VALIDO = /^\d{4}-\d{2}$/;
+const MES_VALIDO = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 /** Índice absoluto de un `AAAA-MM` (para restar meses). */
 function indiceMes(mes) {
@@ -48,6 +48,10 @@ export function serieNetoMensual(datos, mesActual, { maxMeses = 24 } = {}) {
       ...datos,
       transactions: datos.transactions.filter((t) => String(t.date) <= corte),
       investments: (datos.investments || []).filter((i) => !i.startDate || i.startDate <= corte),
+      goals: (datos.goals || []).map((g) => ({
+        ...g,
+        contributions: (g.contributions || []).filter((c) => !c.date || String(c.date) <= corte),
+      })),
     });
     const variacion = previo ? p.neto - previo.neto : null;
     const variacionPct =
