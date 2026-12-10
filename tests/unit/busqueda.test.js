@@ -134,7 +134,7 @@ test('interpretarConsulta: hoy y ayer', () => {
 });
 
 test('interpretarConsulta vacía y con signos', () => {
-  assert.equal(interpretarConsulta('   ').vacia, true);
+  assert.equal(interpretarConsulta('   ', { hoy: HOY }).vacia, true);
   assert.deepEqual(interpretarConsulta('"zara",', { hoy: HOY }).terminos, ['zara']);
   // Solo se toma el primer monto y el primer mes; lo demás queda como texto.
   const c = interpretarConsulta('45k 50k dic ene', { hoy: HOY });
@@ -199,8 +199,11 @@ test('buscarMovimientos respeta el límite pero cuenta todo', () => {
   const r = buscarMovimientos(datos, interpretarConsulta('gasto', { hoy: HOY }), { limite: 2 });
   assert.equal(r.items.length, 2);
   assert.equal(r.total, 5);
-  assert.equal(buscarMovimientos({}, interpretarConsulta('x')).total, 0);
-  assert.equal(coincideMovimiento(datos.transactions[0], interpretarConsulta(''), datos), false);
+  assert.equal(buscarMovimientos({}, interpretarConsulta('x', { hoy: HOY })).total, 0);
+  assert.equal(
+    coincideMovimiento(datos.transactions[0], interpretarConsulta('', { hoy: HOY }), datos),
+    false,
+  );
 });
 
 const ACCIONES = [
@@ -212,29 +215,31 @@ const ACCIONES = [
 
 test('buscarAcciones filtra por título y palabras clave, sin tildes', () => {
   assert.deepEqual(
-    buscarAcciones(ACCIONES, interpretarConsulta('importar extracto')).map((a) => a.id),
+    buscarAcciones(ACCIONES, interpretarConsulta('importar extracto', { hoy: HOY })).map((a) => a.id),
     ['importar'],
   );
   assert.deepEqual(
-    buscarAcciones(ACCIONES, interpretarConsulta('cuadrar')).map((a) => a.id),
+    buscarAcciones(ACCIONES, interpretarConsulta('cuadrar', { hoy: HOY })).map((a) => a.id),
     ['cuadrar'],
   );
   assert.deepEqual(
-    buscarAcciones(ACCIONES, interpretarConsulta('registrar')).map((a) => a.id),
+    buscarAcciones(ACCIONES, interpretarConsulta('registrar', { hoy: HOY })).map((a) => a.id),
     ['gasto', 'ingreso'],
   );
   assert.deepEqual(
-    buscarAcciones(ACCIONES, interpretarConsulta('gasto')).map((a) => a.id),
+    buscarAcciones(ACCIONES, interpretarConsulta('gasto', { hoy: HOY })).map((a) => a.id),
     ['gasto'],
   );
   assert.deepEqual(
-    buscarAcciones(ACCIONES, interpretarConsulta('nuevo')).map((a) => a.id),
+    buscarAcciones(ACCIONES, interpretarConsulta('nuevo', { hoy: HOY })).map((a) => a.id),
     ['gasto', 'ingreso'],
   );
-  assert.equal(buscarAcciones(ACCIONES, interpretarConsulta('')).length, 4);
-  assert.deepEqual(buscarAcciones(ACCIONES, interpretarConsulta('45k')), []);
+  assert.equal(buscarAcciones(ACCIONES, interpretarConsulta('', { hoy: HOY })).length, 4);
+  assert.deepEqual(buscarAcciones(ACCIONES, interpretarConsulta('45k', { hoy: HOY })), []);
   assert.deepEqual(
-    buscarAcciones([{ id: 'x', titulo: 'Ver saldo' }], interpretarConsulta('saldo')).map((a) => a.id),
+    buscarAcciones([{ id: 'x', titulo: 'Ver saldo' }], interpretarConsulta('saldo', { hoy: HOY })).map(
+      (a) => a.id,
+    ),
     ['x'],
   );
 });
@@ -250,10 +255,10 @@ test('buscar agrupa acciones y movimientos con el total', () => {
     ['t3'],
   );
   assert.equal(r.total, 2);
-  const vacia = buscar(datos, '', { acciones: ACCIONES });
+  const vacia = buscar(datos, '', { hoy: HOY, acciones: ACCIONES });
   assert.equal(vacia.movimientos.total, 0);
   assert.equal(vacia.total, 4);
-  assert.equal(buscar(datos, 'zara').total, 1);
+  assert.equal(buscar(datos, 'zara', { hoy: HOY }).total, 1);
 });
 
 test('interpretarConsulta: un año suelto es rango del año, no monto', () => {
@@ -268,7 +273,7 @@ test('interpretarConsulta: un año suelto es rango del año, no monto', () => {
 
 test('interpretarConsulta: tras un mes solo se toma como año uno plausible', () => {
   const c = interpretarConsulta('dic 5000', { hoy: HOY });
-  assert.notEqual(c.rango.etiqueta.slice(0, 4), '5000');
+  assert.deepEqual(c.rango, { desde: '2026-12-01', hasta: '2026-12-31', etiqueta: '2026-12' });
   assert.equal(c.monto.valor, 5000);
   assert.equal(esAnio('2025', 2026), true);
   assert.equal(esAnio('2027', 2026), true);

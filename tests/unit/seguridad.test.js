@@ -80,6 +80,37 @@ test('restauración: conserva solo la seguridad del dispositivo, sin modificar l
   assert.deepEqual(sinSeguridad.ingesta, { activa: true });
 });
 
+test('restauración: descarta campos opcionales dañados en vez de romper la UI', () => {
+  const copia = {
+    settings: { alertasDescartadas: 'a1' },
+    transactions: [
+      { id: 't1', type: 'expense', amount: 1000, date: '2026-12-01', etiquetas: 'viaje' },
+      { id: 't2', type: 'expense', amount: 2000, date: '2026-12-02', etiquetas: ['viaje'] },
+    ],
+    comprasDiferidas: [
+      { id: 'c1', tarjetaId: 'tj', montoOriginal: 1000, nCuotas: 2, fechaCompra: '10/01/2026' },
+      { id: 'c2', tarjetaId: 'tj', montoOriginal: 1000, nCuotas: 2, fechaCompra: '2026-01-10' },
+      { id: 'c3', tarjetaId: 'tj', montoOriginal: 1000, nCuotas: 2, fechaCompra: 20260110 },
+    ],
+  };
+  const r = prepararRestauracion({}, copia, migrar);
+  assert.deepEqual(r.settings.alertasDescartadas, []);
+  const tx = Object.fromEntries(r.transactions.map((t) => [t.id, t]));
+  assert.ok(!Object.hasOwn(tx.t1, 'etiquetas'));
+  assert.deepEqual(tx.t2.etiquetas, ['viaje']);
+  const compras = Object.fromEntries(r.comprasDiferidas.map((c) => [c.id, c]));
+  assert.ok(!Object.hasOwn(compras.c1, 'fechaCompra'));
+  assert.equal(compras.c2.fechaCompra, '2026-01-10');
+  assert.ok(!Object.hasOwn(compras.c3, 'fechaCompra'));
+
+  for (const alertasDescartadas of [undefined, null, { a: 1 }, 3]) {
+    const s = prepararRestauracion({}, { settings: { alertasDescartadas } }, migrar).settings;
+    assert.deepEqual(s.alertasDescartadas, []);
+  }
+  const bien = prepararRestauracion({}, { settings: { alertasDescartadas: ['x'] } }, migrar).settings;
+  assert.deepEqual(bien.alertasDescartadas, ['x']);
+});
+
 test('CSV: trata fórmulas ocultas como texto y omite celdas compuestas', () => {
   for (const valor of ['  =1', '\0\t+1', '\u001f-2', '\u00a0@x']) assert.equal(celdaCsv(valor), `'${valor}`);
   assert.equal(celdaCsv('\r=1,2'), `"'\r=1,2"`);

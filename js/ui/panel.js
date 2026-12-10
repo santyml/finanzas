@@ -920,6 +920,8 @@ export function crearPanelUI(ctx, ingesta) {
       datos.comprasDiferidas = [];
       datos.reglas = [];
       datos.reglasParser = [];
+      // Las alertas descartadas se refieren a movimientos que ya no existen.
+      if (datos.settings) delete datos.settings.alertasDescartadas;
       for (const acc of datos.accounts) acc.startBalance = 0;
       await ctx.guardar();
       ctx.renderAll();

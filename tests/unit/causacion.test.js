@@ -189,6 +189,11 @@ test('proponerCausacionTodas salta compras con datos malos y normaliza números'
     ],
   };
   const p = proponerCausacionTodas(datos, { hoy: '2026-03-20' });
+  assert.deepEqual(
+    p.map((x) => x.compraId),
+    ['texto'],
+    'la compra con datos malos queda fuera y no bloquea a las demás',
+  );
   const texto = p.find((x) => x.compraId === 'texto');
   assert.ok(texto);
   assert.equal(texto.cuotasCausadas, 3);

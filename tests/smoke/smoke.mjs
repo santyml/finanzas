@@ -78,6 +78,82 @@ const datos = (p) =>
       }),
   );
 
+/** Guarda `valor` (objeto) como datos de la app y recarga. */
+async function sembrar(p, valor) {
+  await p.evaluate(
+    (json) =>
+      new Promise((res) => {
+        const r = indexedDB.open('finanzas-tracker-db', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('kv');
+        r.onsuccess = () => {
+          const tx = r.result.transaction('kv', 'readwrite');
+          tx.objectStore('kv').put(json, 'finance-data');
+          tx.oncomplete = res;
+        };
+      }),
+    JSON.stringify(valor),
+  );
+  await p.reload();
+  await p.waitForSelector('#vistaPanel .patrimonio-neto');
+}
+
+/**
+ * Día fijo para las pruebas que dependen del calendario (alertas, flujo de caja, mes del historial):
+ * el 20 de noviembre de 2026 a mediodía en Bogotá, dentro del último mes de `datosReales()`.
+ */
+const AHORA_FIJO = new Date('2026-11-20T12:00:00-05:00');
+
+/** `datosReales()` con lo que las pruebas de las funciones nuevas necesitan encontrar. */
+function datosConNovedades() {
+  const d = datosReales();
+  const base = { estado: 'confirmado', origen: 'manual', fuentes: [], note: '', accountId: 'ban' };
+  d.transactions.push(
+    {
+      ...base,
+      id: 'exito45',
+      type: 'expense',
+      amount: 45000,
+      date: '2026-11-19',
+      category: 'Alimentación',
+      comercio: 'ALMACENES ÉXITO LAURELES',
+    },
+    // Cobro repetido: garantiza al menos una alerta de "posible cobro duplicado".
+    ...['2026-11-16', '2026-11-17'].map((date, i) => ({
+      ...base,
+      id: `dup${i}`,
+      type: 'expense',
+      amount: 16900,
+      date,
+      category: 'Entretenimiento',
+      comercio: 'SPOTIFY P0123',
+    })),
+  );
+  d.reglas = [
+    { comercioNormalizado: 'RAPPI', categoria: 'Alimentación', origen: 'usuario' },
+    { comercioNormalizado: 'CINE COLOMBIA', categoria: 'Entretenimiento', origen: 'usuario' },
+  ];
+  return d;
+}
+
+/** Textos con cifras de dinero visibles (sin difuminar) dentro de `selector`. */
+const cifrasVisibles = (p, selector) =>
+  p.evaluate((sel) => {
+    const oculto = (e) => {
+      for (let n = e; n; n = n.parentElement)
+        if (window.getComputedStyle(n).filter.includes('blur')) return true;
+      return false;
+    };
+    return [...document.querySelectorAll(sel)]
+      .flatMap((raiz) => [raiz, ...raiz.querySelectorAll('*')])
+      .filter(
+        (e) =>
+          e.getClientRects().length &&
+          [...e.childNodes].some((n) => n.nodeType === 3 && /\$\s?\d/.test(n.textContent)),
+      )
+      .filter((e) => !oculto(e))
+      .map((e) => e.textContent.trim().slice(0, 60));
+  }, selector);
+
 const pruebas = [];
 const prueba = (n, f) => pruebas.push([n, f]);
 const COMPARTIDO = {};
@@ -112,6 +188,10 @@ prueba('abre datos v4 sin pérdida y conserva un respaldo', async () => {
 prueba('flujo completo: mensaje del script → pendiente → confirmado → ack', async () => {
   const { pagina: p } = await nuevaPagina();
   COMPARTIDO.p = p;
+  // Fecha fija: la compra a cuotas de la prueba siguiente se registra "hoy" y su primer corte (día
+  // 15) no debe caer dentro de la prueba según el día en que se corra, o se causarían intereses.
+  const instante = new Date('2026-11-10T09:00:00-05:00');
+  await p.clock.setFixedTime(instante);
   await p.goto(BASE);
   await tab(p, 'Ahorro');
   await p.click('#accFormToggle');
@@ -122,7 +202,7 @@ prueba('flujo completo: mensaje del script → pendiente → confirmado → ack'
   await p.waitForSelector('.acc-row');
   assert.ok(!(await p.textContent('#accountsList')).includes('undefined'));
 
-  const recibido = new Date().toISOString();
+  const recibido = instante.toISOString();
   estado.agregar(
     'gmail',
     'g1',
@@ -199,10 +279,9 @@ prueba('tarjeta: compra a cuotas y pago no cuentan doble', async () => {
   await p.selectOption('#txAccount', { label: 'Tarjeta Visa prueba' });
   await p.fill('#txCuotas', '6');
   await p.fill('#txComercio', 'ALKOSTO');
+  assert.equal(await p.inputValue('#txDate'), '2026-11-10', 'la compra usa el día fijo');
   await p.click('#addTxBtn');
-  await p.waitForFunction(
-    () => document.querySelector('#historyList').textContent.includes('ALKOSTO') || true,
-  );
+  await p.waitForFunction(() => document.querySelector('#historyList').textContent.includes('ALKOSTO'));
 
   await tab(p, 'Tarjetas');
   await p.locator('summary', { hasText: 'Registrar pago' }).click();
@@ -213,6 +292,8 @@ prueba('tarjeta: compra a cuotas y pago no cuentan doble', async () => {
 
   const d = await datos(p);
   assert.equal(d.comprasDiferidas.length, 1);
+  assert.equal(d.comprasDiferidas[0].fechaCompra, '2026-11-10');
+  assert.ok(!d.transactions.some((t) => t.origen === 'causacion'), 'aún no hay cuotas facturadas');
   assert.ok(d.transactions.some((t) => t.type === 'pago_tarjeta' && t.amount === 100000));
   assert.ok(
     (await p.textContent('#vistaTarjetas .tarjeta-visual')).includes('$500.000'),
@@ -555,7 +636,8 @@ prueba('traslado entre cuentas, abono a una deuda y buscador del historial', asy
   );
 
   // Menú lateral accesible: aria-expanded, foco dentro, Tab atrapado, Escape y retorno del foco.
-  if (await p.locator('#menuBtn').isVisible()) {
+  {
+    assert.ok(await p.locator('#menuBtn').isVisible(), 'el botón de menú debe verse a 390 px');
     await p.locator('#menuBtn').focus();
     await p.keyboard.press('Enter');
     assert.equal(await p.getAttribute('#menuBtn', 'aria-expanded'), 'true');
@@ -582,14 +664,221 @@ prueba('traslado entre cuentas, abono a una deuda y buscador del historial', asy
   await contexto.close();
 });
 
+prueba(
+  'búsqueda global: Ctrl+K, "45k" y Enter abre el movimiento; Escape cierra solo la búsqueda',
+  async () => {
+    const { pagina: p, contexto } = await nuevaPagina();
+    await p.clock.setFixedTime(AHORA_FIJO);
+    await p.goto(BASE);
+    await sembrar(p, datosConNovedades());
+    const busqueda = p.locator('#busquedaGlobal');
+
+    // Escape cierra la búsqueda, devuelve el foco y no toca lo de debajo.
+    await tab(p, 'Movs');
+    await p.locator('#historySearch').focus();
+    await p.keyboard.press('Control+K');
+    await busqueda.and(p.locator('.show')).waitFor();
+    await p.waitForFunction(() => document.activeElement?.id === 'busquedaGlobalInput');
+    await p.keyboard.press('Escape');
+    assert.ok(!(await busqueda.evaluate((e) => e.classList.contains('show'))), 'la búsqueda se cerró');
+    assert.equal(await p.evaluate(() => document.activeElement?.id), 'historySearch', 'el foco vuelve');
+    assert.equal(await p.locator('.modal-overlay.show').count(), 0, 'no quedó otro modal abierto');
+    assert.ok(!(await p.evaluate(() => document.body.classList.contains('con-modal'))));
+    assert.ok(await p.locator('#historyList').isVisible(), 'sigue en Movimientos');
+
+    await p.keyboard.press('Control+K');
+    await p.waitForFunction(() => document.activeElement?.id === 'busquedaGlobalInput');
+    await p.keyboard.type('45k');
+    await p.waitForFunction(() =>
+      document.querySelector('#busquedaGlobal .busqueda-resumen')?.textContent.includes('resultado'),
+    );
+    const primera = p.locator('#busquedaGlobal .busqueda-op[aria-selected="true"]');
+    assert.match(await primera.textContent(), /ÉXITO/, 'el más reciente cerca de $45.000 va primero');
+    await p.keyboard.press('Enter');
+    await p.locator('#editModalOverlay.show').waitFor();
+    assert.ok(!(await busqueda.evaluate((e) => e.classList.contains('show'))));
+    assert.equal(await p.textContent('#editModalTitle'), 'Editar gasto');
+    assert.equal(await p.inputValue('#editTxEtiquetas'), '');
+
+    // Etiquetar "viaje" desde el modal y verlo en el filtro del historial y en Análisis.
+    await p.fill('#editTxEtiquetas', 'viaje');
+    await p.click('#editModalSaveBtn');
+    await p.waitForFunction(() => !document.querySelector('#editModalOverlay.show'));
+    assert.deepEqual((await datos(p)).transactions.find((t) => t.id === 'exito45').etiquetas, ['viaje']);
+    await tab(p, 'Movs');
+    assert.equal(await p.inputValue('#historyMonth'), '2026-11');
+    const filtro = p.locator('#historyEtiqueta');
+    assert.ok(await filtro.isVisible(), 'aparece el filtro de etiquetas');
+    await filtro.selectOption('viaje');
+    await p.waitForFunction(() => document.querySelectorAll('#historyList details.fila').length === 1);
+    assert.match(await p.textContent('#historyList'), /Etiquetas: viaje/);
+    await filtro.selectOption('');
+    await tab(p, 'Análisis');
+    const libres = p.locator('#vistaAnalisis .card', { hasText: 'Por etiquetas adicionales' });
+    await libres.waitFor();
+    assert.match(await libres.textContent(), /viaje/);
+    assert.match(await libres.textContent(), /1 pago/);
+    await contexto.close();
+  },
+);
+
+prueba('Inicio avisa del flujo de caja; Análisis muestra alertas y "Descartar" las recuerda', async () => {
+  const { pagina: p, contexto } = await nuevaPagina();
+  await p.clock.setFixedTime(AHORA_FIJO);
+  await p.goto(BASE);
+  await sembrar(p, datosConNovedades());
+
+  await tab(p, 'Inicio');
+  const aviso = p.locator('#vistaHoy .card.proyeccion .chip');
+  assert.ok(await aviso.isVisible(), 'aviso del flujo de caja en Inicio');
+  assert.match(await aviso.textContent(), /quedarías en|punto más bajo/);
+
+  await tab(p, 'Análisis');
+  const alertas = p.locator('#vistaAnalisis .card.alertas');
+  await alertas.waitFor();
+  const items = alertas.locator('li.alerta');
+  const antes = await items.count();
+  assert.ok(antes >= 1);
+  const duplicado = items.filter({ hasText: /SPOTIFY/i }).first();
+  assert.ok(await duplicado.isVisible(), 'detecta el cobro repetido');
+  await duplicado.getByRole('button', { name: /^Descartar alerta/ }).click();
+  await p.waitForFunction(
+    (n) => document.querySelectorAll('#vistaAnalisis .card.alertas li.alerta').length === n,
+    antes - 1,
+  );
+  let d = await datos(p);
+  assert.equal(d.settings.alertasDescartadas.length, 1);
+  await p.reload();
+  await p.waitForSelector('#vistaPanel .patrimonio-neto');
+  await tab(p, 'Análisis');
+  assert.equal(
+    await p
+      .locator('#vistaAnalisis .card.alertas li.alerta')
+      .filter({ hasText: /SPOTIFY/i })
+      .count(),
+    0,
+    'la alerta descartada no vuelve tras recargar',
+  );
+
+  // Vaciar movimientos también olvida las alertas descartadas.
+  await tab(p, 'Más');
+  await p.evaluate(() => document.querySelectorAll('#vistaAjustes details').forEach((x) => (x.open = true)));
+  await p.getByRole('button', { name: 'Vaciar movimientos (empezar de 0)' }).click();
+  await p.click('#confirmOkBtn');
+  await p.waitForFunction(() => !document.querySelector('#confirmOverlay.show'));
+  await p.waitForTimeout(300);
+  d = await datos(p);
+  assert.equal(d.transactions.length, 0);
+  assert.ok(!d.settings.alertasDescartadas?.length, 'alertasDescartadas se borra al vaciar');
+  await contexto.close();
+});
+
+prueba('escalera de CDT calcula; reglas aprendidas busca; resumen del mes cierra con Escape', async () => {
+  const { pagina: p, contexto } = await nuevaPagina();
+  await p.clock.setFixedTime(AHORA_FIJO);
+  await p.goto(BASE);
+  await sembrar(p, datosConNovedades());
+
+  await tab(p, 'Ahorro');
+  const ladder = p.locator('#vistaLaddering');
+  await ladder.locator('summary', { hasText: 'Simulador de escalera de CDT' }).click();
+  // Valores por defecto: 4 escalones.
+  assert.equal(await ladder.locator('table').first().locator('tbody tr').count(), 4);
+  await ladder.getByLabel('Plazos y tasas (días:tasa EA, uno por escalón)').fill('90:9, 360:10');
+  await ladder.getByRole('button', { name: 'Simular' }).click();
+  await p.waitForFunction(() => document.querySelector('#vistaLaddering table tbody')?.children.length === 2);
+  const calendario = await ladder.locator('table').first().textContent();
+  assert.match(calendario, /90 d/);
+  assert.match(calendario, /360 d/);
+  assert.match(calendario, /18 feb 2027|feb 2027/i, 'vence 90 días después del 20 de noviembre');
+  const kpis = await ladder.locator('.kpi-valor').allTextContents();
+  assert.equal(kpis.length, 2);
+  for (const k of kpis) assert.match(k, /^\$[\d.]+$/, `rendimiento calculado: ${k}`);
+  await ladder.getByLabel('Plazos y tasas (días:tasa EA, uno por escalón)').fill('basura');
+  await ladder.getByRole('button', { name: 'Simular' }).click();
+  await p.waitForFunction(() => !document.querySelector('#vistaLaddering table'));
+
+  await tab(p, 'Más');
+  const resumenReglas = p.locator('#vistaAjustes summary', { hasText: 'Reglas aprendidas' });
+  // Puede estar dentro de otro desplegable (Estado técnico): se abren los que la contienen.
+  await resumenReglas.evaluate((x) => {
+    for (let n = x.parentElement?.parentElement; n; n = n.parentElement)
+      if (n.tagName === 'DETAILS') n.open = true;
+  });
+  await resumenReglas.click();
+  const reglas = resumenReglas.locator('..');
+  assert.ok(await reglas.evaluate((x) => x.open), 'la sección se abre');
+  assert.match(await resumenReglas.textContent(), /2 reglas/);
+  assert.match(await reglas.textContent(), /Comercio → categoría \(2\)/);
+  await reglas.getByPlaceholder('Buscar comercio, categoría o patrón').fill('rappi');
+  await p.waitForFunction(() =>
+    [...document.querySelectorAll('#vistaAjustes h3')].some(
+      (x) => x.textContent === 'Comercio → categoría (1)',
+    ),
+  );
+  assert.equal(await reglas.locator('input[aria-label="Comercio"]').inputValue(), 'RAPPI');
+  await reglas.getByPlaceholder('Buscar comercio, categoría o patrón').fill('no existe');
+  await p.waitForFunction(() =>
+    document.querySelector('#vistaAjustes').textContent.includes('Ninguna regla coincide'),
+  );
+
+  await p.getByRole('button', { name: /^Este mes \(/ }).click();
+  const resumen = p.locator('#resumenImprimible');
+  await resumen.waitFor();
+  assert.equal(await resumen.getAttribute('role'), 'dialog');
+  assert.match(await resumen.textContent(), /noviembre/i);
+  await p.keyboard.press('Escape');
+  await resumen.waitFor({ state: 'detached' });
+  // Escape ya no hace nada raro tras cerrar (el manejador se quitó).
+  await p.keyboard.press('Escape');
+  assert.equal(await resumen.count(), 0);
+  await contexto.close();
+});
+
+prueba('modo discreto oculta las cifras de las tarjetas nuevas', async () => {
+  const d = datosConNovedades();
+  d.settings.discreto = true;
+  const { pagina: p, contexto } = await nuevaPagina();
+  await p.clock.setFixedTime(AHORA_FIJO);
+  await p.goto(BASE);
+  await sembrar(p, d);
+  assert.ok(await p.evaluate(() => document.body.classList.contains('discreto')));
+
+  await tab(p, 'Inicio');
+  assert.ok(await p.locator('#vistaHoy .card.proyeccion').isVisible());
+  assert.deepEqual(await cifrasVisibles(p, '#vistaHoy .card.proyeccion'), [], 'flujo de caja');
+
+  await tab(p, 'Análisis');
+  await p.locator('#vistaAnalisis .card.alertas').waitFor();
+  assert.deepEqual(await cifrasVisibles(p, '#vistaAnalisis'), [], 'alertas y análisis');
+
+  await tab(p, 'Ahorro');
+  await p.locator('#vistaLaddering summary').click();
+  assert.deepEqual(await cifrasVisibles(p, '#vistaLaddering'), [], 'escalera de CDT');
+
+  await p.keyboard.press('Control+K');
+  await p.waitForFunction(() => document.activeElement?.id === 'busquedaGlobalInput');
+  await p.keyboard.type('45k');
+  await p.waitForFunction(() => document.querySelector('#busquedaGlobal .busqueda-op-monto'));
+  assert.deepEqual(await cifrasVisibles(p, '#busquedaGlobal'), [], 'búsqueda global');
+  await p.keyboard.press('Escape');
+
+  await tab(p, 'Más');
+  await p.getByRole('button', { name: /^Este mes \(/ }).click();
+  await p.locator('#resumenImprimible').waitFor();
+  assert.deepEqual(await cifrasVisibles(p, '#resumenImprimible'), [], 'resumen del mes');
+  await p.keyboard.press('Escape');
+  await contexto.close();
+});
+
 let fallos = 0;
-for (const [nombre, fn] of pruebas) {
+for (const [nombre, fn] of pruebas.filter(([n]) => !process.env.SOLO || n.includes(process.env.SOLO))) {
   try {
     await fn();
     console.log(`✔ ${nombre}`);
   } catch (err) {
     fallos++;
-    console.error(`✖ ${nombre}\n  ${err.message}`);
+    console.error(`✖ ${nombre}\n  ${err.stack}`);
     if (COMPARTIDO.p && SALIDA)
       await COMPARTIDO.p
         .screenshot({ path: join(SALIDA, `fallo-${fallos}.png`), fullPage: true })

@@ -11,7 +11,7 @@
  * que el usuario pueda descartarlas y no vuelvan a aparecer.
  */
 
-import { aEntero, formatear } from './money.js';
+import { aEntero, formatear, mediana } from './money.js';
 import { sumarMeses, ultimoDiaMes, diasEntre, sumarDias } from './fechas.js';
 import { cuenta, estadisticasMes, promedioCategoria, TIPOS_GASTO } from './movimientos.js';
 import { normalizarComercio } from './categorias.js';
@@ -31,13 +31,8 @@ const mesDe = (t) => String(t.date).slice(0, 7);
 const nombreComercio = (t) => String(t.comercio || t.note || '').trim();
 const pct = (n) => `${Math.round(n)} %`;
 
-/** Mediana de una lista de números (vacía → 0). */
-export function mediana(valores) {
-  if (!valores.length) return 0;
-  const o = [...valores].sort((a, b) => a - b);
-  const m = Math.floor(o.length / 2);
-  return o.length % 2 ? o[m] : (o[m - 1] + o[m]) / 2;
-}
+/** Mediana sin redondear: la MAD y el puntaje robusto necesitan el valor exacto. */
+export { mediana };
 
 /** Desviación absoluta mediana respecto a la mediana. */
 export function mad(valores) {

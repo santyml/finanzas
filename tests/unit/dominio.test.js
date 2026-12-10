@@ -7,7 +7,10 @@ import {
   formatearConSigno,
   prorratear,
   interpretarMonto,
+  mediana,
 } from '../../js/domain/money.js';
+import { mediana as medianaAlertas } from '../../js/domain/alertas.js';
+import { mediana as medianaPresupuesto } from '../../js/domain/presupuesto.js';
 import {
   diaBogota,
   horaBogota,
@@ -581,4 +584,20 @@ test('formatearConSigno: signo explícito sin depender del color', () => {
   assert.equal(formatearConSigno(-1234567), '−$1.234.567');
   assert.equal(formatearConSigno(0), '$0');
   assert.equal(formatearConSigno('abc'), '$0');
+});
+
+test('mediana única: exacta por defecto y redondeada al peso con redondear', () => {
+  assert.equal(mediana([]), 0);
+  assert.equal(mediana([], { redondear: true }), 0);
+  assert.equal(mediana([5, 1, 3]), 3);
+  assert.equal(mediana([4, 1, 3, 2]), 2.5);
+  assert.equal(mediana([4, 1, 3, 2], { redondear: true }), 3);
+  assert.equal(mediana([1000, 1001], { redondear: true }), 1001);
+  const entrada = [3, 1, 2, 4];
+  mediana(entrada);
+  assert.deepEqual(entrada, [3, 1, 2, 4], 'no ordena la lista original');
+  // Cada llamador conserva su comportamiento: alertas exacta (MAD), presupuesto en pesos enteros.
+  assert.equal(medianaAlertas, mediana);
+  assert.equal(medianaAlertas([4, 1, 3, 2]), 2.5);
+  assert.equal(medianaPresupuesto([4, 1, 3, 2]), 3);
 });
