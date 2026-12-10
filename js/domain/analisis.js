@@ -37,7 +37,10 @@ export function proyeccionCierre(datos, hoy) {
   const fijosCobrados = fijos.cobrado;
   const totalFijos = fijos.total;
 
-  const variableHastaHoy = Math.max(0, hastaHoy.expense - fijosCobrados);
+  // Lo variable de hasta hoy descuenta solo los fijos ya cobrados hasta hoy: uno registrado
+  // para el día 20 no está en `hastaHoy` (y ya cuenta en `s.expense`).
+  const fijosHastaHoy = cobrosFijosDelMes({ ...datos, transactions: movimientosHasta(tx, hoy) }, hoy).cobrado;
+  const variableHastaHoy = Math.max(0, hastaHoy.expense - Math.min(fijosCobrados, fijosHastaHoy));
   const ritmoActual = variableHastaHoy / dia;
   const ritmoHistorico = prom.meses ? Math.max(0, prom.gasto - totalFijos) / diasMes : ritmoActual;
   const peso = prom.meses ? Math.min(1, dia / 10) : 1;

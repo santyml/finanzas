@@ -215,10 +215,7 @@ test('compromisos: el extracto fija el mínimo, y lo ya pagado o cobrado desapar
   assert.equal(r[0].detalle, 'pago mínimo del extracto');
   // Un abono parcial deja pendiente el resto de la cuota del mes.
   d.transactions.at(-1).amount = 200000;
-  assert.deepEqual(
-    proximosCompromisos(d, '2026-11-20').find((x) => x.tipo === 'deuda')?.monto,
-    50000,
-  );
+  assert.deepEqual(proximosCompromisos(d, '2026-11-20').find((x) => x.tipo === 'deuda')?.monto, 50000);
   d.transactions.at(-1).amount = 250000;
   d.ciclos[0].pagado = true;
   r = proximosCompromisos(d, '2026-11-20');
@@ -384,4 +381,42 @@ test('migración a v3: lo que entró por mensaje de texto queda como importació
   assert.equal(datos.settings.metaAhorro, 20);
   assert.equal(datos.settings.reminderOn, true);
   assert.ok(!JSON.stringify(datos).includes('sms'));
+});
+
+test('cierre estimado: un fijo registrado para más adelante no reduce el ritmo de lo gastado hasta hoy', async () => {
+  const { proyeccionCierre } = await import('../../js/domain/analisis.js');
+  const datos = {
+    accounts: [{ id: 'a', startBalance: 0 }],
+    tarjetas: [],
+    deudas: [],
+    pockets: [],
+    goals: [],
+    investments: [],
+    gastosFijos: [{ id: 'f', nombre: 'Gimnasio', tipo: 'expense', monto: 100000, diaMes: 20, activo: true }],
+    transactions: [
+      {
+        id: 'v',
+        type: 'expense',
+        amount: 100000,
+        date: '2026-11-05',
+        category: 'Mercado',
+        accountId: 'a',
+        estado: 'confirmado',
+      },
+      {
+        id: 'g',
+        type: 'expense',
+        amount: 100000,
+        date: '2026-11-20',
+        comercio: 'Gimnasio',
+        category: 'Salud',
+        accountId: 'a',
+        estado: 'confirmado',
+        origen: 'fijo',
+        fijoId: 'f',
+      },
+    ],
+  };
+  // Día 10 de 30: 100.000 variables → 300.000 al mes, más el fijo de 100.000.
+  assert.equal(proyeccionCierre(datos, '2026-11-10').proyectado, 400000);
 });
