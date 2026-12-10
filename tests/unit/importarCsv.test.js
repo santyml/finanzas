@@ -784,3 +784,31 @@ test('ida y vuelta: una compra a cuotas vuelve con su plan en la cuota en curso'
   assert.equal(destino.comprasDiferidas[0].nCuotas, 12);
   assert.equal(destino.comprasDiferidas[0].cuotasPagadas, 7);
 });
+
+test('dos extractos solapados con un cargo ya registrado: ninguno lo trae como nuevo', async () => {
+  const { analizarVariosCsv } = await import('../../js/services/importarCsv.js');
+  const datos = {
+    transactions: [
+      {
+        id: 'm',
+        type: 'expense',
+        amount: 50000,
+        date: '2026-12-05',
+        comercio: 'TIENDA',
+        accountId: 'a',
+        estado: 'confirmado',
+      },
+    ],
+    reglas: [],
+  };
+  const csv = 'Fecha,Descripción,Valor\n2026-12-05,TIENDA,-50000\n';
+  const r = analizarVariosCsv(
+    [
+      { nombre: 'a.csv', texto: csv },
+      { nombre: 'b.csv', texto: csv },
+    ],
+    datos,
+    { accountId: 'a' },
+  );
+  assert.equal(r.nuevos, 0);
+});

@@ -482,10 +482,15 @@ export function analizarExtractoCsv(
 
 export function analizarVariosCsv(archivos, datos, opciones = {}) {
   const transactions = [...(datos.transactions ?? [])];
-  const usados = new Set();
   const resumen = { archivos: [], total: 0, nuevos: 0, duplicados: 0, omitidas: 0, filas: [] };
   for (const { nombre, texto } of archivos) {
-    const resultado = analizarExtractoCsv(texto, { ...datos, transactions }, { ...opciones, usados });
+    // Cada archivo empareja por su cuenta: dos extractos que se solapan traen el mismo cargo, y
+    // ambos deben reconocerlo como ya registrado.
+    const resultado = analizarExtractoCsv(
+      texto,
+      { ...datos, transactions },
+      { ...opciones, usados: new Set() },
+    );
     resumen.archivos.push({ nombre, ...resultado });
     for (const clave of ['total', 'nuevos', 'duplicados', 'omitidas']) resumen[clave] += resultado[clave];
     for (const f of resultado.filas) {
