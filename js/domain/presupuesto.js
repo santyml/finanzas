@@ -14,7 +14,13 @@ export function avancePresupuestos(presupuestos, transacciones, mes) {
     const limite = aEntero(p.limite);
     const gastado = byCategory[p.categoria] || 0;
     const porcentaje = limite > 0 ? Math.round((gastado / limite) * 100) : 0;
-    const nivel = porcentaje >= 100 ? 'excedido' : porcentaje >= 80 ? 'alerta' : 'ok';
+    // En pesos, no con el porcentaje redondeado: $99.600 de $100.000 todavía no supera el límite.
+    const nivel =
+      limite > 0 && gastado >= limite
+        ? 'excedido'
+        : limite > 0 && gastado * 5 >= limite * 4
+          ? 'alerta'
+          : 'ok';
     return { categoria: p.categoria, limite, gastado, porcentaje, nivel };
   });
 }
@@ -255,7 +261,8 @@ export function ritmoPresupuesto({ gastado, limite }, mes, dia) {
 /** Avance de presupuestos con su ritmo a la fecha `dia` (AAAA-MM-DD). */
 export function avanceConRitmo(presupuestos, transacciones, dia) {
   const mes = String(dia).slice(0, 7);
-  return avancePresupuestos(presupuestos, transacciones, mes).map((a) => ({
+  // Lo gastado a la fecha: un gasto programado para más adelante todavía no ocurrió.
+  return avancePresupuestos(presupuestos, movimientosHasta(transacciones, dia), mes).map((a) => ({
     ...a,
     ritmo: ritmoPresupuesto(a, mes, dia),
   }));

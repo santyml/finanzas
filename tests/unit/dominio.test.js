@@ -973,3 +973,29 @@ test('pagando solo el mínimo: si el extracto exige toda la deuda, es un solo me
   assert.equal(costoPagoMinimo(60000, 0, { primerPago: 60000 }).meses, 1);
   assert.ok(costoPagoMinimo(60000, 0).meses > 1);
 });
+
+test('presupuesto: $99.600 de $100.000 no supera el límite; un gasto futuro no cuenta en el ritmo', async () => {
+  const { avanceConRitmo } = await import('../../js/domain/presupuesto.js');
+  const [a] = avancePresupuestos(
+    [{ categoria: 'A', limite: 100000 }],
+    [tx({ type: 'expense', category: 'A', amount: 99600 })],
+    '2026-11',
+  );
+  assert.equal(a.nivel, 'alerta');
+  const [r] = avanceConRitmo(
+    [{ categoria: 'A', limite: 300000 }],
+    [
+      {
+        id: 'f',
+        type: 'expense',
+        category: 'A',
+        amount: 200000,
+        date: '2026-04-25',
+        accountId: 'x',
+        estado: 'confirmado',
+      },
+    ],
+    '2026-04-10',
+  );
+  assert.equal(r.gastado, 0);
+});
