@@ -1,4 +1,5 @@
 /** Categorización: reglas del usuario > diccionario > sugerencia por tipo. */
+import { aEntero } from '../domain/money.js';
 
 import { normalizarComercio } from '../domain/categorias.js';
 
@@ -144,4 +145,27 @@ export function editarTipoReglaParser(reglasParser, id, tipo) {
 /** Quita la regla de parser con ese id. */
 export function borrarReglaParser(reglasParser, id) {
   return reglasParser.filter((r) => r.id !== id);
+}
+
+/**
+ * Unifica una categoría en otra en todo lo que la nombra: reglas aprendidas, presupuestos, gastos
+ * fijos y plantillas (del mismo tipo). Los movimientos los cambia quien llama, que ya los eligió.
+ * Si ambas tenían presupuesto, el destino suma los dos límites: el gasto también se suma. Muta.
+ * @param {'gastos'|'ingresos'} clase
+ */
+export function unificarCategoria(datos, origen, destino, clase = 'gastos') {
+  if (!origen || !destino || origen === destino) return;
+  const tipo = clase === 'ingresos' ? 'income' : 'expense';
+  for (const r of datos.reglas ?? []) if (r.categoria === origen) r.categoria = destino;
+  for (const x of [...(datos.gastosFijos ?? []), ...(datos.plantillas ?? [])])
+    if (x.categoria === origen && (x.tipo ?? 'expense') === tipo) x.categoria = destino;
+  if (tipo !== 'expense') return;
+  const lista = datos.presupuestos ?? [];
+  const viejo = lista.find((p) => p.categoria === origen);
+  if (!viejo) return;
+  const existente = lista.find((p) => p.categoria === destino);
+  if (existente) {
+    existente.limite = aEntero(existente.limite) + aEntero(viejo.limite);
+    datos.presupuestos = lista.filter((p) => p !== viejo);
+  } else viejo.categoria = destino;
 }

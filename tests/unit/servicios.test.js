@@ -1355,3 +1355,21 @@ test('revisar pendiente: ni ingreso a tarjeta ni cargo a tarjeta cerrada', async
   assert.match(v('expense', 'tarjeta:z', '', '', cuentas, tarjetas), /cerrada/);
   assert.equal(v('expense', 'tarjeta:c', '', '', cuentas, tarjetas), '');
 });
+
+test('unificar categoría: el presupuesto, los fijos y las reglas siguen a la nueva', async () => {
+  const { unificarCategoria } = await import('../../js/services/categorizacion.js');
+  const datos = {
+    reglas: [{ comercio: 'EXITO', categoria: 'Mercado' }],
+    presupuestos: [
+      { categoria: 'Mercado', limite: 200000 },
+      { categoria: 'Alimentación', limite: 300000 },
+    ],
+    gastosFijos: [{ nombre: 'Canasta', tipo: 'expense', categoria: 'Mercado' }],
+    plantillas: [{ nombre: 'Pan', tipo: 'expense', categoria: 'Mercado' }],
+  };
+  unificarCategoria(datos, 'Mercado', 'Alimentación');
+  assert.deepEqual(datos.presupuestos, [{ categoria: 'Alimentación', limite: 500000 }]);
+  assert.equal(datos.gastosFijos[0].categoria, 'Alimentación');
+  assert.equal(datos.plantillas[0].categoria, 'Alimentación');
+  assert.equal(datos.reglas[0].categoria, 'Alimentación');
+});

@@ -3,6 +3,7 @@
  * detalle de pagos y unificación de categorías en lote.
  */
 
+import { unificarCategoria } from '../services/categorizacion.js';
 import { categoriaDe, cuenta, TIPOS_GASTO } from '../domain/movimientos.js';
 import { aEntero } from '../domain/money.js';
 import { h, montar, monto, campo, selector, vacio, irA, encabezado, seguro } from './dom.js';
@@ -335,11 +336,9 @@ export function crearAnalisisUI(ctx) {
         )
           return;
         for (const t of coinciden) t.category = destino;
-        if (Array.isArray(datos.reglas)) {
-          for (const r of datos.reglas) {
-            if (r.categoria === grupoActivo.nombre) r.categoria = destino;
-          }
-        }
+        // Reglas, presupuesto, fijos y plantillas siguen a la categoría: si no, el presupuesto
+        // quedaría en $0 gastado y los fijos volverían a crear la categoría vieja.
+        unificarCategoria(datos, grupoActivo.nombre, destino, clase);
         await ctx.guardar();
         etiquetaActiva = destino;
         editandoEtiqueta = '';
