@@ -601,3 +601,27 @@ test('editar un gasto de tarjeta a una cuenta: baja la cuenta, no la tarjeta, y 
   assert.equal(datos.comprasDiferidas.length, 0);
   assert.throws(() => cambiarMedioDePago(datos, { type: 'income' }, { tarjetaId: 'c' }));
 });
+
+test('pagar de más una tarjeta: el saldo a favor sigue en el patrimonio', () => {
+  const datos = {
+    accounts: [{ id: 'a', name: 'Banco', startBalance: 100000 }],
+    tarjetas: [{ id: 'c', alias: 'Visa', saldoInicial: 20000 }],
+    transactions: [
+      {
+        id: 'p',
+        type: 'pago_tarjeta',
+        amount: 50000,
+        date: '2026-12-01',
+        accountId: 'a',
+        tarjetaId: 'c',
+        estado: 'confirmado',
+      },
+    ],
+    pockets: [],
+    goals: [],
+    investments: [],
+    deudas: [],
+  };
+  assert.equal(patrimonio(datos).neto, 80000);
+  assert.equal(patrimonio(datos).desglose.aFavorTarjetas, 30000);
+});

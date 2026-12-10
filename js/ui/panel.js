@@ -51,7 +51,13 @@ import { crearSeccionReglas } from './reglas.js';
 export const VERSION_APP = '8.1.0';
 const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 // Colores de la composición del patrimonio (distintos entre sí también para daltonismo).
-const COLOR_ACTIVO = { cuentas: '#199E70', bolsillos: '#3987E5', metas: '#C98500', inversiones: '#8A63D2' };
+const COLOR_ACTIVO = {
+  cuentas: '#199E70',
+  bolsillos: '#3987E5',
+  metas: '#C98500',
+  inversiones: '#8A63D2',
+  aFavorTarjetas: '#1A8FA6',
+};
 
 /** "en 3 días", "mañana", "hoy", "hace 2 días". */
 function textoDias(dias) {
@@ -318,7 +324,11 @@ export function crearPanelUI(ctx, ingesta) {
       ['bolsillos', 'Bolsillos'],
       ['metas', 'Abonos a metas'],
       ['inversiones', 'CDT'],
-    ].filter(([k]) => p.desglose[k] > 0);
+      ['aFavorTarjetas', 'Saldo a favor en tarjetas'],
+    ].filter(([k]) => p.desglose[k] !== 0);
+    // La barra solo reparte lo positivo; la lista muestra todo lo que entra en el neto (un
+    // sobregiro en cuentas también).
+    const positivas = partes.filter(([k]) => p.desglose[k] > 0);
     const pasivo = (nombre, valor) =>
       valor > 0
         ? h('div', { class: 'desglose-fila pasivo' }, h('span', {}, nombre), montoFlujo(-valor))
@@ -351,11 +361,11 @@ export function crearPanelUI(ctx, ingesta) {
               `${formatearConSigno(cambio)} frente al cierre de ${MESES_CORTOS[Number(resumenPat.mesPrevio.slice(5, 7)) - 1]}`,
             )
           : null,
-        partes.length
+        positivas.length
           ? h(
               'div',
               { class: 'composicion', role: 'img', 'aria-label': 'Composición de tus activos' },
-              partes.map(([k]) =>
+              positivas.map(([k]) =>
                 h('span', {
                   style: {
                     background: COLOR_ACTIVO[k],

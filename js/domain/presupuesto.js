@@ -144,19 +144,20 @@ export function patrimonio(datos, { corte } = {}) {
   const inversiones = sumar(
     (datos.investments || []).map((i) => aEntero(i.amount) + saldoRecurso(tx, 'investment', i.id)),
   );
-  const tarjetas = sumar(
-    // Una tarjeta cerrada que aún debe sigue siendo pasivo (con saldo 0 no suma nada).
-    (datos.tarjetas || []).map((t) => Math.max(0, saldoTarjeta(t, tx))),
-  );
+  const saldosTarjetas = (datos.tarjetas || []).map((t) => saldoTarjeta(t, tx));
+  // Una tarjeta cerrada que aún debe sigue siendo pasivo (con saldo 0 no suma nada).
+  const tarjetas = sumar(saldosTarjetas.map((s) => Math.max(0, s)));
+  // Pagar de más deja saldo a favor: es dinero del usuario en el banco, un activo.
+  const aFavorTarjetas = sumar(saldosTarjetas.map((s) => Math.max(0, -s)));
   // Otras deudas y préstamos de Amortización: la misma lista del simulador y la carga de deuda.
   const otrasDeudas = sumar(deudasDelUsuario(datos).map((d) => d.saldo));
-  const activos = cuentas + bolsillos + metas + inversiones;
+  const activos = cuentas + bolsillos + metas + inversiones + aFavorTarjetas;
   const pasivos = tarjetas + otrasDeudas;
   return {
     activos,
     pasivos,
     neto: activos - pasivos,
-    desglose: { cuentas, bolsillos, metas, inversiones, tarjetas, otrasDeudas },
+    desglose: { cuentas, bolsillos, metas, inversiones, aFavorTarjetas, tarjetas, otrasDeudas },
   };
 }
 
