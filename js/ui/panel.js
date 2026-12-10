@@ -191,7 +191,7 @@ export function crearPanelUI(ctx, ingesta) {
       heroNumero.classList.toggle('negativo', gasto.porDia === 0);
       const confianza = document.getElementById('heroConfianza');
       confianza.hidden = gasto.porDia == null || gasto.confiable;
-      confianza.textContent = gasto.confiable ? '' : 'Puede ser menor de lo real: mira los avisos en Hoy.';
+      confianza.textContent = gasto.confiable ? '' : 'Puede no ser exacto: mira los avisos en Hoy.';
     }
 
     const tarjetaHoy =
