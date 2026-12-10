@@ -57,6 +57,8 @@ export function tablasPowerBi(datos, hoy) {
     // Bolsillo, meta o CDT al que va o del que sale el dinero (`pocket:id`, `goal:id`, `investment:id`).
     recurso: t.targetType && t.targetId ? `${t.targetType}:${t.targetId}` : '',
     deuda_id: t.deudaId ?? '',
+    // Une las dos patas de un traslado (salida de la cuenta y entrada al bolsillo, meta o CDT).
+    traslado_id: t.transferencia_id ?? '',
   }));
   // Saldos al día de hoy, los mismos de la app: lo programado a futuro todavía no ocurrió.
   const alDia = movimientosHasta(tx, hoy);

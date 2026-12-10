@@ -14,6 +14,7 @@ const columnas = {
   tarjetaCol: /^tarjeta_id$/,
   recurso: /^recurso$/,
   deudaId: /^deuda_id$/,
+  trasladoId: /^traslado_id$/,
   cuotas: /\b(cuotas?|plazo|nro\.? cuotas?|numero de cuotas)\b/,
   debito: /\b(debito|cargo|salida|retiro)s?\b/,
   credito: /\b(credito|abono|entrada|deposito)s?\b/,
@@ -381,7 +382,7 @@ function columnasPropias(registro, c) {
   const hora = c.hora >= 0 ? String(registro[c.hora] ?? '').trim() : '';
   const leer = (col) => (c[col] >= 0 ? String(registro[c[col]] ?? '').trim() : '');
   const destino = Object.fromEntries(
-    ['cuentaId', 'cuentaDestinoId', 'tarjetaCol', 'recurso', 'deudaId'].flatMap((k) =>
+    ['cuentaId', 'cuentaDestinoId', 'tarjetaCol', 'recurso', 'deudaId', 'trasladoId'].flatMap((k) =>
       leer(k) ? [[k, leer(k)]] : [],
     ),
   );
@@ -560,6 +561,7 @@ function destinoDeFila(f, datos, accountId, tarjetaId) {
   if (listas[tipoRec] && existe(listas[tipoRec], idRec))
     Object.assign(extra, { targetType: tipoRec, targetId: idRec });
   if (existe(datos.deudas, p.deudaId)) extra.deudaId = p.deudaId;
+  if (extra.targetType && p.trasladoId) extra.transferencia_id = p.trasladoId;
   return cuenta || tarjeta
     ? { accountId: cuenta, tarjetaId: tarjeta, extra }
     : { accountId, tarjetaId, extra };

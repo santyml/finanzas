@@ -59,6 +59,7 @@ test('encabezados acentuados y compuestos, alias y columnas ausentes', () => {
       tarjetaCol: -1,
       recurso: -1,
       deudaId: -1,
+      trasladoId: -1,
     },
   );
   for (const texto of ['Descripción;Importe', 'Fecha;Detalle', '', 'sólo metadatos']) {
@@ -837,4 +838,45 @@ test('XLSX con otra hoja con datos: se avisa cuál queda sin importar', async ()
     ['xl/worksheets/sheet3.xml', hoja([])],
   ]);
   assert.deepEqual(await otrasHojasConDatos(zip), ['sheet2']);
+});
+
+test('ida y vuelta: las dos patas de un traslado a un bolsillo siguen unidas', async () => {
+  const { tablasPowerBi, archivosCsv } = await import('../../js/services/exportacion.js');
+  const base = () => ({ accounts: [{ id: 'b' }], pockets: [{ id: 'p' }], tarjetas: [], reglas: [] });
+  const original = {
+    ...base(),
+    transactions: [
+      {
+        id: 'o',
+        type: 'transfer_out',
+        amount: 70000,
+        date: '2026-11-20',
+        accountId: 'b',
+        targetType: 'pocket',
+        targetId: 'p',
+        transferencia_id: 'tr1',
+        estado: 'confirmado',
+      },
+      {
+        id: 'i',
+        type: 'transfer_in',
+        amount: 70000,
+        date: '2026-11-20',
+        targetType: 'pocket',
+        targetId: 'p',
+        transferencia_id: 'tr1',
+        estado: 'confirmado',
+      },
+    ],
+  };
+  const csv = archivosCsv({ movimientos: tablasPowerBi(original, '2026-12-10').movimientos })[
+    'movimientos.csv'
+  ];
+  const destino = { ...base(), transactions: [] };
+  const analisis = analizarExtractoCsv(csv, destino, { accountId: 'b', invertirSigno: false });
+  let n = 0;
+  importarFilasCsv(analisis.filas, destino, { accountId: 'b', nuevoId: () => `n${++n}` });
+  const ids = destino.transactions.map((t) => t.transferencia_id);
+  assert.equal(ids.length, 2);
+  assert.ok(ids[0] && ids[0] === ids[1]);
 });
