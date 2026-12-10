@@ -625,3 +625,60 @@ test('pagar de más una tarjeta: el saldo a favor sigue en el patrimonio', () =>
   assert.equal(patrimonio(datos).neto, 80000);
   assert.equal(patrimonio(datos).desglose.aFavorTarjetas, 30000);
 });
+
+test('proyección: un traslado futuro a un bolsillo no es un pago y un cobro recurrente ya registrado a futuro no se duplica', () => {
+  const tx = [];
+  for (const m of ['09', '10', '11'])
+    tx.push({
+      id: `r${m}`,
+      type: 'expense',
+      amount: 80000,
+      date: `2026-${m}-05`,
+      comercio: 'INTERNET',
+      accountId: 'a',
+      estado: 'confirmado',
+    });
+  tx.push({
+    id: 'rf',
+    type: 'expense',
+    amount: 80000,
+    date: '2027-01-05',
+    comercio: 'INTERNET',
+    accountId: 'a',
+    estado: 'confirmado',
+  });
+  tx.push({
+    id: 'o',
+    type: 'transfer_out',
+    amount: 100000,
+    date: '2026-12-28',
+    accountId: 'a',
+    targetType: 'pocket',
+    targetId: 'p',
+    transferencia_id: 'tr',
+    estado: 'confirmado',
+  });
+  tx.push({
+    id: 'i',
+    type: 'transfer_in',
+    amount: 100000,
+    date: '2026-12-28',
+    targetType: 'pocket',
+    targetId: 'p',
+    transferencia_id: 'tr',
+    estado: 'confirmado',
+  });
+  const datos = {
+    accounts: [{ id: 'a', name: 'Banco', startBalance: 1000000 }],
+    pockets: [{ id: 'p', name: 'Viaje', startBalance: 0 }],
+    goals: [],
+    investments: [],
+    tarjetas: [],
+    deudas: [],
+    gastosFijos: [],
+    transactions: tx,
+  };
+  const ev = eventosProyeccion(datos, '2026-12-20', '2027-01-31');
+  assert.equal(ev.filter((e) => e.fecha === '2026-12-28').length, 0);
+  assert.equal(ev.filter((e) => e.fecha === '2027-01-05').length, 1);
+});

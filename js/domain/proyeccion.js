@@ -231,10 +231,17 @@ export function eventosProyeccion(datos, hoy, fin) {
           ? -aEntero(t.amount)
           : 0
       : 0);
+  // Las dos patas de un traslado (cuenta → bolsillo) se suman antes: juntas no mueven la caja.
+  const programados = new Map();
   for (const t of tx) {
     const fecha = String(t.date).slice(0, 10);
     if (!cuenta(t) || fecha <= hoy) continue;
-    const efecto = enCaja(t);
+    const clave = t.transferencia_id ? `tr:${t.transferencia_id}` : `id:${t.id}`;
+    const g = programados.get(clave) ?? { fecha, t, efecto: 0 };
+    g.efecto += enCaja(t);
+    programados.set(clave, g);
+  }
+  for (const { fecha, t, efecto } of programados.values())
     if (efecto)
       agregar({
         fecha,
@@ -244,7 +251,6 @@ export function eventosProyeccion(datos, hoy, fin) {
         entra: efecto > 0,
         detalle: 'ya registrado con fecha futura',
       });
-  }
 
   // Un ingreso fijo (p. ej. "Salario") y la nómina que la app detecta en los movimientos son el
   // mismo dinero: se proyecta una sola vez, como fijo. Se emparejan por nombre o por día (±3) y
@@ -318,7 +324,8 @@ export function eventosProyeccion(datos, hoy, fin) {
     );
   for (const r of recurrentes) {
     for (const mes of meses) {
-      if (mes === mesActual && cobradoEn(r.comercio, mes)) continue;
+      // Ya cobrado ese mes, o registrado con fecha futura (entonces ya es un evento programado).
+      if (cobradoEn(r.comercio, mes)) continue;
       const fecha = diaDelMes(mes, r.dia);
       // El de este mes cuyo día ya pasó todavía no llega: sigue por salir.
       const vencido = mes === mesActual && fecha < hoy;
