@@ -2,7 +2,7 @@
 
 import { aEntero, sumar } from './money.js';
 import { sumarMeses, diaDelMes, diasEntre } from './fechas.js';
-import { tasaMensual, amortizacion } from './tarjetas.js';
+import { tasaMensual, amortizacionDiferida } from './tarjetas.js';
 import { cuenta, saldoDeuda } from './movimientos.js';
 
 const MAX_MESES = 600;
@@ -115,13 +115,20 @@ export function flujoCaja({
   ingresoMensual = 0,
   recurrentes = [],
   diferidas = [],
+  cuotasPorMes = [],
   primerMes = null,
 }) {
   const salida = [];
   for (let k = 0; k < meses; k++) {
-    let cuotas = 0;
+    let cuotas = aEntero(cuotasPorMes[k] ?? 0);
     for (const c of diferidas) {
-      const { tabla } = amortizacion(c.montoOriginal, c.nCuotas, c.tasaEA);
+      let tabla;
+      try {
+        // Tasa vacía = 0 y una sola cuota sin interés, como en el resto de la app.
+        ({ tabla } = amortizacionDiferida(c));
+      } catch {
+        continue;
+      }
       const desfase = Math.max(0, Number(c.desfase) || 0);
       if (k < desfase) continue;
       const fila = tabla[(c.cuotasCausadas ?? c.cuotasPagadas ?? 0) + k - desfase];

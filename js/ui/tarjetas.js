@@ -23,7 +23,7 @@ import {
   utilizacion,
   proximasFechas,
   cortePorPagar,
-  limiteDePago,
+  cuotasTarjetasPorMes,
   alertasTarjeta,
   estadoDiferida,
   cuotasAdelantadas,
@@ -848,10 +848,6 @@ export function crearTarjetasUI(ctx) {
     return vista;
   }
 
-  /** Meses de `AAAA-MM` a `AAAA-MM`. */
-  const mesesEntre = (a, b) =>
-    (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + Number(b.slice(5, 7)) - Number(a.slice(5, 7));
-
   function vistaFlujo() {
     const datos = ctx.datos();
     const hoy = diaBogota().slice(0, 7);
@@ -887,29 +883,20 @@ export function crearTarjetasUI(ctx) {
       ingresos: ingresoEsperadoDelMes(datos.transactions, hoy),
       recurrentes: cobrosFijosDelMes(datos, diaBogota()).total + deudasMes,
     };
-    // Las cuotas que faltan se cuentan desde las ya facturadas (causadas), no desde "+1 cuota".
+    // Cuotas de tarjeta: las mismas de Próximos pagos, en el mes de la fecha límite que las cobra
+    // (sin las de una tarjeta saldada ni las de un extracto ya pagado). Una tarjeta sin día de corte
+    // no tiene calendario: sus cuotas se cuentan desde las ya facturadas.
+    const sinCorte = new Set(datos.tarjetas.filter((t) => !t.diaCorte).map((t) => t.id));
     const filas = flujoCaja({
       mesInicio: hoy,
       meses: 6,
       ingresoMensual,
       primerMes,
       recurrentes: fijos,
-      diferidas: datos.comprasDiferidas.map((c) => {
-        // Cada cuota se paga en la fecha límite del corte que la factura. Si el extracto anterior
-        // aún no vence, su cuota (la última causada) es la de ese mes; si no, la próxima se
-        // factura en el próximo corte y puede vencer el mes siguiente.
-        const causadas = cuotasCausadasDe(c, datos.transactions);
-        const tarjeta = datos.tarjetas.find((t) => t.id === c.tarjetaId);
-        if (!tarjeta?.diaCorte) return { ...c, cuotasCausadas: causadas };
-        const f = proximasFechas(tarjeta, diaBogota());
-        const delAnterior = causadas > 0 && f.limitePago < limiteDePago(tarjeta, f.corte);
-        const vence = delAnterior ? f.limitePago : limiteDePago(tarjeta, f.corte);
-        return {
-          ...c,
-          cuotasCausadas: delAnterior ? causadas - 1 : causadas,
-          desfase: Math.max(0, mesesEntre(hoy, vence.slice(0, 7))),
-        };
-      }),
+      cuotasPorMes: cuotasTarjetasPorMes(datos, diaBogota(), 6),
+      diferidas: datos.comprasDiferidas
+        .filter((c) => sinCorte.has(c.tarjetaId))
+        .map((c) => ({ ...c, cuotasCausadas: cuotasCausadasDe(c, datos.transactions) })),
     });
     return h(
       'div',

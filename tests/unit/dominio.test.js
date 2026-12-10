@@ -1130,3 +1130,72 @@ test('fijo: un pago con otro texto, mismo monto y cuenta, días antes, ya lo cub
   assert.equal(estadoFijoEnMes([{ ...tx[0], accountId: 'b' }], fijo, '2026-12').registrado, false);
   assert.equal(estadoFijoEnMes([{ ...tx[0], date: '2026-12-20' }], fijo, '2026-12').registrado, false);
 });
+
+function tarjetaConCuotas({ pagado = 0, tasaEA = 0 } = {}) {
+  const tarjeta = { id: 'v', diaCorte: 15, diaLimitePago: 30, tasaEA, saldoInicial: 0, estado: 'activa' };
+  const transactions = [
+    { id: 'g', type: 'expense', amount: 600000, date: '2026-12-01', tarjetaId: 'v', estado: 'confirmado' },
+  ];
+  if (pagado)
+    transactions.push({
+      id: 'p',
+      type: 'pago_tarjeta',
+      amount: pagado,
+      date: '2026-12-05',
+      tarjetaId: 'v',
+      accountId: 'a',
+      estado: 'confirmado',
+    });
+  return {
+    tarjeta,
+    datos: {
+      tarjetas: [tarjeta],
+      ciclos: [],
+      comprasDiferidas: [
+        {
+          id: 'd',
+          tarjetaId: 'v',
+          movimientoId: 'g',
+          montoOriginal: 600000,
+          nCuotas: 3,
+          tasaEA,
+          cuotasPagadas: 0,
+        },
+      ],
+      transactions,
+    },
+  };
+}
+
+test('tarjeta pagada en su total: no quedan cuotas por pagar', async () => {
+  const { pagosEsperadosTarjeta, minimoTarjeta } = await import('../../js/domain/tarjetas.js');
+  const { tarjeta, datos } = tarjetaConCuotas({ pagado: 600000 });
+  assert.deepEqual(pagosEsperadosTarjeta(tarjeta, datos, '2026-12-10'), []);
+  assert.equal(minimoTarjeta(tarjeta, datos, '2026-12-10'), 0);
+});
+
+test('tarjeta con abono mayor que el resto: las cuotas no pasan de lo que se debe', async () => {
+  const { pagosEsperadosTarjeta } = await import('../../js/domain/tarjetas.js');
+  const { tarjeta, datos } = tarjetaConCuotas({ pagado: 500000 });
+  const total = pagosEsperadosTarjeta(tarjeta, datos, '2026-12-10').reduce((s, p) => s + p.monto, 0);
+  assert.equal(total, 100000);
+});
+
+test('compromisos por mes: las cuotas de tarjeta caen en el mes de su fecha límite, como en Próximos pagos', async () => {
+  const { cuotasTarjetasPorMes } = await import('../../js/domain/tarjetas.js');
+  const { datos } = tarjetaConCuotas();
+  // Corte 15 dic → límite 30 dic: la primera cuota es de diciembre, aunque no se haya causado.
+  assert.deepEqual(cuotasTarjetasPorMes(datos, '2026-12-10', 4), [200000, 200000, 200000, 0]);
+  const pagada = tarjetaConCuotas({ pagado: 600000 }).datos;
+  assert.deepEqual(cuotasTarjetasPorMes(pagada, '2026-12-10', 4), [0, 0, 0, 0]);
+});
+
+test('flujo de caja: una compra a cuotas de una tarjeta sin tasa no rompe la estrategia', async () => {
+  const { flujoCaja } = await import('../../js/domain/deudas.js');
+  const filas = flujoCaja({
+    mesInicio: '2026-12',
+    meses: 2,
+    diferidas: [{ montoOriginal: 600000, nCuotas: 3, tasaEA: undefined }],
+  });
+  assert.equal(filas[0].cuotas, 200000);
+});

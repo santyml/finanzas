@@ -297,6 +297,8 @@ export function pagosEsperadosTarjeta(tarjeta, datos, hoy = diaBogota(), fin = n
   const i = tasaMensual(Number(tarjeta.tasaEA) || 0);
   // La deuda de hoy (como "Debes hoy"): un pago con fecha futura entra en su fecha.
   const saldo = saldoTarjeta(tarjeta, movimientosHasta(tx, hoy));
+  // Sin deuda (p. ej. pagó el total, cuotas incluidas) no hay nada por pagar.
+  if (saldo <= 0) return [];
   let { corte, limitePago } = cortePorPagar(tarjeta, hoy);
   // Plan de cada diferida viva. Las cuotas de cortes anteriores al que se va a pagar ya salieron
   // en extractos pasados: si se pagaron, el pago ya bajó el saldo; si no, siguen en el resto.
@@ -322,6 +324,8 @@ export function pagosEsperadosTarjeta(tarjeta, datos, hoy = diaBogota(), fin = n
     }
   }
   let resto = Math.max(0, saldo - deDiferidas);
+  // Si se abonó más que el resto, las cuotas que faltan no pasan de lo que se debe hoy.
+  let topeCuotas = saldo < deDiferidas ? saldo : Infinity;
   const pagos = [];
   for (let vuelta = 0; vuelta < 600; vuelta++) {
     if (fin && limitePago > fin) break;
@@ -335,6 +339,9 @@ export function pagosEsperadosTarjeta(tarjeta, datos, hoy = diaBogota(), fin = n
       }
       if (p.pagadas < p.tabla.length && p.cortes[p.tabla.length - 1] > corte) quedan = true;
     }
+    cuotas = Math.min(cuotas, topeCuotas);
+    topeCuotas -= cuotas;
+    if (topeCuotas <= 0) quedan = false;
     const estimado = resto > 0 ? pagoMinimoEstimado(resto, Number(tarjeta.tasaEA) || 0) : 0;
     let monto = cuotas + estimado;
     let fuente = 'estimado';
@@ -453,4 +460,26 @@ export function guardarExtractoTarjeta(datos, tarjeta, campos, nuevoId) {
       fuentes: [],
     });
   return { ciclo, nuevo };
+}
+
+/**
+ * Cuotas de compras diferidas que vencen en cada mes, desde el de `hoy`: las mismas de Próximos
+ * pagos (pagosEsperadosTarjeta), por la fecha límite del corte que las factura. Un ciclo ya pagado
+ * no suma; con extracto, no pasa de su mínimo pendiente.
+ * @returns {number[]} `meses` montos, el primero del mes en curso.
+ */
+export function cuotasTarjetasPorMes(datos, hoy = diaBogota(), meses = 6) {
+  const mes0 = hoy.slice(0, 7);
+  const fin = diaDelMes(sumarMeses(mes0, meses - 1), 31);
+  const salida = Array(meses).fill(0);
+  for (const tarjeta of datos.tarjetas || []) {
+    if (!tarjeta.diaCorte) continue;
+    for (const p of pagosEsperadosTarjeta(tarjeta, datos, hoy, fin)) {
+      const [a1, m1] = mes0.split('-').map(Number);
+      const [a2, m2] = p.limitePago.slice(0, 7).split('-').map(Number);
+      const k = (a2 - a1) * 12 + (m2 - m1);
+      if (k >= 0 && k < meses) salida[k] += Math.min(p.cuotas, p.monto);
+    }
+  }
+  return salida;
 }
