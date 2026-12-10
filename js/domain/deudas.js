@@ -289,15 +289,16 @@ export function simularAbonoCapital({
     base,
     saldoTrasAbono,
     reducirPlazo: {
-      cuotaNueva: base.cuotaMensual + extraMes,
+      // Saldado con el abono, ya no hay cuota.
+      cuotaNueva: saldoTrasAbono > 0 ? base.cuotaMensual + extraMes : 0,
       cuotasNuevas: meses1,
       cuotasAhorradas: Math.max(0, nRest - meses1),
       interesesNuevos: int1,
       interesesAhorrados: Math.max(0, base.interesesRestantes - int1),
     },
     reducirCuota: {
-      cuotaNueva: cuotaNueva2,
-      ahorroMensualCuota: Math.max(0, base.cuotaMensual - cuotaNueva2),
+      cuotaNueva: saldoTrasAbono > 0 ? cuotaNueva2 : 0,
+      ahorroMensualCuota: Math.max(0, base.cuotaMensual - (saldoTrasAbono > 0 ? cuotaNueva2 : 0)),
       cuotasNuevas: saldoTrasAbono > 0 ? nRest : 0,
       interesesNuevos: int2,
       interesesAhorrados: Math.max(0, base.interesesRestantes - int2),

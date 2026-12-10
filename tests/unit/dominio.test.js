@@ -802,3 +802,17 @@ test('recurrentes: una suscripción sin cobros desde hace meses ya no se proyect
   hist.push(tx({ type: 'expense', category: 'Ropa', amount: 80000, date: '2026-12-25' }));
   assert.equal(ritmoCategorias(hist, '2026-12-10').length, 0);
 });
+
+test('amortización: un abono que salda el préstamo deja la cuota en cero', async () => {
+  const { simularAbonoCapital } = await import('../../js/domain/deudas.js');
+  const r = simularAbonoCapital({
+    montoInicial: 100000,
+    plazoMeses: 2,
+    tasaMV: 0,
+    cuotasPagadas: 0,
+    abonoUnico: 100000,
+  });
+  assert.equal(r.reducirPlazo.cuotasNuevas, 0);
+  assert.equal(r.reducirPlazo.cuotaNueva, 0);
+  assert.equal(r.reducirCuota.cuotaNueva, 0);
+});
