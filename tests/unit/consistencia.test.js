@@ -966,3 +966,31 @@ test('proyección: un pago de tarjeta programado cubre el mínimo de ese vencimi
   const salidas = ev.filter((e) => !e.entra).reduce((s, e) => s + e.monto, 0);
   assert.equal(salidas, 100000);
 });
+
+test('proyección: un fijo "Nómina" no reemplaza las dos quincenas detectadas', async () => {
+  const { eventosProyeccion } = await import('../../js/domain/proyeccion.js');
+  const tx = [];
+  for (const mes of ['2026-09', '2026-10', '2026-11'])
+    for (const dia of ['15', '30'])
+      tx.push({
+        id: `${mes}-${dia}`,
+        type: 'income',
+        amount: 1000000,
+        date: `${mes}-${dia}`,
+        comercio: 'Nómina',
+        accountId: 'a',
+        estado: 'confirmado',
+      });
+  const datos = {
+    accounts: [{ id: 'a', startBalance: 0 }],
+    tarjetas: [],
+    comprasDiferidas: [],
+    gastosFijos: [
+      { id: 'f', nombre: 'Nómina', tipo: 'income', monto: 1000000, diaMes: 15, accountId: 'a', activo: true },
+    ],
+    transactions: tx,
+  };
+  const ev = eventosProyeccion(datos, '2026-12-01', '2026-12-31');
+  const entra = ev.filter((e) => e.entra).reduce((s, e) => s + e.monto, 0);
+  assert.equal(entra, 2000000);
+});

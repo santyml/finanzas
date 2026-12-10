@@ -256,16 +256,26 @@ export function eventosProyeccion(datos, hoy, fin) {
   // mismo dinero: se proyecta una sola vez, como fijo. Se emparejan por nombre o por día (±3) y
   // monto (±20 %); y el fijo de un mes en que esa nómina ya llegó no se vuelve a esperar.
   const fijosIngreso = (datos.gastosFijos ?? []).filter((f) => f.activo !== false && f.tipo === 'income');
+  // Cada fijo se empareja con una sola recurrencia (la de día más cercano): dos quincenas de la
+  // misma "Nómina" no se reemplazan con un único fijo.
+  const coincide = (f, ing) =>
+    [f.nombre, f.comercio].some((n) => n && normalizarComercio(n) === ing.fuente) ||
+    (Math.abs(Number(f.diaMes) - ing.dia) <= TOLERANCIA_DIAS &&
+      Math.abs(aEntero(f.monto) - ing.monto) <= aEntero(f.monto) * 0.2);
   const ingresosDetectados = detectarIngresosRecurrentes(tx, mesActual).map((ing) => ({
     ...ing,
-    fijo:
-      fijosIngreso.find(
-        (f) =>
-          [f.nombre, f.comercio].some((n) => n && normalizarComercio(n) === ing.fuente) ||
-          (Math.abs(Number(f.diaMes) - ing.dia) <= TOLERANCIA_DIAS &&
-            Math.abs(aEntero(f.monto) - ing.monto) <= aEntero(f.monto) * 0.2),
-      ) ?? null,
+    fijo: null,
   }));
+  const pares = [];
+  for (const ing of ingresosDetectados)
+    for (const f of fijosIngreso)
+      if (coincide(f, ing)) pares.push({ ing, f, d: Math.abs(Number(f.diaMes) - ing.dia) });
+  const fijosUsados = new Set();
+  for (const { ing, f } of pares.sort((a, b) => a.d - b.d)) {
+    if (ing.fijo || fijosUsados.has(f)) continue;
+    ing.fijo = f;
+    fijosUsados.add(f);
+  }
   const recibidoEn = (ing, fecha) =>
     tx.some(
       (t) =>
