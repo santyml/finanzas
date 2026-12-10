@@ -250,7 +250,7 @@ export const estaCifrado = (obj) => obj?.formato === 'finanzas-cifrado-v1';
 
 /** Descifra; una clave incorrecta produce un error comprensible. */
 export async function descifrar(paquete, clave) {
-  if (typeof clave !== 'string' || !clave) throw new Error('Falta la clave para descifrar la copia');
+  if (typeof clave !== 'string' || !clave) throw new Error('Esta copia está cifrada: escribe su clave en «Clave de la copia» y vuelve a restaurar');
   if (
     !estaCifrado(paquete) ||
     !['sal', 'iv', 'datos'].every(

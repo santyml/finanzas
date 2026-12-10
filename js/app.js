@@ -547,7 +547,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     if(type==='account'){
       const acc = data.accounts.find(a=>a.id===id); if(!acc) return;
       const name = document.getElementById('editAccName').value.trim();
-      if(!name) return;
+      if(!name) { showToast('Escribe el nombre de la cuenta'); return; }
       const ultimos4 = document.getElementById('editAccUltimos4').value.trim();
       const ultimos4Debito = document.getElementById('editAccUltimos4Debito').value.trim();
       if((ultimos4 && !/^\d{4}$/.test(ultimos4)) || (ultimos4Debito && !/^\d{4}$/.test(ultimos4Debito))){ showToast('Escribe solo los últimos 4 dígitos'); return; }
@@ -561,7 +561,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     } else if(type==='pocket'){
       const p = data.pockets.find(x=>x.id===id); if(!p) return;
       const name = document.getElementById('editPocketName').value.trim();
-      if(!name) return;
+      if(!name) { showToast('Escribe el nombre del bolsillo'); return; }
       p.name = name;
       p.accountId = document.getElementById('editPocketAccount').value || null;
       p.startBalance = aEntero(parseFloat(document.getElementById('editPocketBalance').value)) || 0;
@@ -570,7 +570,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
       const g = data.goals.find(x=>x.id===id); if(!g) return;
       const name = document.getElementById('editGoalName').value.trim();
       const target = aEntero(parseFloat(document.getElementById('editGoalTarget').value));
-      if(!name || !target || target<=0) return;
+      if(!name || !target || target<=0) { showToast('Escribe el nombre y una meta mayor que cero'); return; }
       g.name = name;
       g.target = target;
       g.targetDate = document.getElementById('editGoalDate').value;
@@ -585,7 +585,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
       const rate = parseFloat(document.getElementById('editInvRate').value);
       const termMonths = parseInt(document.getElementById('editInvTerm').value);
       const startDate = document.getElementById('editInvStart').value;
-      if(!entity || !amount || amount<=0 || !rate || rate<0 || !termMonths || termMonths<=0 || !startDate) return;
+      if(!entity || !amount || amount<=0 || !rate || rate<0 || !termMonths || termMonths<=0 || !startDate) { showToast('Completa entidad, monto, tasa, plazo y fecha de inicio del CDT'); return; }
       inv.entity = entity; inv.amount = amount; inv.rate = rate; inv.termMonths = termMonths; inv.startDate = startDate;
 
     } else if(type==='transaction'){
@@ -593,7 +593,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
       const amount = aEntero(parseFloat(document.getElementById('editTxAmount').value));
       const date = document.getElementById('editTxDate').value;
       const note = document.getElementById('editTxNote').value.trim();
-      if(!amount || amount<=0 || !date) return;
+      if(!amount || amount<=0 || !date) { showToast('Escribe un monto mayor que cero y la fecha'); return; }
       // El monto que informó el banco sigue sirviendo para reconocer el mismo cobro en el extracto.
       if(amount!==t.amount && t.fuentes?.length) t.montoIngerido ??= t.amount;
       t.amount = amount; t.date = date; t.note = note;
@@ -707,7 +707,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     const name = document.getElementById('accName').value.trim();
     const type = document.getElementById('accType').value;
     const startBalance = aEntero(parseFloat(document.getElementById('accBalance').value)) || 0;
-    if(!name) return;
+    if(!name) { showToast('Escribe el nombre de la cuenta'); return; }
     const ultimos4 = document.getElementById('accUltimos4').value.trim();
     const ultimos4Debito = document.getElementById('accUltimos4Debito').value.trim();
     if((ultimos4 && !/^\d{4}$/.test(ultimos4)) || (ultimos4Debito && !/^\d{4}$/.test(ultimos4Debito))){ showToast('Escribe solo los últimos 4 dígitos'); return; }
@@ -733,7 +733,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
   async function registrarMovimiento(){
     const amountInput = document.getElementById('txAmount');
     const amount = aEntero(parseFloat(amountInput.value));
-    if(!amount || amount<=0) return;
+    if(!amount || amount<=0) { showToast('Escribe un monto mayor que cero'); return; }
     const category = document.getElementById('txCategory').value.trim() || 'Otros';
     const date = document.getElementById('txDate').value || hoyKey();
     const medio = document.getElementById('txAccount').value;
@@ -910,7 +910,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
           const accId = row.querySelector('.mini-acc-select').value;
           const input = row.querySelector('.mini-amt-input');
           const amt = aEntero(parseFloat(input.value));
-          if(!amt || amt<=0) return;
+          if(!amt || amt<=0) { showToast('Escribe un valor mayor que cero'); return; }
           const ok = await handleAbono(accId, amt, 'pocket', id);
           if(ok){ showToast('Abono registrado'); renderAll(); }
         });
@@ -918,7 +918,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
           const accId = row.querySelector('.mini-acc-select').value;
           const input = row.querySelector('.mini-amt-input');
           const amt = aEntero(parseFloat(input.value));
-          if(!amt || amt<=0) return;
+          if(!amt || amt<=0) { showToast('Escribe un valor mayor que cero'); return; }
           const ok = await handleRetiro(accId, amt, 'pocket', id);
           if(ok){ showToast('Retiro registrado'); renderAll(); }
         });
@@ -1274,7 +1274,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     const name=document.getElementById('pocketName').value.trim();
     const accountId=document.getElementById('pocketAccount').value;
     const startBalance=aEntero(parseFloat(document.getElementById('pocketBalance').value))||0;
-    if(!name || startBalance<0) return;
+    if(!name || startBalance<0) { showToast('Escribe el nombre del bolsillo (el saldo no puede ser negativo)'); return; }
     data.pockets.push({id:'p'+Date.now(),name,accountId,startBalance});
     await saveData();
     document.getElementById('pocketName').value='';
@@ -1332,14 +1332,14 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
         row.querySelector('.mini-abono-btn').addEventListener('click', async ()=>{
           const accId = row.querySelector('.mini-acc-select').value;
           const amt = aEntero(parseFloat(row.querySelector('.mini-amt-input').value));
-          if(!amt || amt<=0) return;
+          if(!amt || amt<=0) { showToast('Escribe un valor mayor que cero'); return; }
           const ok = await handleAbono(accId, amt, 'goal', id);
           if(ok){ showToast('Abono registrado'); renderAll(); }
         });
         row.querySelector('.mini-retiro-btn').addEventListener('click', async ()=>{
           const accId = row.querySelector('.mini-acc-select').value;
           const amt = aEntero(parseFloat(row.querySelector('.mini-amt-input').value));
-          if(!amt || amt<=0) return;
+          if(!amt || amt<=0) { showToast('Escribe un valor mayor que cero'); return; }
           const ok = await handleRetiro(accId, amt, 'goal', id);
           if(ok){ showToast('Retiro registrado'); renderAll(); }
         });
@@ -1356,7 +1356,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     const name = document.getElementById('goalName').value.trim();
     const target = aEntero(parseFloat(document.getElementById('goalTarget').value));
     const targetDate = document.getElementById('goalDate').value;
-    if(!name || !target || target<=0) return;
+    if(!name || !target || target<=0) { showToast('Escribe el nombre y una meta mayor que cero'); return; }
     const includeContributions=document.getElementById('goalIncludeContributions').checked;
     const pocketIds=Array.from(document.querySelectorAll('.goal-pocket-check:checked')).map(el=>el.value);
     const investmentIds=Array.from(document.querySelectorAll('.goal-investment-check:checked')).map(el=>el.value);
@@ -1455,14 +1455,14 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
         row.querySelector('.mini-abono-btn').addEventListener('click', async ()=>{
           const accId = row.querySelector('.mini-acc-select').value;
           const amt = aEntero(parseFloat(row.querySelector('.mini-amt-input').value));
-          if(!amt || amt<=0) return;
+          if(!amt || amt<=0) { showToast('Escribe un valor mayor que cero'); return; }
           const ok = await handleAbono(accId, amt, 'investment', id);
           if(ok){ showToast('Aporte registrado'); renderAll(); }
         });
         row.querySelector('.mini-retiro-btn').addEventListener('click', async ()=>{
           const accId = row.querySelector('.mini-acc-select').value;
           const amt = aEntero(parseFloat(row.querySelector('.mini-amt-input').value));
-          if(!amt || amt<=0) return;
+          if(!amt || amt<=0) { showToast('Escribe un valor mayor que cero'); return; }
           const ok = await handleRetiro(accId, amt, 'investment', id);
           if(ok){ showToast('Retiro registrado'); renderAll(); }
         });
@@ -1482,7 +1482,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     const rate = parseFloat(document.getElementById('invRate').value);
     const termMonths = parseInt(document.getElementById('invTerm').value);
     const startDate = document.getElementById('invStart').value || hoyKey();
-    if(!entity || !amount || amount<=0 || !rate || rate<0 || !termMonths || termMonths<=0) return;
+    if(!entity || !amount || amount<=0 || !rate || rate<0 || !termMonths || termMonths<=0) { showToast('Completa entidad, monto, tasa y plazo del CDT'); return; }
     data.investments.push({id:'i'+Date.now(), entity, amount, rate, termMonths, startDate});
     await saveData();
     document.getElementById('invEntity').value=''; document.getElementById('invAmount').value='';

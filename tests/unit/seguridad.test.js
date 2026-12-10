@@ -403,7 +403,7 @@ test('descifrado: iteraciones del paquete, valor por defecto y rechazo de manipu
   const sinIteraciones = await cifrar({ saldo: 8 }, clave);
   delete sinIteraciones.iteraciones;
   assert.deepEqual(await descifrar(sinIteraciones, clave), { saldo: 8 });
-  await assert.rejects(descifrar(paquete, ''), /Falta la clave/);
+  await assert.rejects(descifrar(paquete, ''), /escribe su clave/);
   await assert.rejects(descifrar(null, clave), /dañado/);
   for (const cambio of [
     { formato: 'otro' },
