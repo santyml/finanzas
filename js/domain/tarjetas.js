@@ -337,7 +337,14 @@ export function pagosEsperadosTarjeta(tarjeta, datos, hoy = diaBogota(), fin = n
     let fuente = 'estimado';
     if (vuelta === 0) {
       const ciclo = cicloVigente(datos.ciclos || [], tarjeta.id, hoy);
-      if (ciclo && ciclo.fechaLimitePago === limitePago) {
+      // El extracto manda sobre el día configurado: su corte identifica el ciclo (el banco puede
+      // correr el corte o el límite unos días) y su fecha límite es la del pago.
+      const mismoCiclo =
+        ciclo &&
+        (ciclo.fechaLimitePago === limitePago ||
+          (ciclo.fechaLimitePago >= hoy && Math.abs(diasEntre(ciclo.fechaCorte, corte)) <= 10));
+      if (mismoCiclo && ciclo.fechaLimitePago !== limitePago) limitePago = ciclo.fechaLimitePago;
+      if (mismoCiclo) {
         if (ciclo.pagado) {
           monto = 0;
           fuente = 'pagado';

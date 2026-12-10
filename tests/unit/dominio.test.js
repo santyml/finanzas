@@ -921,3 +921,29 @@ test('compra a cuotas dividida: borrar una parte baja el monto del plan al guard
   sincronizarTodasLasDiferidas(datos);
   assert.equal(datos.comprasDiferidas[0].montoOriginal, 700000);
 });
+
+test('tarjeta: el mínimo del extracto manda aunque su fecha límite no sea el día configurado', async () => {
+  const { pagoEsperadoCiclo } = await import('../../js/domain/tarjetas.js');
+  const tarjeta = { id: 'v', diaCorte: 5, diaLimitePago: 20, tasaEA: 0, saldoInicial: 0 };
+  const datos = {
+    tarjetas: [tarjeta],
+    comprasDiferidas: [],
+    ciclos: [
+      {
+        id: 'c',
+        tarjetaId: 'v',
+        fechaCorte: '2026-12-05',
+        fechaLimitePago: '2026-12-21',
+        pagoMinimo: 200000,
+        pagoTotal: 1000000,
+      },
+    ],
+    transactions: [
+      { id: 'g', type: 'expense', amount: 1000000, date: '2026-11-20', tarjetaId: 'v', estado: 'confirmado' },
+    ],
+  };
+  const p = pagoEsperadoCiclo(tarjeta, datos, '2026-12-10');
+  assert.equal(p.monto, 200000);
+  assert.equal(p.limitePago, '2026-12-21');
+  assert.equal(p.fuente, 'extracto');
+});
