@@ -1,8 +1,12 @@
-/** Pestaña Análisis: desglose mensual o anual por etiqueta, detalle de pagos y reetiquetado en lote. */
+/**
+ * Pestaña Análisis: alertas locales, desglose mensual o anual por etiqueta, detalle de pagos y
+ * reetiquetado en lote.
+ */
 
 import { h, montar, monto, campo, selector, vacio, encabezado, seguro } from './dom.js';
 import { CATEGORIAS_GASTO, CATEGORIAS_INGRESO } from '../domain/categorias.js';
 import { diaBogota } from '../domain/fechas.js';
+import { generarAlertas, descartar } from '../domain/alertas.js';
 
 const pl = (n, s, p) => `${n} ${Math.abs(n) === 1 ? s : p}`;
 const esGasto = (t) => t.type === 'expense' || t.type === 'interes' || t.type === 'cuota_manejo';
@@ -36,6 +40,66 @@ export function crearAnalisisUI(ctx) {
       g.movimientos.push(m);
     }
     return [...grupos.values()].sort((a, b) => b.total - a.total || a.nombre.localeCompare(b.nombre));
+  }
+
+  const ETIQUETA_SEVERIDAD = { alta: 'Importante', media: 'Revisar', baja: 'Para tener en cuenta' };
+
+  /** Texto con las cifras envueltas en `.monto`, para que el modo discreto las oculte. */
+  const conMontos = (texto) =>
+    texto
+      .split(/(-?\$\d{1,3}(?:\.\d{3})*)/)
+      .map((parte, i) => (i % 2 ? h('span', { class: 'monto' }, parte) : parte));
+
+  /** Tarjeta de alertas locales del mes en curso (no depende del mes elegido en el análisis). */
+  function tarjetaAlertas(datos) {
+    const alertas = generarAlertas(datos, diaBogota());
+    if (!alertas.length) return null;
+    const descartarAlerta = (id) =>
+      accion(async () => {
+        datos.settings ??= {};
+        datos.settings.alertasDescartadas = descartar(datos.settings.alertasDescartadas, id);
+        await ctx.guardar();
+        avisar('Alerta descartada. No volverá a aparecer.');
+        render();
+      });
+    return h(
+      'div',
+      { class: 'card alertas', role: 'region', 'aria-label': 'Alertas' },
+      encabezado('Alertas', pl(alertas.length, 'alerta', 'alertas')),
+      h(
+        'ul',
+        { class: 'alertas-lista' },
+        alertas.map((a) =>
+          h(
+            'li',
+            { class: `alerta alerta-${a.severidad}` },
+            h(
+              'div',
+              { class: 'alerta-cab' },
+              h('span', { class: 'alerta-severidad' }, ETIQUETA_SEVERIDAD[a.severidad]),
+              h('strong', { class: 'alerta-titulo' }, a.titulo),
+            ),
+            h('p', { class: 'alerta-texto' }, conMontos(a.texto)),
+            h('p', { class: 'alerta-accion nota' }, conMontos(a.accion)),
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'btn-ghost alerta-descartar',
+                'aria-label': `Descartar alerta: ${a.titulo}`,
+                onclick: descartarAlerta(a.id),
+              },
+              'Descartar',
+            ),
+          ),
+        ),
+      ),
+      h(
+        'p',
+        { class: 'nota' },
+        'Calculadas en tu dispositivo con tus propios movimientos; nada sale de aquí.',
+      ),
+    );
   }
 
   function render() {
@@ -123,6 +187,7 @@ export function crearAnalisisUI(ctx) {
     if (!grupos.length) {
       montar(
         contenedor,
+        tarjetaAlertas(datos),
         controles,
         vacio(
           'Sin movimientos en este periodo',
@@ -311,7 +376,7 @@ export function crearAnalisisUI(ctx) {
       ),
     );
 
-    montar(contenedor, controles, resumen, listaEtiquetas, detalleEtiqueta);
+    montar(contenedor, tarjetaAlertas(datos), controles, resumen, listaEtiquetas, detalleEtiqueta);
   }
 
   return { render };
