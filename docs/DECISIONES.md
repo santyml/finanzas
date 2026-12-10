@@ -19,3 +19,4 @@ Decisiones tomadas sin consultar porque la respuesta no era obvia. En cada una s
 13. **Registro rápido "en efectivo" sin cuenta de efectivo.** El gasto queda sin cuenta: suma al gasto del mes pero no baja ningún saldo. Antes se descontaba de la primera cuenta, que no fue de donde salió el dinero.
 14. **Retiros y traslados en "Aceptar todos".** Un traslado sin cuenta de destino (o con origen igual al destino) queda en Pendientes. Antes se convertía en gasto e inflaba el gasto del mes. Una compra a crédito sin tarjeta identificada también queda pendiente.
 15. **Restaurar.** Un archivo sin ningún campo de respaldo (por ejemplo `{}`) se rechaza: reemplazaría el libro por uno vacío.
+16. **Metas sin "Abonos manuales".** Si la meta ya tiene dinero abonado, ese dinero sigue contando en su avance, como en el patrimonio. Desmarcar la opción no lo esconde: solo deja de pedir abonos propios.

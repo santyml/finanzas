@@ -134,8 +134,11 @@ test('saldoMeta suma abonos propios, legacy, bolsillos y CDT asociados', () => {
     mov({ type: 'transfer_in', amount: 20000, date: '2026-09-05', targetType: 'pocket', targetId: 'p' }),
   ];
   assert.equal(saldoMeta(datosMeta(meta, tx), meta), 50000 + 200000 + 120000 + 1000000);
+  // Sin abonos manuales, el dinero que ya tiene la meta sigue contando (ver docs/DECISIONES.md).
   const sinPropios = { ...meta, includeContributions: false };
-  assert.equal(saldoMeta(datosMeta(sinPropios, tx), sinPropios), 1120000);
+  assert.equal(saldoMeta(datosMeta(sinPropios, tx), sinPropios), 1370000);
+  const vacia = { ...sinPropios, contributions: [] };
+  assert.equal(saldoMeta(datosMeta(vacia, tx.slice(2)), vacia), 1120000);
 });
 
 test('ritmoMeta promedia los últimos meses completos, sin el actual', () => {
