@@ -1199,3 +1199,12 @@ test('flujo de caja: una compra a cuotas de una tarjeta sin tasa no rompe la est
   });
   assert.equal(filas[0].cuotas, 200000);
 });
+
+test('mínimo de tarjeta: una compra a cuotas antes de su primer corte usa su primera cuota', async () => {
+  const { minimoTarjeta } = await import('../../js/domain/tarjetas.js');
+  const { tarjeta, datos } = tarjetaConCuotas();
+  tarjeta.diaCorte = 25;
+  tarjeta.diaLimitePago = 10;
+  // Hoy 5 dic: el límite del 10 dic es del corte de noviembre (sin la compra); la cuota vence el 10 ene.
+  assert.equal(minimoTarjeta(tarjeta, datos, '2026-12-05'), 200000);
+});

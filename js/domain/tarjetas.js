@@ -401,6 +401,12 @@ export function pagoEsperadoCiclo(tarjeta, datos, hoy = diaBogota()) {
 export function minimoTarjeta(tarjeta, datos, hoy = diaBogota()) {
   const esperado = pagoEsperadoCiclo(tarjeta, datos, hoy);
   if (esperado.monto > 0) return esperado.monto;
+  // Este límite no cobra nada (la cuota de una compra nueva se factura en el próximo corte): el
+  // mínimo del mes es el siguiente pago esperado, no un 5 % del saldo.
+  if (esperado.fuente !== 'pagado') {
+    const siguiente = pagosEsperadosTarjeta(tarjeta, datos, hoy).find((p) => p.monto > 0);
+    if (siguiente) return siguiente.monto;
+  }
   const saldo = Math.max(0, saldoTarjeta(tarjeta, movimientosHasta(datos.transactions || [], hoy)));
   return pagoMinimoEstimado(saldo, tarjeta.tasaEA || 0);
 }
