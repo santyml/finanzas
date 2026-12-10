@@ -1,13 +1,17 @@
 import { diaBogota, diasEntre, sumarDias } from './fechas.js';
 import { aEntero } from './money.js';
-import { cuenta, saldoCuenta, TIPOS_GASTO } from './movimientos.js';
+import { cuenta, saldoCuenta, TIPOS_GASTO, movimientosHasta } from './movimientos.js';
 
 export function calcularCuadreCuenta(datos, accountId, saldoReal, { fecha } = {}) {
   const cuentaObj = datos.accounts?.find((a) => a.id === accountId);
   if (!cuentaObj) throw new Error('La cuenta no existe');
   if (!Number.isFinite(Number(saldoReal))) throw new Error('El saldo real debe ser finito');
   const real = aEntero(saldoReal);
-  const saldoActual = saldoCuenta(cuentaObj, datos.transactions ?? []);
+  // El saldo a la fecha del cuadre (hoy): lo programado a futuro no está en el banco todavía.
+  const saldoActual = saldoCuenta(
+    cuentaObj,
+    movimientosHasta(datos.transactions ?? [], fecha ?? diaBogota()),
+  );
   const diferencia = real - saldoActual;
   return {
     necesario: diferencia !== 0,

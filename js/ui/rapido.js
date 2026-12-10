@@ -4,9 +4,9 @@ import { h, montar, campo, entradaMonto, selector, vacio, encabezado, seguro, de
 import { icono } from './iconos.js';
 import { aEntero, formatear, formatearConSigno } from '../domain/money.js';
 import { diaBogota } from '../domain/fechas.js';
-import { saldoCuenta } from '../domain/movimientos.js';
+import { saldoCuenta, movimientosHasta } from '../domain/movimientos.js';
 import { CATEGORIAS_GASTO, CATEGORIAS_INGRESO } from '../domain/categorias.js';
-import { detectarRecurrentes } from '../domain/presupuesto.js';
+import { recurrentesSinFijo } from '../domain/proyeccion.js';
 import {
   validarGastoFijo,
   generarPendientesFijos,
@@ -300,7 +300,7 @@ export function crearRapidoUI(ctx, recursos) {
     const cuentaEfectivo = datos.accounts.find((a) => a.tipo === 'efectivo' || a.type === 'Efectivo');
     const bloqueEfectivo = () => {
       if (!cuentaEfectivo) return null;
-      const actual = saldoCuenta(cuentaEfectivo, datos.transactions);
+      const actual = saldoCuenta(cuentaEfectivo, movimientosHasta(datos.transactions, hoy()));
       const realIn = entradaMonto({ placeholder: 'Monto (COP)' });
       const cuadrar = accion(async () => {
         if (realIn.value === '') throw new Error('Escribe cuánto efectivo tienes ahora');
@@ -412,13 +412,8 @@ export function crearRapidoUI(ctx, recursos) {
     const lista = datos.gastosFijos ?? [];
     const mes = hoy().slice(0, 7);
     const proximos = proximosFijosDelMes(datos, hoy());
-    const norm = (s) =>
-      String(s ?? '')
-        .trim()
-        .toLowerCase();
-    const detectados = detectarRecurrentes(datos.transactions, mes).filter(
-      (r) => !lista.some((f) => norm(f.nombre) === norm(r.comercio)),
-    );
+    // El mismo criterio del flujo de caja: un recurrente que ya es un fijo (por nombre o comercio) no se repite.
+    const detectados = recurrentesSinFijo(datos, mes);
 
     const formFijo = () => {
       if (!mostrarFormFijo) return null;
@@ -544,7 +539,11 @@ export function crearRapidoUI(ctx, recursos) {
                 class: 'btn-mini peligro',
                 onclick: accion(async () => {
                   if (!(await ctx.preguntar(`¿Eliminar el cobro fijo "${f.nombre}"?`))) return;
-                  ctx.datos().gastosFijos = ctx.datos().gastosFijos.filter((x) => x.id !== f.id);
+                  const datos = ctx.datos();
+                  datos.gastosFijos = datos.gastosFijos.filter((x) => x.id !== f.id);
+                  // Sus pendientes sin confirmar se descartan: si quedaran, "Aceptar todos" los duplicaría.
+                  for (const t of datos.transactions)
+                    if (t.fijoId === f.id && t.estado === 'pendiente_revision') t.estado = 'descartado';
                   if (editandoFijoId === f.id) {
                     editandoFijoId = null;
                     mostrarFormFijo = false;

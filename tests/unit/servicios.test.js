@@ -903,3 +903,34 @@ test('validarCopia rechaza prestamos que no son una lista (la pantalla de Amorti
   assert.throws(() => validarCopia({ prestamos: { a: 1 } }), /prestamos/);
   assert.doesNotThrow(() => validarCopia({ prestamos: [] }));
 });
+
+test('conciliación: un cobro fijo confirmado es candidato, y nunca para dos correos a la vez', () => {
+  const fijo = {
+    id: 'f',
+    type: 'expense',
+    amount: 1500000,
+    date: '2026-12-05',
+    origen: 'fijo',
+    estado: 'confirmado',
+  };
+  const correo1 = { id: 'g1', type: 'expense', amount: 1500000, date: '2026-12-05', origen: 'gmail' };
+  assert.equal(buscarCandidatoManual(correo1, [fijo, correo1]), fijo);
+  // Otro pendiente ya lo reclama: el segundo correo no puede ir al mismo registro.
+  const reclamado = { ...correo1, conciliarCon: 'f', estado: 'pendiente_revision' };
+  const correo2 = { id: 'g2', type: 'expense', amount: 1500000, date: '2026-12-05', origen: 'gmail' };
+  assert.equal(buscarCandidatoManual(correo2, [fijo, reclamado, correo2]), null);
+});
+
+test('completar desde la fuente: un registro sin cuenta toma la tarjeta del banco', async () => {
+  const { completarDesdeFuente } = await import('../../js/services/deduplicacion.js');
+  const manual = { id: 'm', amount: 300000, accountId: null, tarjetaId: null };
+  completarDesdeFuente(manual, {
+    tarjetaId: 'visa',
+    method: 'Crédito',
+    fuentes: [{ fuente: 'gmail', rowId: 1 }],
+  });
+  assert.equal(manual.tarjetaId, 'visa');
+  const conCuenta = { id: 'c', accountId: 'b' };
+  completarDesdeFuente(conCuenta, { tarjetaId: 'visa' });
+  assert.equal(conCuenta.tarjetaId, undefined, 'lo que ya tiene cuenta no se pisa');
+});

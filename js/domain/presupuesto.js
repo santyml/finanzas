@@ -2,7 +2,14 @@
 
 import { aEntero, sumar, mediana as medianaBase } from './money.js';
 import { sumarMeses, ultimoDiaMes } from './fechas.js';
-import { cuenta, estadisticasMes, saldoCuenta, saldoDeuda, TIPOS_GASTO } from './movimientos.js';
+import {
+  cuenta,
+  estadisticasMes,
+  saldoCuenta,
+  saldoDeuda,
+  TIPOS_GASTO,
+  movimientosHasta,
+} from './movimientos.js';
 import { saldoTarjeta } from './tarjetas.js';
 import { normalizarComercio } from './categorias.js';
 
@@ -81,7 +88,7 @@ export function datosAlCorte(datos, corte) {
   const hasta = String(corte);
   return {
     ...datos,
-    transactions: datos.transactions.filter((t) => String(t.date) <= hasta),
+    transactions: movimientosHasta(datos.transactions, hasta),
     investments: (datos.investments || []).filter((i) => !i.startDate || String(i.startDate) <= hasta),
     goals: (datos.goals || []).map((g) => ({
       ...g,

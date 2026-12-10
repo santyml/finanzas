@@ -10,7 +10,7 @@
 import { aEntero, sumar, formatear } from './money.js';
 import { sumarMeses, diaDelMes, plural } from './fechas.js';
 import { cuenta } from './movimientos.js';
-import { patrimonio, saldoRecurso } from './presupuesto.js';
+import { patrimonio, saldoRecurso, datosAlCorte } from './presupuesto.js';
 
 const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 
@@ -106,8 +106,15 @@ function fuentesMeta(meta) {
   ];
 }
 
-/** Saldo actual de una meta, igual que lo muestra la pantalla de Ahorro. */
-export function saldoMeta(datos, meta) {
+/** Saldo de una meta; con `corte` (hoy), como lo muestran Ahorro e Inicio: sin abonos futuros. */
+export function saldoMeta(datos, meta, corte) {
+  if (corte) {
+    datos = datosAlCorte(datos, corte);
+    meta = {
+      ...meta,
+      contributions: (meta.contributions || []).filter((c) => !c.date || String(c.date) <= corte),
+    };
+  }
   const tx = datos.transactions;
   let total = 0;
   if (meta.includeContributions !== false)
@@ -205,7 +212,8 @@ export function planMeta(meta, { actual, ritmo, hoy }) {
 export function planesMetas(datos, hoy, meses = 3) {
   const mes = hoy.slice(0, 7);
   return (datos.goals || []).map((meta) => {
-    const actual = saldoMeta(datos, meta);
+    // El saldo se corta en hoy, igual que el patrimonio: un abono futuro cuenta cuando llegue.
+    const actual = saldoMeta(datos, meta, hoy);
     const ritmo = ritmoMeta(datos, meta, mes, meses);
     return {
       id: meta.id,

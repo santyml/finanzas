@@ -4,7 +4,7 @@
  */
 import { aEntero, formatear, formatearConSigno } from './domain/money.js';
 import { CATEGORIAS_GASTO, CATEGORIAS_INGRESO } from './domain/categorias.js';
-import { saldoCuenta, estadisticasMes, cuenta as esVigente, textoTasaAhorro } from './domain/movimientos.js';
+import { saldoCuenta, estadisticasMes, cuenta as esVigente, textoTasaAhorro, movimientosHasta } from './domain/movimientos.js';
 import { patrimonio, saldoRecurso } from './domain/presupuesto.js';
 import { saldoMeta, planesMetas, textoPlan } from './domain/patrimonio.js';
 import { proyeccionCdt } from './domain/deudas.js';
@@ -19,7 +19,7 @@ import { aprender } from './services/categorizacion.js';
 import { registrarDiferida, esTransferenciaPersona } from './services/ingesta.js';
 import { calcularCuadreCuenta } from './domain/cobertura.js';
 import { proyeccionCierre, comparativoCategorias } from './domain/analisis.js';
-import { metaAhorro, liquidez } from './domain/salud.js';
+import { metaAhorro, liquidez, promediosMensuales } from './domain/salud.js';
 import { iniciarInterfaz } from './ui/principal.js';
 import { activarCombobox } from './ui/combobox.js';
 import { iconoHtml } from './ui/iconos.js';
@@ -104,7 +104,9 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
   let toastTimer = null;
   function showToast(msg){
     const t = document.getElementById('toast');
-    t.textContent = msg; t.classList.add('show');
+    // Modo discreto: un aviso tampoco muestra montos (el toast lo lee también el lector de pantalla).
+    t.textContent = document.body.classList.contains('discreto') ? String(msg).replace(/-?\$\s?[\d.,]+/g, '$•••') : msg;
+    t.classList.add('show');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(()=>t.classList.remove('show'), 3600);
   }
@@ -228,9 +230,10 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
   }
 
   // Mismas reglas que el dominio: un abono pendiente o descartado no suma, y los montos van en enteros.
-  function targetBalanceRaw(targetType, targetId){ return saldoRecurso(data.transactions, targetType, targetId); }
+  // Al día de hoy, como el patrimonio: un abono o aporte con fecha futura cuenta cuando llegue.
+  function targetBalanceRaw(targetType, targetId){ return saldoRecurso(txHastaHoy(), targetType, targetId); }
   function goalOwnFunds(g){
-    const legacy = (g.contributions||[]).reduce((s,c)=>s+aEntero(c.amount),0);
+    const legacy = (g.contributions||[]).filter(c=>!c.date || String(c.date)<=hoyKey()).reduce((s,c)=>s+aEntero(c.amount),0);
     return legacy + targetBalanceRaw('goal', g.id);
   }
   function investmentExtra(inv){ return targetBalanceRaw('investment', inv.id); }
@@ -572,6 +575,8 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
       const date = document.getElementById('editTxDate').value;
       const note = document.getElementById('editTxNote').value.trim();
       if(!amount || amount<=0 || !date) return;
+      // El monto que informó el banco sigue sirviendo para reconocer el mismo cobro en el extracto.
+      if(amount!==t.amount && t.fuentes?.length) t.montoIngerido ??= t.amount;
       t.amount = amount; t.date = date; t.note = note;
       // La compra a cuotas sigue a su movimiento: fecha de compra, mes de inicio y monto.
       sincronizarDiferidas(data, t);
@@ -613,7 +618,9 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
   document.getElementById('editModalSaveBtn').addEventListener('click', saveEditModal);
 
   // ---- Cuentas ----
-  function accountBalance(acc){ return saldoCuenta(acc, data.transactions); }
+  // Saldos al día de hoy, como la portada: lo programado a futuro entra en su fecha (flujo de caja).
+  function txHastaHoy(){ return movimientosHasta(data.transactions, hoyKey()); }
+  function accountBalance(acc){ return saldoCuenta(acc, txHastaHoy()); }
   function renderAccounts(){
     const listEl = document.getElementById('accountsList');
     if(data.accounts.length===0){
@@ -660,7 +667,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     const total = data.accounts.reduce((s,a)=>s+accountBalance(a),0);
     document.getElementById('accountsTotal').textContent = formatCOP(total);
     // "Disponible hoy" es la liquidez (cuentas, efectivo y bolsillos): el mismo "Saldo hoy" del flujo de caja.
-    document.getElementById('headerTotalBalance').textContent = formatCOP(liquidez(data));
+    document.getElementById('headerTotalBalance').textContent = formatCOP(liquidez(data, hoyKey()));
   }
   document.getElementById('addAccBtn').addEventListener('click', async ()=>{
     const name = document.getElementById('accName').value.trim();
@@ -741,16 +748,6 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
   }
   function monthStats(monthKey){ return estadisticasMes(data.transactions, monthKey); }
 
-  // average monthly net savings over completed months with data (excludes current month)
-  function avgMonthlyCapacity(){
-    const thisMonthKey = hoyKey().slice(0,7);
-    const seen = new Set(data.transactions.map(t=>monthOf(t.date)));
-    const completed = [...seen].filter(m=>m<thisMonthKey).sort().slice(-6);
-    if(completed.length===0) return null;
-    const total = completed.reduce((s,m)=>s+monthStats(m).balance,0);
-    return total/completed.length;
-  }
-
   function renderWheelAndHeader(){
     const now = new Date();
     const thisMonthKey = hoyKey().slice(0,7);
@@ -767,7 +764,8 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
       : balance<0 ? `Vas en rojo en ${monthName}`
       : savingsRate>=meta ? `Vas cumpliendo tu meta de ahorro en ${monthName}`
       : `Vas positivo en ${monthName}, bajo tu meta del ${meta} %`;
-    document.getElementById('monthSub').textContent = `Entraron ${formatCOP(income)} · Salieron ${formatCOP(expense)}`;
+    // Ingresos y gastos del mes están en "Este mes", justo debajo: aquí solo la meta que llena el anillo.
+    document.getElementById('monthSub').textContent = `Tasa de ahorro del mes · tu meta es ${meta} %`;
     document.getElementById('heroFecha').textContent = fromKey(hoyKey()).toLocaleDateString('es-CO', {weekday:'short', day:'numeric', month:'short'});
     // El anillo se llena al alcanzar la meta de ahorro del mes.
     const svg = document.getElementById('wheelSvg');
@@ -821,7 +819,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     checkAutoReport();
   }
 
-  function pocketBalance(pocket){ return aEntero(pocket.startBalance) + targetBalanceRaw('pocket', pocket.id); }
+  function pocketBalance(pocket){ return aEntero(pocket.startBalance) + saldoRecurso(txHastaHoy(), 'pocket', pocket.id); }
 
   function renderPockets(){
     const listEl = document.getElementById('pocketsList');
@@ -1464,20 +1462,23 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
   // Genera un análisis local (sin IA) cuando no hay una API key configurada
   // o la llamada a Anthropic falla (p. ej. en GitHub Pages sin backend propio).
   function buildLocalFallbackReport(monthKey, stats){
-    const capacity = avgMonthlyCapacity();
-    const totalBalance = data.accounts.reduce((s,a)=>s+accountBalance(a),0);
+    // Las mismas cifras de Inicio: promedio de los últimos meses cerrados, disponible y meta de ahorro.
+    const prom = promediosMensuales(data.transactions, hoyKey().slice(0,7));
+    const capacity = prom.meses ? prom.ingreso - prom.gasto : null;
+    const totalBalance = liquidez(data, hoyKey());
+    const meta = metaAhorro(data);
     const topCat = Object.entries(stats.byCategory).sort((a,b)=>b[1]-a[1])[0];
     let html = '<h3>Diagnóstico del mes</h3>';
     html += `<p>En ${monthLabel(monthKey)} tuviste ingresos de <b>${formatCOP(stats.income)}</b> y gastos de <b>${formatCOP(stats.expense)}</b>, con un balance de <b>${formatCOP(stats.balance)}</b> (tasa de ahorro: ${textoTasaAhorro(stats)}).</p>`;
     if(topCat) html += `<p>Tu categoría de mayor gasto fue <b>${escapeAttr(topCat[0])}</b> con ${formatCOP(topCat[1])}.</p>`;
     html += '<h3>Recomendaciones</h3><ul>';
-    if(stats.savingsRate < 10) html += '<li>Tu tasa de ahorro está baja; intenta apartar al menos un 10-20% de tus ingresos apenas los recibas.</li>';
-    else html += '<li>Buena tasa de ahorro este mes — mantenla si puedes.</li>';
+    if(stats.savingsRate < meta) html += `<li>Tu tasa de ahorro está bajo tu meta del ${meta} %; intenta apartar ese porcentaje de tus ingresos apenas los recibas.</li>`;
+    else html += `<li>Cumpliste tu meta de ahorro del ${meta} % este mes; mantenla si puedes.</li>`;
     if(topCat) html += `<li>Revisa si hay margen para recortar gasto en <b>${escapeAttr(topCat[0])}</b>.</li>`;
     if(capacity!==null) html += `<li>Con tu capacidad de ahorro promedio (${formatCOP(capacity)}/mes) puedes ajustar el aporte mensual a tus metas.</li>`;
     const deuda = patrimonio(data, { corte: hoyKey() }).pasivos;
     if(deuda>0) html += `<li>Tienes deudas por <b>${formatCOP(deuda)}</b>. Compara en Tarjetas el costo de pagar solo el mínimo.</li>`;
-    if(totalBalance<=0) html += '<li>Tu saldo consolidado está en cero o negativo; prioriza cubrir gastos esenciales antes de nuevos compromisos.</li>';
+    if(totalBalance<=0) html += '<li>Tu dinero disponible (cuentas, efectivo y bolsillos) está en cero o negativo; prioriza cubrir gastos esenciales antes de nuevos compromisos.</li>';
     html += '</ul><p class="nota-pequena">Análisis generado localmente en tu dispositivo (sin IA) — no reemplaza asesoría financiera profesional.</p>';
     return html;
   }

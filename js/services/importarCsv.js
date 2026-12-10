@@ -5,6 +5,7 @@ import { completarDesdeFuente, fechasCercanas } from './deduplicacion.js';
 import { tipoCanonico } from '../domain/movimientos.js';
 import { hashTexto, registrarDiferida } from './ingesta.js';
 import { detectarBanco } from './bancosExtracto.js';
+import { parsearEtiquetas } from '../domain/etiquetas.js';
 
 const columnas = {
   cuotas: /\b(cuotas?|plazo|nro\.? cuotas?|numero de cuotas)\b/,
@@ -17,6 +18,10 @@ const columnas = {
   referencia: /\b(referencia|documento|dcto|comprobante|cus|autorizacion|nro_?doc)\b/,
   categoria: /\b(categoria|rubro)\b/,
   nota: /\b(nota|observacion|observaciones|comentario)\b/,
+  // Columnas del CSV que exporta la propia app: exportar y volver a importar no pierde nada.
+  etiquetas: /\b(etiquetas?|tags?)\b/,
+  esCuota: /^es_cuota$/,
+  hora: /^hora$/,
 };
 // "Valor cuota", "Saldo pendiente" o "Valor original" no son el monto del movimiento
 // cuando existe una columna de valor más específica; se resuelve en detectarColumnas.
@@ -364,6 +369,18 @@ for (const tipo of [
   tiposExportados.set(tipo, tipo);
 }
 
+/** Etiquetas, marca de cuota y hora, si el CSV las trae (el exportado por la app las trae). */
+function columnasPropias(registro, c) {
+  const etiquetas = c.etiquetas >= 0 ? parsearEtiquetas(registro[c.etiquetas]) : [];
+  const esCuota = c.esCuota >= 0 && /^(1|si|sí|true|x)$/i.test(String(registro[c.esCuota] ?? '').trim());
+  const hora = c.hora >= 0 ? String(registro[c.hora] ?? '').trim() : '';
+  return {
+    ...(etiquetas.length && { etiquetas }),
+    ...(esCuota && { esCuota: true }),
+    ...(/^\d{1,2}:\d{2}$/.test(hora) && { hora: hora.padStart(5, '0') }),
+  };
+}
+
 export function analizarExtractoCsv(
   texto,
   datos,
@@ -412,6 +429,7 @@ export function analizarExtractoCsv(
         .filter(Boolean)
         .join(' · '),
       ...(cuotas && { cuotas }),
+      ...columnasPropias(registro, c),
       hashLinea: hashTexto(JSON.stringify(registro)),
     };
     const cruce = buscarCoincidenciaExistente(fila, datos.transactions ?? [], { accountId, tarjetaId });
@@ -511,6 +529,7 @@ export function importarFilasCsv(
           fuentes: f.referencia ? [{ fuente: 'csv', hash: f.hashLinea }] : [],
         });
         if (nuevoId) planDeCuotas(datos, existente, cuotas.cuotaActual, nuevoId);
+        if (f.etiquetas?.length && !existente.etiquetas?.length) existente.etiquetas = [...f.etiquetas];
       }
     }
     if (
@@ -537,6 +556,9 @@ export function importarFilasCsv(
       method: tarjetaId ? 'Crédito' : '',
       ...(f.cuotas && { cuotas: f.cuotas }),
       ...(cuotas.esCuota && { esCuota: true, cuotaInfo: cuotas.cuotaInfo }),
+      ...(!cuotas.esCuota && f.esCuota && { esCuota: true }),
+      ...(f.etiquetas?.length && { etiquetas: [...f.etiquetas] }),
+      ...(f.hora && { hora: f.hora }),
       fuentes: [{ fuente: 'csv', hash: f.hashLinea }],
     };
     nuevos.push(mov);

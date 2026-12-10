@@ -24,7 +24,7 @@ import {
   estadoDiferida,
   amortizacionDiferida,
   pagoEsperadoCiclo,
-  pagoMinimoEstimado,
+  minimoTarjeta,
   costoPagoMinimo,
   tasaMensual,
   actualizarCiclos,
@@ -36,11 +36,12 @@ import {
   fechaDeCompra,
   proponerCausacionTodas,
   aplicarCausacion,
+  cuotasCausadasDe,
 } from '../domain/causacion.js';
 import { crearAmortizacionUI } from './amortizacion.js';
-import { detectarRecurrentes } from '../domain/presupuesto.js';
-import { estadisticasMes, saldoCuenta, saldoDeuda } from '../domain/movimientos.js';
-import { sumarMeses } from '../domain/fechas.js';
+import { recurrentesSinFijo } from '../domain/proyeccion.js';
+import { saldoCuenta, saldoDeuda, movimientosHasta } from '../domain/movimientos.js';
+import { promediosMensuales } from '../domain/salud.js';
 
 // Par categórico validado (azul/aqua), distinto de los colores de ingreso/gasto/marca.
 const COLORES = { avalancha: '#3987E5', bola_de_nieve: '#C98500' };
@@ -159,12 +160,12 @@ export function crearTarjetasUI(ctx) {
     const valor = entradaMonto({ placeholder: 'Monto', 'aria-label': 'Monto del pago' });
     // Pago esperado: mínimo del extracto o cuotas que se facturan + mínimo estimado del resto.
     const esperado = pagoEsperadoCiclo(t, datos, diaBogota());
-    const minimo = esperado.monto > 0 ? esperado.monto : pagoMinimoEstimado(saldo, t.tasaEA || 0);
+    const minimo = minimoTarjeta(t, datos, diaBogota());
     const registrar = accion(async () => {
       const amount = aEntero(valor.value);
       if (amount <= 0) throw new Error('Escribe el monto del pago');
       const c = datos.accounts.find((a) => a.id === cuenta.value);
-      const disponible = saldoCuenta(c, datos.transactions);
+      const disponible = saldoCuenta(c, movimientosHasta(datos.transactions, diaBogota()));
       if (
         amount > disponible &&
         !(await ctx.preguntar(`La cuenta tiene ${formatear(disponible)}, menos que el pago. ¿Continuar?`))
@@ -290,7 +291,7 @@ export function crearTarjetasUI(ctx) {
 
   function tarjetaVisual(t) {
     const datos = ctx.datos();
-    const saldo = saldoTarjeta(t, datos.transactions);
+    const saldo = saldoTarjeta(t, movimientosHasta(datos.transactions, diaBogota()));
     const uso = utilizacion(t, saldo);
     const fechas = proximasFechas(t);
     const ciclo = cicloVigente(datos.ciclos, t.id);
@@ -318,7 +319,7 @@ export function crearTarjetasUI(ctx) {
       h(
         'div',
         { class: 'tv-cifras' },
-        h('div', {}, h('small', {}, 'Disponible'), monto(cupoDisponible(t, saldo))),
+        h('div', {}, h('small', {}, 'Cupo disponible'), monto(cupoDisponible(t, saldo))),
         h('div', {}, h('small', {}, 'Cupo total'), monto(t.cupoTotal)),
       ),
       h(
@@ -482,7 +483,7 @@ export function crearTarjetasUI(ctx) {
           `El abono a capital (${formatear(capital)}) supera lo que debes (${formatear(saldoHoy)})`,
         );
       const c = datos.accounts.find((a) => a.id === cuenta.value);
-      const disponible = saldoCuenta(c, datos.transactions);
+      const disponible = saldoCuenta(c, movimientosHasta(datos.transactions, diaBogota()));
       if (
         total > disponible &&
         !(await ctx.preguntar(`La cuenta tiene ${formatear(disponible)}, menos que el pago. ¿Continuar?`))
@@ -580,7 +581,7 @@ export function crearTarjetasUI(ctx) {
         { class: 'card' },
         datos.deudas.length
           ? datos.deudas.map((d) => {
-              const saldoHoy = saldoDeuda(d, datos.transactions);
+              const saldoHoy = saldoDeuda(d, movimientosHasta(datos.transactions, diaBogota()));
               const pagado = aEntero(d.saldo) - saldoHoy;
               return h(
                 'div',
@@ -659,13 +660,13 @@ export function crearTarjetasUI(ctx) {
     const tarjetas = datos.tarjetas
       .filter((t) => t.estado !== 'cerrada')
       .map((t) => {
-        const saldo = saldoTarjeta(t, datos.transactions);
+        const saldo = saldoTarjeta(t, movimientosHasta(datos.transactions, diaBogota()));
         return {
           id: t.id,
           nombre: t.alias,
           saldo: Math.max(0, saldo),
           tasaEA: t.tasaEA || 0,
-          pagoMinimo: pagoMinimoEstimado(saldo, t.tasaEA || 0),
+          pagoMinimo: saldo > 0 ? minimoTarjeta(t, datos, diaBogota()) : 0,
         };
       });
     return [
@@ -673,7 +674,7 @@ export function crearTarjetasUI(ctx) {
       ...datos.deudas.map((d) => ({
         id: d.id,
         nombre: d.nombre,
-        saldo: saldoDeuda(d, datos.transactions),
+        saldo: saldoDeuda(d, movimientosHasta(datos.transactions, diaBogota())),
         tasaEA: d.tasaEA,
         pagoMinimo: d.pagoMinimo || 0,
       })),
@@ -767,38 +768,43 @@ export function crearTarjetasUI(ctx) {
   function vistaFlujo() {
     const datos = ctx.datos();
     const hoy = diaBogota().slice(0, 7);
-    const ingresos = [1, 2, 3].map((k) => estadisticasMes(datos.transactions, sumarMeses(hoy, -k)).income);
-    const conDatos = ingresos.filter((x) => x > 0);
-    const ingresoMensual = conDatos.length
-      ? Math.round(conDatos.reduce((a, b) => a + b, 0) / conDatos.length)
-      : 0;
-    const recurrentes = detectarRecurrentes(datos.transactions, hoy);
-    if (!ingresoMensual && !recurrentes.length && !datos.comprasDiferidas.length) return null;
+    // El mismo ingreso promedio que usa "Puedes gastar hoy" (meses cerrados con movimientos).
+    const ingresoMensual = promediosMensuales(datos.transactions, hoy).ingreso;
+    // Cobros fijos de la app y recurrentes detectados que no son ya un fijo (como en el flujo de caja de Inicio).
+    const gastosFijos = (datos.gastosFijos ?? []).filter((f) => f.activo !== false && f.tipo !== 'income');
+    const recurrentes = recurrentesSinFijo(datos, hoy);
+    if (!ingresoMensual && !recurrentes.length && !gastosFijos.length && !datos.comprasDiferidas.length)
+      return null;
     // Los mínimos de otras deudas son salidas fijas; los de tarjeta no se suman porque ya están en sus cuotas.
     const fijos = [
+      ...gastosFijos.map((f) => ({ monto: aEntero(f.monto) })),
       ...recurrentes,
       ...datos.deudas
-        .filter((d) => saldoDeuda(d, datos.transactions) > 0)
+        .filter((d) => saldoDeuda(d, movimientosHasta(datos.transactions, diaBogota())) > 0)
         .map((d) => ({ monto: d.pagoMinimo || 0 })),
     ];
+    // Las cuotas que faltan se cuentan desde las ya facturadas (causadas), no desde "+1 cuota".
     const filas = flujoCaja({
       mesInicio: hoy,
       meses: 6,
       ingresoMensual,
       recurrentes: fijos,
-      diferidas: datos.comprasDiferidas,
+      diferidas: datos.comprasDiferidas.map((c) => ({
+        ...c,
+        cuotasCausadas: cuotasCausadasDe(c, datos.transactions),
+      })),
     });
     return h(
       'div',
       {},
-      encabezado('Flujo de caja', '6 meses'),
+      encabezado('Compromisos por mes', '6 meses'),
       h(
         'div',
         { class: 'card' },
         h(
           'p',
           { class: 'nota' },
-          'Ingreso: promedio de los últimos 3 meses con datos. La columna de fijos suma recurrentes y mínimos de otras deudas. No incluye gastos variables ni pagos de tarjeta distintos a sus cuotas.',
+          'Ingreso: promedio de los últimos 3 meses cerrados. Fijos: cobros fijos, recurrentes y mínimos de otras deudas. No incluye gastos variables ni pagos de tarjeta distintos a sus cuotas; el saldo día a día está en el flujo de caja de Inicio.',
         ),
         h(
           'div',

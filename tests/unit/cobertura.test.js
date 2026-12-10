@@ -65,3 +65,13 @@ test('mapa anual: estados, fuentes combinadas y huecos estrictamente mayores de 
   assert.deepEqual(mapaCoberturaAnual({}, 2027, '2026-03-16').huecos, []);
   assert.equal(mapaCoberturaAnual(datos, '2025', '2026-03-16').mesesTranscurridos, 12);
 });
+
+test('cuadrar saldo con un gasto programado a futuro: compara contra el saldo de hoy', () => {
+  const cuenta = { id: 'a', name: 'Principal', startBalance: 1000000 };
+  const transactions = [
+    { accountId: 'a', type: 'expense', amount: 500000, date: '2026-12-28', estado: 'confirmado' },
+  ];
+  const r = calcularCuadreCuenta({ accounts: [cuenta], transactions }, 'a', 1000000, { fecha: '2026-12-10' });
+  assert.equal(r.saldoActual, 1000000);
+  assert.equal(r.necesario, false, 'el banco y la app coinciden hoy: no hay nada que ajustar');
+});

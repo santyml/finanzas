@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { formatear } from '../../js/domain/money.js';
 import { estadisticasMes, promedioCategoria, textoTasaAhorro } from '../../js/domain/movimientos.js';
 import { patrimonio, saldoRecurso, regla503020 } from '../../js/domain/presupuesto.js';
+import { cuantoPuedoGastar, contarPorRevisar } from '../../js/domain/gastoHoy.js';
 import {
   serieNetoMensual,
   resumenPatrimonio,
@@ -14,7 +15,12 @@ import {
   saldoMeta,
   textoPlan,
 } from '../../js/domain/patrimonio.js';
-import { patrimonioHistorico, comparativoCategorias, proximosCompromisos } from '../../js/domain/analisis.js';
+import {
+  patrimonioHistorico,
+  comparativoCategorias,
+  proximosCompromisos,
+  proyeccionCierre,
+} from '../../js/domain/analisis.js';
 import { liquidez } from '../../js/domain/salud.js';
 import { proyectarFlujoCaja, eventosProyeccion, gastoVariableDiario } from '../../js/domain/proyeccion.js';
 import { ritmoCategorias } from '../../js/domain/alertas.js';
@@ -120,14 +126,16 @@ test('patrimonio: la tarjeta es el último punto de la serie y su variación sal
 test('metas: el plan de Inicio y el de Ahorro salen del mismo cálculo', () => {
   const d = dataset();
   const [plan] = planesMetas(d, HOY);
-  // Ahorro muestra saldoMeta (goalCurrent) y el mismo plan/texto que Inicio.
-  assert.equal(plan.actual, saldoMeta(d, d.goals[0]));
-  // Abonos confirmados a la meta + legacy (los dos) + bolsillo (sin el abono pendiente de 5 M).
-  assert.equal(plan.actual, 4 * 300000 + 250000 + 800000 + 400000 + 100000);
+  // Ahorro muestra el mismo plan/texto que Inicio; el saldo se corta en hoy, como el patrimonio.
+  assert.equal(plan.actual, saldoMeta(d, d.goals[0], HOY));
+  // Abonos confirmados a la meta + legacy de septiembre + bolsillo (sin el abono pendiente de 5 M
+  // ni el legacy de enero, que aún no llega).
+  assert.equal(plan.actual, 4 * 300000 + 250000 + 400000 + 100000);
+  assert.equal(saldoMeta(d, d.goals[0]) - plan.actual, 800000, 'sin corte sí contaría el abono futuro');
   assert.equal(plan.ritmo, Math.round((3 * 300000 + 250000) / 3));
   assert.equal(plan.estado, 'atrasada');
   assert.equal(plan.mesesRestantes, 7);
-  assert.match(textoPlan(plan), /Necesitas \$\s?464\.286\/mes durante 7 meses/);
+  assert.match(textoPlan(plan), /Necesitas \$\s?578\.572\/mes durante 7 meses/);
 });
 
 test('saldos de recursos: un abono pendiente o descartado no infla bolsillo ni meta', () => {
@@ -136,20 +144,44 @@ test('saldos de recursos: un abono pendiente o descartado no infla bolsillo ni m
   assert.equal(saldoRecurso(d.transactions, 'goal', 'g1'), 1200000);
 });
 
-test('saldo hoy: el "Disponible hoy" del hero es el saldo inicial del flujo de caja', () => {
+test('saldo hoy: el "Disponible" de la portada es el saldo inicial del flujo de caja y de "Puedes gastar hoy"', () => {
   const d = dataset();
-  const hero = liquidez(d);
+  const hero = liquidez(d, HOY);
   const p = proyectarFlujoCaja(d, HOY, 90);
   assert.equal(hero, p.saldoInicial);
-  // Cuentas + bolsillos (el bolsillo con su abono confirmado, no el pendiente).
-  const cuentas = patrimonio(d).desglose.cuentas;
+  assert.equal(hero, cuantoPuedoGastar(d, HOY).caja.saldo);
+  // Cuentas al corte de hoy + bolsillos (el bolsillo con su abono confirmado, no el pendiente).
+  const cuentas = patrimonio(d, { corte: HOY }).desglose.cuentas;
   assert.equal(hero, cuentas + 400000 + 100000);
+  // El ingreso programado del 28 no está en el saldo de hoy: entra en su fecha, una sola vez.
+  assert.equal(liquidez(d) - hero, 900000);
+  const programados = p.eventos.filter((e) => e.tipo === 'programado');
+  assert.deepEqual(programados, [
+    {
+      fecha: '2026-12-28',
+      tipo: 'programado',
+      titulo: 'Otros ingresos',
+      monto: 900000,
+      entra: true,
+      detalle: 'ya registrado con fecha futura',
+    },
+  ]);
 });
 
 test('fijos en revisión: siguen en la proyección y en los compromisos hasta confirmarse', () => {
   const d = dataset();
   const fijos = eventosProyeccion(d, HOY, '2026-12-31').filter((e) => e.tipo === 'fijo');
-  assert.deepEqual(fijos, [{ fecha: HOY, tipo: 'fijo', titulo: 'Arriendo', monto: 1250000, entra: false }]);
+  assert.deepEqual(fijos, [
+    {
+      fecha: HOY,
+      tipo: 'fijo',
+      titulo: 'Arriendo',
+      monto: 1250000,
+      entra: false,
+      detalle: 'gasto fijo por confirmar',
+      vencio: '2026-12-05',
+    },
+  ]);
   const compromiso = proximosCompromisos(d, HOY, 10).find((c) => c.tipo === 'fijo');
   assert.equal(compromiso.monto, 1250000);
   // Confirmado: ya está en la liquidez y desaparece de ambos.
@@ -208,4 +240,135 @@ test('gasto variable diario: con menos de 3 meses de historia divide entre los m
   // Con 3 meses o más, los 3 meses del calendario (un mes vacío cuenta 0).
   const largo = [{ type: 'income', amount: 1, date: '2026-08-01' }, ...tx];
   assert.equal(gastoVariableDiario(largo, '2026-12'), Math.round(300000 / 91));
+});
+
+test('próximos pagos: cada uno es un evento del flujo de caja, con el mismo monto', () => {
+  const d = dataset();
+  d.investments = [
+    { id: 'i1', entity: 'Banco X', amount: 2000000, rate: 10, termMonths: 3, startDate: '2026-09-20' },
+  ];
+  d.deudas = [{ id: 'de1', nombre: 'Libranza', saldo: 4000000, tasaEA: 18, pagoMinimo: 250000, diaPago: 20 }];
+  const compromisos = proximosCompromisos(d, HOY, 30);
+  const eventos = proyectarFlujoCaja(d, HOY, 30).eventos;
+  assert.ok(
+    compromisos.some((c) => c.tipo === 'cdt'),
+    'el CDT que vence está en Próximos pagos',
+  );
+  assert.ok(
+    eventos.some((e) => e.tipo === 'cdt'),
+    '…y en el flujo de caja',
+  );
+  for (const c of compromisos) {
+    const igual = eventos.find(
+      (e) =>
+        e.tipo === c.tipo &&
+        e.titulo === c.titulo &&
+        e.monto === c.monto &&
+        (e.vencio ?? e.fecha) === c.fecha,
+    );
+    assert.ok(igual, `${c.tipo} ${c.titulo} ${c.fecha} está en el flujo de caja`);
+  }
+  // Y "Puedes gastar hoy" usa esos mismos eventos para su límite de caja.
+  const caja = cuantoPuedoGastar(d, HOY).caja;
+  assert.ok(caja.comprometido > 0);
+});
+
+test('lo fijo que falta del mes: el mismo en "Puedes gastar hoy" y en el cierre estimado, también si va a tarjeta', () => {
+  const d = dataset();
+  d.tarjetas = [{ id: 'tj', alias: 'Visa', diaCorte: 15, diaLimitePago: 30, tasaEA: 30, saldoInicial: 0 }];
+  d.gastosFijos.push({
+    id: 'f2',
+    nombre: 'Gimnasio',
+    tipo: 'expense',
+    monto: 90000,
+    diaMes: 20,
+    tarjetaId: 'tj',
+  });
+  const plan = cuantoPuedoGastar(d, HOY).plan;
+  const cierre = proyeccionCierre(d, HOY);
+  // Arriendo en revisión (1.250.000) + gimnasio a tarjeta (90.000).
+  assert.equal(plan.porVenir, 1250000 + 90000);
+  assert.equal(cierre.fijosPendientes, plan.porVenir);
+});
+
+test('ingreso esperado del mes: el mismo en "Puedes gastar hoy" y en el cierre estimado', () => {
+  const d = dataset();
+  // Este mes entra más que el promedio: ambos usan lo que ya entró.
+  d.transactions.push({
+    id: 'bono',
+    type: 'income',
+    amount: 2000000,
+    date: '2026-12-02',
+    estado: 'confirmado',
+    accountId: 'b',
+  });
+  const cierre = proyeccionCierre(d, HOY);
+  const plan = cuantoPuedoGastar(d, HOY).plan;
+  // Salario + bono + el ingreso ya programado para el 28 (esperado este mes; la caja lo suma en su fecha).
+  assert.equal(cierre.ingresoEsperado, 4000000 + 2000000 + 900000);
+  const gastado = estadisticasMes(d.transactions, MES).expense;
+  assert.equal(plan.disponible, Math.round(cierre.ingresoEsperado * 0.8) - gastado - plan.porVenir);
+});
+
+test('un recurrente que ya es un fijo no se repite, aunque el nombre venga distinto', async () => {
+  const { recurrentesSinFijo } = await import('../../js/domain/proyeccion.js');
+  const transactions = ['2026-09', '2026-10', '2026-11'].flatMap((m) => [
+    { type: 'expense', amount: 40000, date: `${m}-20`, comercio: 'NETFLIX.COM S.A.S.', estado: 'confirmado' },
+    { type: 'expense', amount: 90000, date: `${m}-08`, comercio: 'BODYTECH', estado: 'confirmado' },
+  ]);
+  const d = { transactions, gastosFijos: [] };
+  assert.deepEqual(
+    recurrentesSinFijo(d, MES)
+      .map((r) => r.comercio)
+      .sort(),
+    ['BODYTECH', 'NETFLIX COM'],
+  );
+  d.gastosFijos = [
+    { id: 'a', nombre: 'Netflix.com SAS', monto: 40000, diaMes: 20 },
+    { id: 'b', nombre: 'Gimnasio', comercio: 'Bodytech', monto: 90000, diaMes: 8, activo: false },
+  ];
+  assert.deepEqual(recurrentesSinFijo(d, MES), []);
+});
+
+test('cobro fijo que llega por extracto con otro monto: reemplaza al fijo, no se cuenta dos veces', () => {
+  const d = dataset();
+  // El arriendo de diciembre llega por el banco (sin fijoId) con otro monto.
+  d.transactions.push({
+    id: 'real',
+    type: 'expense',
+    amount: 1230000,
+    date: '2026-12-06',
+    comercio: 'ARRIENDO',
+    category: 'Vivienda',
+    accountId: 'b',
+    estado: 'confirmado',
+  });
+  assert.deepEqual(
+    eventosProyeccion(d, HOY, '2026-12-31').filter((e) => e.tipo === 'fijo'),
+    [],
+    'el flujo de caja ya no lo espera',
+  );
+  assert.equal(
+    proximosCompromisos(d, HOY, 30).filter((c) => c.tipo === 'fijo' && c.fecha < '2027-01-01').length,
+    0,
+  );
+  const plan = cuantoPuedoGastar(d, HOY).plan;
+  assert.equal(plan.porVenir, 0, 'el plan no lo reserva otra vez');
+  assert.equal(proyeccionCierre(d, HOY).fijosPendientes, 0);
+});
+
+test('el pendiente del fijo cuyo cobro real ya llegó no cuenta como por revisar', () => {
+  const d = dataset();
+  d.ingesta = [];
+  assert.equal(contarPorRevisar(d), 2, 'el arriendo generado y el abono pendiente al bolsillo');
+  d.transactions.push({
+    id: 'real',
+    type: 'expense',
+    amount: 1230000,
+    date: '2026-12-06',
+    comercio: 'ARRIENDO',
+    accountId: 'b',
+    estado: 'confirmado',
+  });
+  assert.equal(contarPorRevisar(d), 1);
 });

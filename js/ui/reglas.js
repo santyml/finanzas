@@ -11,6 +11,7 @@ import {
   filtrarReglasParser,
   editarTipoReglaParser,
   borrarReglaParser,
+  movimientosDeRegla,
 } from '../services/categorizacion.js';
 import { TIPOS_PARSER } from './ingesta.js';
 
@@ -68,13 +69,32 @@ export function crearSeccionReglas(ctx, accion) {
     });
     const guardarCambio = accion(async () => {
       const datos = ctx.datos();
+      // Lo ya clasificado con la regla vieja: se ofrece moverlo para que Historial, Análisis y
+      // Presupuestos no queden con dos categorías para el mismo comercio.
+      const afectados =
+        categoria.value !== regla.categoria
+          ? movimientosDeRegla(datos.transactions, datos.reglas, clave, regla.categoria)
+          : [];
       datos.reglas = editarRegla(datos.reglas, clave, {
         comercio: nombre.value,
         categoria: categoria.value,
       });
+      const aplicar =
+        afectados.length > 0 &&
+        (await ctx.preguntar(
+          `¿Pasar también a "${categoria.value}" ${plural(afectados.length, 'movimiento', 'movimientos')} de ${clave} que están en "${regla.categoria}"?`,
+        ));
+      if (aplicar) for (const t of afectados) t.category = categoria.value;
       await ctx.guardar();
       editados.delete(clave);
-      ctx.toast('Regla actualizada');
+      ctx.toast(
+        aplicar
+          ? `Regla actualizada y ${plural(afectados.length, 'movimiento recategorizado', 'movimientos recategorizados')}`
+          : afectados.length
+            ? 'Regla actualizada: se aplicará a los movimientos nuevos'
+            : 'Regla actualizada',
+      );
+      if (aplicar) ctx.renderAll?.();
       pintar();
       enfocarFila('comercios', i, 'button');
     });

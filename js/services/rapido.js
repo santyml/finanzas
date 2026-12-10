@@ -5,7 +5,7 @@
 
 import { aEntero, interpretarMonto } from '../domain/money.js';
 import { diaBogota, sumarDias, esDiaValido, interpretarFecha, instanteBogota } from '../domain/fechas.js';
-import { saldoCuenta } from '../domain/movimientos.js';
+import { saldoCuenta, movimientosHasta } from '../domain/movimientos.js';
 import { categorizar } from './categorizacion.js';
 
 /** Minúsculas y sin tildes, para comparar lo que se escribe o dicta. */
@@ -359,7 +359,7 @@ export function calcularAjusteEfectivo(datos, saldoReal, { accountId, fecha } = 
     ? cuentas.find((c) => c.id === accountId)
     : cuentas.find((c) => c.tipo === 'efectivo' || c.type === 'Efectivo');
   if (!cuenta) throw new Error('No tienes una cuenta de efectivo creada');
-  const saldoActual = saldoCuenta(cuenta, datos.transactions ?? []);
+  const saldoActual = saldoCuenta(cuenta, movimientosHasta(datos.transactions ?? [], fecha ?? diaBogota()));
   const real = aEntero(saldoReal);
   if (real < 0) throw new Error('El saldo real no puede ser negativo');
   const diferencia = real - saldoActual;

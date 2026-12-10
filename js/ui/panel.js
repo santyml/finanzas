@@ -19,19 +19,15 @@ import { icono } from './iconos.js';
 import { aEntero, formatear, formatearConSigno } from '../domain/money.js';
 import { diaBogota, ultimoDiaMes, plural, sumarMeses } from '../domain/fechas.js';
 import { abrirResumenMes, nombreMes } from './resumen.js';
-import {
-  avanceConRitmo,
-  efectivoDelMes,
-  sugerirPresupuestos,
-  regla503020,
-} from '../domain/presupuesto.js';
-import { indicadoresSalud, ritmoDelMes, puntajeSalud, metaAhorro } from '../domain/salud.js';
+import { avanceConRitmo, sugerirPresupuestos, regla503020 } from '../domain/presupuesto.js';
+import { indicadoresSalud, puntajeSalud, metaAhorro } from '../domain/salud.js';
+import { cuantoPuedoGastar, contarPorRevisar } from '../domain/gastoHoy.js';
 import { proximosCompromisos } from '../domain/analisis.js';
-import { estadisticasMes, textoTasaAhorro } from '../domain/movimientos.js';
+import { estadisticasMes, textoTasaAhorro, movimientosHasta } from '../domain/movimientos.js';
 import { proyectarFlujoCaja, avisoProyeccion, fechaLarga } from '../domain/proyeccion.js';
 import { resumenPatrimonio, planesMetas } from '../domain/patrimonio.js';
-import { bloqueEvolucion, seccionPlanMetas, resumenMetas } from './patrimonio.js';
-import { saldoTarjeta, utilizacion, alertasTarjeta, cicloVigente } from '../domain/tarjetas.js';
+import { bloqueEvolucion, resumenMetas } from './patrimonio.js';
+import { saldoTarjeta, alertasTarjeta, cicloVigente } from '../domain/tarjetas.js';
 import { tablasPowerBi, archivosCsv } from '../services/exportacion.js';
 import {
   hashPin,
@@ -52,7 +48,7 @@ import { migrar, VERSION_ACTUAL } from '../services/migraciones.js';
 import { CATEGORIAS_GASTO } from '../domain/categorias.js';
 import { crearSeccionReglas } from './reglas.js';
 
-export const VERSION_APP = '8.0.0';
+export const VERSION_APP = '8.1.0';
 const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 // Colores de la composición del patrimonio (distintos entre sí también para daltonismo).
 const COLOR_ACTIVO = { cuentas: '#199E70', bolsillos: '#3987E5', metas: '#C98500', inversiones: '#8A63D2' };
@@ -106,7 +102,9 @@ function graficoProyeccion(dias, minimo) {
       viewBox: `0 0 ${ancho} ${alto}`,
       preserveAspectRatio: 'none',
       role: 'img',
-      'aria-label': `Saldo proyectado a ${dias.length - 1} días; mínimo ${formatear(minimo.saldo)} el ${fechaLarga(minimo.fecha)}`,
+      'aria-label': document.body.classList.contains('discreto')
+        ? `Saldo proyectado a ${dias.length - 1} días; punto más bajo el ${fechaLarga(minimo.fecha)}`
+        : `Saldo proyectado a ${dias.length - 1} días; mínimo ${formatear(minimo.saldo)} el ${fechaLarga(minimo.fecha)}`,
     },
     s('line', { class: 'cero', x1: 4, x2: ancho - 4, y1: y(0).toFixed(1), y2: y(0).toFixed(1) }),
     s('polyline', { class: 'linea', points: puntos, 'vector-effect': 'non-scaling-stroke' }),
@@ -166,42 +164,45 @@ export function crearPanelUI(ctx, ingesta) {
     const datos = ctx.datos();
     const dia = hoy();
     const mes = dia.slice(0, 7);
-    const ritmo = ritmoDelMes(datos, dia);
-    const meta = metaAhorro(datos);
-    const efectivo = efectivoDelMes(datos, mes);
+    const gasto = cuantoPuedoGastar(datos, dia);
     const tarjetas = datos.tarjetas.filter((t) => t.estado !== 'cerrada');
     const urgentes = tarjetas
       .flatMap((t) =>
-        alertasTarjeta(t, saldoTarjeta(t, datos.transactions), {
+        alertasTarjeta(t, saldoTarjeta(t, movimientosHasta(datos.transactions, dia)), {
           hoy: dia,
           cicloActual: cicloVigente(datos.ciclos, t.id, dia),
         }),
       )
       .filter((a) => a.nivel !== 'info');
-    const porRevisar = ingesta.contarPendientes();
+    const porRevisar = contarPorRevisar(datos);
     const compromisos = proximosCompromisos(datos, dia, 30).slice(0, 6);
     const avanceMes = Math.round((Number(dia.slice(8, 10)) / ultimoDiaMes(mes)) * 100);
 
+    // La cifra va en la portada (lo primero que se ve); aquí, de dónde sale y qué tan confiable es.
+    const heroNumero = document.getElementById('heroGastable');
+    if (heroNumero) {
+      heroNumero.textContent = gasto.porDia == null ? '—' : formatear(gasto.porDia);
+      heroNumero.classList.toggle('negativo', gasto.porDia === 0);
+      const confianza = document.getElementById('heroConfianza');
+      confianza.hidden = gasto.porDia == null || gasto.confiable;
+      confianza.textContent = gasto.confiable ? '' : 'Puede ser menor de lo real: mira los avisos en Hoy.';
+    }
+
     const tarjetaHoy =
-      ritmo.base || efectivo.sinRastrear > 0 || urgentes.length || porRevisar
+      gasto.porDia != null || urgentes.length || porRevisar
         ? h(
             'div',
             { class: 'card' },
-            ritmo.base
+            gasto.porDia != null
               ? h(
                   'div',
                   { class: 'ritmo' },
-                  h('small', {}, 'Puedes gastar hoy'),
-                  h('b', { class: `monto ${ritmo.porDia > 0 ? '' : 'negativo'}` }, formatear(ritmo.porDia)),
                   h(
-                    'p',
-                    { class: 'nota' },
-                    ritmo.disponible > 0
-                      ? `Te quedan ${formatear(ritmo.disponible)} ${ritmo.base === 'presupuesto' ? 'de tus presupuestos' : `para cerrar el mes ahorrando el ${meta} %`} y ${plural(ritmo.dias, 'día', 'días')}.`
-                      : ritmo.base === 'presupuesto'
-                        ? `Ya usaste todos tus presupuestos (${formatear(-ritmo.disponible)} de más). Lo que gastes ahora sale del ahorro.`
-                        : `Ya gastaste ${formatear(-ritmo.disponible)} más de lo que permite ahorrar el ${meta} % este mes.`,
+                    'small',
+                    {},
+                    gasto.limitante === 'caja' ? 'Límite de hoy: tu caja' : 'Límite de hoy: tu plan del mes',
                   ),
+                  h('p', { class: 'nota' }, gasto.explicacion),
                   h(
                     'div',
                     {
@@ -216,14 +217,10 @@ export function crearPanelUI(ctx, ingesta) {
                   ),
                 )
               : null,
-            efectivo.sinRastrear > 0
-              ? h(
-                  'div',
-                  { class: 'chip chip-aviso' },
-                  `Retiraste ${formatear(efectivo.retirado)} en efectivo este mes y registraste ${formatear(efectivo.gastado)} en gastos con él. ` +
-                    `${formatear(efectivo.sinRastrear)} sin rastrear: mientras no los anotes, tu tasa de ahorro se ve mejor de lo que es.`,
-                )
-              : null,
+            // "Por revisar" ya lo dice el botón de abajo.
+            gasto.avisos
+              .filter((a) => a.id !== 'revisar')
+              .map((a) => h('div', { class: 'chip chip-aviso' }, a.texto)),
             urgentes.map((a) =>
               h('div', { class: `chip ${a.nivel === 'urgente' ? 'chip-urgente' : 'chip-aviso'}` }, a.mensaje),
             ),
@@ -301,10 +298,6 @@ export function crearPanelUI(ctx, ingesta) {
     // Patrimonio a hoy (sin lo programado a futuro) y variación tomada de la misma serie del gráfico.
     const resumenPat = resumenPatrimonio(datos, dia, { maxMeses: 12 });
     const p = resumenPat.actual;
-    const tarjetas = datos.tarjetas.filter((t) => t.estado !== 'cerrada');
-    const cupo = tarjetas.reduce((a, t) => a + aEntero(t.cupoTotal), 0);
-    const usado = tarjetas.reduce((a, t) => a + Math.max(0, saldoTarjeta(t, datos.transactions)), 0);
-    const uso = utilizacion({ cupoTotal: cupo }, usado);
     const kpi = (valor, etiqueta, esMonto = true) =>
       h(
         'div',
@@ -312,7 +305,7 @@ export function crearPanelUI(ctx, ingesta) {
         h('div', { class: `kpi-valor${esMonto ? ' monto' : ''}` }, valor),
         h('div', { class: 'kpi-etiqueta' }, etiqueta),
       );
-    const salud = indicadoresSalud(datos, mes);
+    const salud = indicadoresSalud(datos, mes, dia);
     const nota = puntajeSalud(salud);
     // Los indicadores sin historia se resumen en una línea en vez de repetir el mismo aviso.
     const faltan = salud.filter((i) => i.estado === 'sin_datos').map((i) => i.titulo.toLowerCase());
@@ -323,7 +316,7 @@ export function crearPanelUI(ctx, ingesta) {
     const partes = [
       ['cuentas', 'Cuentas y efectivo'],
       ['bolsillos', 'Bolsillos'],
-      ['metas', 'Metas'],
+      ['metas', 'Abonos a metas'],
       ['inversiones', 'CDT'],
     ].filter(([k]) => p.desglose[k] > 0);
     const pasivo = (nombre, valor) =>
@@ -337,6 +330,7 @@ export function crearPanelUI(ctx, ingesta) {
       setTimeout(() => desplazarA(document.getElementById('seccionMetas')), 30);
     };
 
+    const pasivosConSaldo = [p.desglose.tarjetas, p.desglose.otrasDeudas].filter((x) => x > 0).length;
     const contenedor = montar(
       'vistaPanel',
       tarjetaFlujoCaja(datos, dia),
@@ -382,18 +376,21 @@ export function crearPanelUI(ctx, ingesta) {
         ),
         pasivo('Tarjetas de crédito', p.desglose.tarjetas),
         pasivo('Otras deudas', p.desglose.otrasDeudas),
-        h(
-          'div',
-          { class: 'panel-kpis' },
-          kpi(formatear(p.activos), 'Activos'),
-          kpi(formatear(p.pasivos), 'Pasivos'),
-          cupo ? kpi(`${uso.porcentaje} %`, 'Uso de tarjetas', false) : null,
-        ),
+        // Los totales solo dicen algo nuevo si suman más de una línea; el uso de tarjetas ya está
+        // en Salud financiera, en esta misma pantalla.
+        partes.length > 1 || pasivosConSaldo > 1
+          ? h(
+              'div',
+              { class: 'panel-kpis' },
+              partes.length > 1 ? kpi(formatear(p.activos), 'Activos') : null,
+              pasivosConSaldo > 1 ? kpi(formatear(p.pasivos), 'Pasivos') : null,
+            )
+          : null,
         bloqueEvolucion(resumenPat.serie),
       ),
       metas
         ? [
-            encabezado('Metas'),
+            encabezado('Metas de ahorro'),
             h(
               'div',
               { class: 'card metas-resumen' },
@@ -461,9 +458,9 @@ export function crearPanelUI(ctx, ingesta) {
     );
     // Sin movimientos, el estado vacío de arriba es lo único que importa en Inicio.
     contenedor.hidden = !datos.transactions.length;
-    // El plan detallado de cada meta vive en Ahorro, junto a las metas.
-    const plan = document.getElementById('vistaPlanMetas');
-    if (plan) montar(plan, seccionPlanMetas(planes)).hidden = !planes.length;
+    // El plan de cada meta se ve en su tarjeta de Ahorro; aquí solo el resumen va en su encabezado.
+    const resumenAhorro = document.getElementById('metasResumen');
+    if (resumenAhorro) resumenAhorro.textContent = resumenMetas(planes)?.texto ?? '';
   }
 
   function renderPresupuesto() {
@@ -656,39 +653,41 @@ export function crearPanelUI(ctx, ingesta) {
         ),
         regla
           ? regla.ingresos > 0
-            ? regla.grupos.map((g) =>
-                h(
-                  'div',
-                  { class: 'presupuesto' },
-                  h('b', {}, `${g.nombre} · ${g.porcentaje} % (meta ${g.objetivo} %)`),
+            ? regla.grupos
+                .map((g) =>
                   h(
                     'div',
-                    {
-                      class: 'barra-uso',
-                      role: 'progressbar',
-                      'aria-valuenow': String(Math.max(0, Math.min(100, g.porcentaje))),
-                      'aria-valuemin': '0',
-                      'aria-valuemax': '100',
-                      'aria-label': `${g.nombre}: ${g.porcentaje} %`,
-                    },
-                    h('div', {
-                      class: `barra-uso-relleno ${g.cumple ? 'verde' : 'ambar'}`,
-                      style: { width: `${Math.max(0, Math.min(100, g.porcentaje))}%` },
-                    }),
+                    { class: 'presupuesto' },
+                    h('b', {}, `${g.nombre} · ${g.porcentaje} % (meta ${g.objetivo} %)`),
+                    h(
+                      'div',
+                      {
+                        class: 'barra-uso',
+                        role: 'progressbar',
+                        'aria-valuenow': String(Math.max(0, Math.min(100, g.porcentaje))),
+                        'aria-valuemin': '0',
+                        'aria-valuemax': '100',
+                        'aria-label': `${g.nombre}: ${g.porcentaje} %`,
+                      },
+                      h('div', {
+                        class: `barra-uso-relleno ${g.cumple ? 'verde' : 'ambar'}`,
+                        style: { width: `${Math.max(0, Math.min(100, g.porcentaje))}%` },
+                      }),
+                    ),
+                    h(
+                      'p',
+                      { class: 'nota presupuesto-cifras' },
+                      h('span', { class: 'monto' }, `${formatear(g.monto)} de ${formatear(g.ideal)} ideal`),
+                    ),
                   ),
+                )
+                .concat(
                   h(
                     'p',
-                    { class: 'nota presupuesto-cifras' },
-                    h('span', { class: 'monto' }, `${formatear(g.monto)} de ${formatear(g.ideal)} ideal`),
+                    { class: 'nota' },
+                    `«Ahorro e inversión» es lo que queda del ingreso e incluye lo enviado a Pensión y ahorro; por eso puede diferir de tu tasa de ahorro del mes (${textoTasaAhorro(estadisticasMes(datos.transactions, mes))}).`,
                   ),
-                ),
-              ).concat(
-                h(
-                  'p',
-                  { class: 'nota' },
-                  `«Ahorro e inversión» es lo que queda del ingreso e incluye lo enviado a Pensión y ahorro; por eso puede diferir de tu tasa de ahorro del mes (${textoTasaAhorro(estadisticasMes(datos.transactions, mes))}).`,
-                ),
-              )
+                )
             : h(
                 'p',
                 { class: 'nota' },
@@ -722,6 +721,8 @@ export function crearPanelUI(ctx, ingesta) {
         s.discreto = e.target.checked;
         document.body.classList.toggle('discreto', e.target.checked);
         await ctx.guardar();
+        // Redibuja: títulos de gráficos y etiquetas accesibles dependen del modo.
+        ctx.renderAll();
       }),
     });
     const pin = h('input', {
@@ -898,6 +899,8 @@ export function crearPanelUI(ctx, ingesta) {
       // Las alertas descartadas se refieren a movimientos que ya no existen.
       if (datos.settings) delete datos.settings.alertasDescartadas;
       for (const acc of datos.accounts) acc.startBalance = 0;
+      // Sin esto, los fijos de este mes quedarían como "descartados" y no se volverían a generar.
+      for (const f of datos.gastosFijos ?? []) f.ultimoMesGenerado = null;
       await ctx.guardar();
       ctx.renderAll();
       ctx.toast('Movimientos vaciados. Ya puedes empezar de 0.');

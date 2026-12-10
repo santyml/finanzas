@@ -17,12 +17,13 @@
 
 import { aEntero, sumar, formatear } from './money.js';
 import { sumarDias, sumarMeses, ultimoDiaMes, diaDelMes, diasEntre } from './fechas.js';
-import { cuenta, saldoDeuda, TIPOS_GASTO } from './movimientos.js';
+import { cuenta, saldoDeuda, TIPOS_GASTO, efectoEnCuenta } from './movimientos.js';
 import { detectarRecurrentes } from './presupuesto.js';
 import { normalizarComercio } from './categorias.js';
-import { diaEfectivoDelMes, estadoFijoEnMes } from './fijos.js';
+import { diaEfectivoDelMes, estadoFijoEnMes, cobrosDelFijo } from './fijos.js';
 import { liquidez } from './salud.js';
 import { pagosEsperadosTarjeta } from './tarjetas.js';
+import { vencimientoCdt } from './deudas.js';
 
 const MESES_LARGOS = [
   'enero',
@@ -126,6 +127,74 @@ export function gastoVariableDiario(transacciones, mesActual, excluir = new Set(
   return dias ? Math.round(total / dias) : 0;
 }
 
+/** Nombres normalizados de los cobros fijos de la app (nombre y comercio), activos o pausados. */
+export function nombresDeFijos(datos) {
+  const nombres = new Set(
+    (datos.gastosFijos ?? []).flatMap((f) => [normalizarComercio(f.nombre), normalizarComercio(f.comercio)]),
+  );
+  nombres.delete('');
+  return nombres;
+}
+
+/**
+ * Recurrentes detectados que no son ya un cobro fijo de la app: el único criterio para no mostrar ni
+ * contar dos veces el mismo cobro (lista de cobros fijos, flujo de caja, compromisos por mes).
+ */
+export function recurrentesSinFijo(datos, mes, transacciones = datos.transactions) {
+  const nombres = nombresDeFijos(datos);
+  return detectarRecurrentes(transacciones, mes).filter((r) => !nombres.has(r.comercio));
+}
+
+/**
+ * Cobros fijos del mes de `hoy` como gasto (sin importar si se pagan con cuenta o tarjeta): los
+ * fijos de la app y los recurrentes detectados que no son ya un fijo. Es la única cuenta de "lo
+ * fijo que falta este mes" que usan "Puedes gastar hoy" y el cierre estimado de "Este mes".
+ * @returns {{pendientes:Array<{tipo:'fijo'|'recurrente', titulo:string, monto:number}>,
+ *   porVenir:number, cobrado:number, total:number}}
+ */
+export function cobrosFijosDelMes(datos, hoy) {
+  const tx = datos.transactions;
+  const mes = hoy.slice(0, 7);
+  const pendientes = [];
+  let cobrado = 0;
+  let total = 0;
+  for (const fijo of datos.gastosFijos ?? []) {
+    if (fijo.activo === false || fijo.tipo === 'income') continue;
+    const estado = estadoFijoEnMes(tx, fijo, mes);
+    if (estado.descartado) continue;
+    if (estado.registrado) {
+      const pagado = sumar(cobrosDelFijo(tx, fijo, mes).map((t) => aEntero(t.amount)));
+      cobrado += pagado;
+      total += pagado;
+      continue;
+    }
+    const monto = aEntero(estado.pendiente ? estado.pendiente.amount : fijo.monto);
+    pendientes.push({ tipo: 'fijo', titulo: fijo.nombre, monto });
+    total += monto;
+  }
+  for (const r of recurrentesSinFijo(datos, mes)) {
+    const delMes = sumar(
+      tx
+        .filter(
+          (t) =>
+            cuenta(t) &&
+            TIPOS_GASTO.has(t.type) &&
+            String(t.date).slice(0, 7) === mes &&
+            normalizarComercio(t.comercio || t.note) === r.comercio,
+        )
+        .map((t) => aEntero(t.amount)),
+    );
+    if (delMes > 0) {
+      cobrado += delMes;
+      total += delMes;
+    } else {
+      pendientes.push({ tipo: 'recurrente', titulo: r.comercio, monto: r.monto });
+      total += r.monto;
+    }
+  }
+  return { pendientes, porVenir: sumar(pendientes.map((p) => p.monto)), cobrado, total };
+}
+
 /** Meses (`AAAA-MM`) que toca el horizonte desde `hoy`. */
 function mesesDelHorizonte(hoy, fin) {
   const meses = [];
@@ -134,8 +203,11 @@ function mesesDelHorizonte(hoy, fin) {
 }
 
 /**
- * Eventos con fecha dentro de `[hoy, fin]`.
- * @returns {Array<{fecha:string, tipo:string, titulo:string, monto:number, entra:boolean}>}
+ * Eventos con fecha dentro de `[hoy, fin]`. Es la única lista de lo que va a entrar y salir: la usan
+ * el flujo de caja, "Puedes gastar hoy" y "Próximos pagos". Lo que ya debió llegar y no ha llegado
+ * (un fijo por confirmar, un cobro recurrente de este mes) se pone hoy y guarda su día en `vencio`.
+ * @returns {Array<{fecha:string, tipo:string, titulo:string, monto:number, entra:boolean,
+ *   detalle:string, vencio?:string, sinFecha?:boolean}>}
  */
 export function eventosProyeccion(datos, hoy, fin) {
   const tx = datos.transactions;
@@ -146,12 +218,36 @@ export function eventosProyeccion(datos, hoy, fin) {
     if (e.fecha >= hoy && e.fecha <= fin && e.monto > 0) eventos.push(e);
   };
 
+  // Movimientos ya registrados con fecha futura (un ingreso programado, un traslado): la liquidez
+  // de hoy no los cuenta, así que entran en su fecha. Un traslado entre cuentas y bolsillos no
+  // cambia la caja; solo cuenta su efecto neto.
+  const enCaja = (t) =>
+    sumar(datos.accounts.map((a) => efectoEnCuenta(t, a.id))) +
+    ((datos.pockets || []).some((p) => p.id === t.targetId) && t.targetType === 'pocket'
+      ? t.type === 'transfer_in'
+        ? aEntero(t.amount)
+        : t.type === 'withdraw_out'
+          ? -aEntero(t.amount)
+          : 0
+      : 0);
+  for (const t of tx) {
+    const fecha = String(t.date).slice(0, 10);
+    if (!cuenta(t) || fecha <= hoy) continue;
+    const efecto = enCaja(t);
+    if (efecto)
+      agregar({
+        fecha,
+        tipo: 'programado',
+        titulo: t.comercio || t.note || t.category || 'Movimiento programado',
+        monto: Math.abs(efecto),
+        entra: efecto > 0,
+        detalle: 'ya registrado con fecha futura',
+      });
+  }
+
   // Fijos programados (los cargados a tarjeta se pagan con la tarjeta, no tocan la caja hoy).
-  const nombresFijos = new Set();
   for (const fijo of datos.gastosFijos ?? []) {
     if (fijo.activo === false) continue;
-    nombresFijos.add(normalizarComercio(fijo.nombre));
-    if (fijo.comercio) nombresFijos.add(normalizarComercio(fijo.comercio));
     if (fijo.tarjetaId) continue;
     for (const mes of meses) {
       // Lo confirmado ya está en la liquidez; lo pendiente de revisión todavía no, así que se
@@ -159,21 +255,25 @@ export function eventosProyeccion(datos, hoy, fin) {
       const estado = estadoFijoEnMes(tx, fijo, mes);
       if (estado.registrado || estado.descartado) continue;
       const fecha = diaEfectivoDelMes(mes, fijo.diaMes);
+      const vencido = estado.pendiente && fecha < hoy;
       agregar({
-        fecha: estado.pendiente && fecha < hoy ? hoy : fecha,
+        fecha: vencido ? hoy : fecha,
         tipo: 'fijo',
         titulo: fijo.nombre,
         monto: aEntero(estado.pendiente ? estado.pendiente.amount : fijo.monto),
         entra: fijo.tipo === 'income',
+        detalle: estado.pendiente ? 'gasto fijo por confirmar' : 'gasto fijo programado',
+        ...(vencido && { vencio: fecha }),
       });
     }
   }
 
   // Cobros recurrentes detectados que no son un fijo (los cobrados a tarjeta ya están en su deuda).
-  const recurrentes = detectarRecurrentes(
-    tx.filter((t) => !t.tarjetaId),
+  const recurrentes = recurrentesSinFijo(
+    datos,
     mesActual,
-  ).filter((r) => !nombresFijos.has(r.comercio));
+    tx.filter((t) => !t.tarjetaId),
+  );
   const cobradoEn = (comercio, mes) =>
     tx.some(
       (t) =>
@@ -185,12 +285,17 @@ export function eventosProyeccion(datos, hoy, fin) {
   for (const r of recurrentes) {
     for (const mes of meses) {
       if (mes === mesActual && cobradoEn(r.comercio, mes)) continue;
+      const fecha = diaDelMes(mes, r.dia);
+      // El de este mes cuyo día ya pasó todavía no llega: sigue por salir.
+      const vencido = mes === mesActual && fecha < hoy;
       agregar({
-        fecha: diaDelMes(mes, r.dia),
+        fecha: vencido ? hoy : fecha,
         tipo: 'recurrente',
         titulo: r.comercio,
         monto: r.monto,
         entra: false,
+        detalle: 'cobro recurrente',
+        ...(vencido && { vencio: fecha }),
       });
     }
   }
@@ -206,7 +311,15 @@ export function eventosProyeccion(datos, hoy, fin) {
           claveIngreso(t) === ing.fuente &&
           Math.abs(diasEntre(fecha, String(t.date).slice(0, 10))) <= TOLERANCIA_DIAS,
       );
-      if (!recibido) agregar({ fecha, tipo: 'ingreso', titulo: ing.fuente, monto: ing.monto, entra: true });
+      if (!recibido)
+        agregar({
+          fecha,
+          tipo: 'ingreso',
+          titulo: ing.fuente,
+          monto: ing.monto,
+          entra: true,
+          detalle: 'ingreso esperado',
+        });
     }
   }
 
@@ -220,6 +333,7 @@ export function eventosProyeccion(datos, hoy, fin) {
         titulo: `Tarjeta ${t.alias}`,
         monto: p.monto,
         entra: false,
+        detalle: p.fuente === 'extracto' ? 'pago mínimo del extracto' : 'pago esperado',
       });
     }
   }
@@ -245,9 +359,25 @@ export function eventosProyeccion(datos, hoy, fin) {
         titulo: d.nombre,
         monto: pago,
         entra: false,
+        detalle: mes === mesActual ? 'cuota de este mes' : 'cuota mensual',
+        ...(!Number(d.diaPago) && { sinFecha: true }),
       });
       pendiente -= pago;
     }
+  }
+
+  // CDT que vencen: el capital y los rendimientos netos vuelven a la caja.
+  for (const inv of datos.investments || []) {
+    if (!inv.startDate) continue;
+    const v = vencimientoCdt(inv);
+    agregar({
+      fecha: v.fecha,
+      tipo: 'cdt',
+      titulo: `CDT ${inv.entity}`,
+      monto: v.neto,
+      entra: true,
+      detalle: 'vence y vuelve a tu cuenta',
+    });
   }
 
   return eventos.sort((a, b) => a.fecha.localeCompare(b.fecha) || Number(b.entra) - Number(a.entra));
@@ -267,14 +397,10 @@ export function proyectarFlujoCaja(datos, hoy, horizonte = 90) {
   const eventos = eventosProyeccion(datos, hoy, fin);
   const excluir = new Set([
     ...detectarRecurrentes(datos.transactions, mesActual).map((r) => r.comercio),
-    ...(datos.gastosFijos ?? []).flatMap((f) => [
-      normalizarComercio(f.nombre),
-      normalizarComercio(f.comercio),
-    ]),
+    ...nombresDeFijos(datos),
   ]);
-  excluir.delete('');
   const gastoDiario = gastoVariableDiario(datos.transactions, mesActual, excluir);
-  const saldoInicial = liquidez(datos);
+  const saldoInicial = liquidez(datos, hoy);
 
   const porFecha = new Map();
   for (const e of eventos) {

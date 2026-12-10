@@ -34,6 +34,17 @@ export function tipoCanonico(type) {
 }
 
 /** Un movimiento pendiente o descartado no afecta saldos ni reportes. */
+/** Los movimientos hasta el día `dia` (incluido): lo programado a futuro aún no está en los saldos. */
+export function movimientosHasta(transacciones, dia) {
+  // Sin fecha no es futuro: cuenta.
+  return transacciones.filter((t) => !t.date || String(t.date).slice(0, 10) <= dia);
+}
+
+/** Categoría para agrupar: sin espacios de más; sin categoría, "Otros" (igual en todas las pantallas). */
+export function categoriaDe(t) {
+  return String(t.category ?? '').trim() || 'Otros';
+}
+
 export function cuenta(t) {
   return !ESTADOS_QUE_NO_CUENTAN.has(t.estado);
 }
@@ -92,7 +103,7 @@ export function estadisticasMes(transacciones, mes) {
     if (t.type === 'income') income += monto;
     else if (TIPOS_GASTO.has(t.type)) {
       expense += monto;
-      const cat = t.category || 'Otros';
+      const cat = categoriaDe(t);
       byCategory[cat] = (byCategory[cat] || 0) + monto;
     }
   }

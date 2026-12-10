@@ -67,6 +67,11 @@ export function completarDesdeFuente(existente, nuevo) {
   }
   if (nuevo.esCuota && !existente.esCuota) existente.esCuota = true;
   if (!existente.comercio && nuevo.comercio) existente.comercio = nuevo.comercio;
+  // Un registro "sin cuenta" toma la cuenta o tarjeta del banco: si no, ni el saldo ni la deuda se mueven.
+  if (!existente.accountId && !existente.tarjetaId && (nuevo.accountId || nuevo.tarjetaId)) {
+    for (const campo of ['accountId', 'tarjetaId', 'cuentaDestinoId', 'method'])
+      if (nuevo[campo] != null) existente[campo] = nuevo[campo];
+  }
   existente.fuentes ??= [];
   for (const f of nuevo.fuentes ?? []) {
     const repetida = existente.fuentes.some(

@@ -51,6 +51,9 @@ test('encabezados acentuados y compuestos, alias y columnas ausentes', () => {
       categoria: -1,
       nota: -1,
       cuotas: -1,
+      etiquetas: -1,
+      esCuota: -1,
+      hora: -1,
     },
   );
   for (const texto of ['Descripción;Importe', 'Fecha;Detalle', '', 'sólo metadatos']) {
@@ -530,4 +533,62 @@ test('XLSX con prefijos XML (<x:row>) salta el bloque Resumen antes de Movimient
       ['2026-04-01', 4500, 'expense', '998877'],
     ],
   );
+});
+
+test('ida y vuelta: exportar movimientos a CSV y reimportarlos conserva etiquetas, cuota y hora', async () => {
+  const { tablasPowerBi, archivosCsv } = await import('../../js/services/exportacion.js');
+  const original = {
+    accounts: [{ id: 'b' }],
+    tarjetas: [],
+    transactions: [
+      {
+        id: 'x1',
+        type: 'expense',
+        amount: 85000,
+        date: '2026-11-20',
+        hora: '19:05',
+        category: 'Restaurantes',
+        comercio: 'CREPES Y WAFFLES',
+        accountId: 'b',
+        estado: 'confirmado',
+        etiquetas: ['viaje', 'Cartagena'],
+      },
+      {
+        id: 'x2',
+        type: 'expense',
+        amount: 120000,
+        date: '2026-11-21',
+        category: 'Compras',
+        comercio: 'FALABELLA',
+        accountId: 'b',
+        estado: 'confirmado',
+        esCuota: true,
+      },
+    ],
+  };
+  const csv = archivosCsv({ movimientos: tablasPowerBi(original, '2026-12-10').movimientos })[
+    'movimientos.csv'
+  ];
+  const destino = { accounts: [{ id: 'b' }], tarjetas: [], transactions: [], reglas: [] };
+  const analisis = analizarExtractoCsv(csv, destino, { accountId: 'b', invertirSigno: false });
+  let n = 0;
+  importarFilasCsv(analisis.filas, destino, { accountId: 'b', nuevoId: () => `n${++n}` });
+  const [a, b] = destino.transactions;
+  assert.deepEqual(
+    { tipo: a.type, monto: a.amount, fecha: a.date, hora: a.hora, cat: a.category, etiquetas: a.etiquetas },
+    {
+      tipo: 'expense',
+      monto: 85000,
+      fecha: '2026-11-20',
+      hora: '19:05',
+      cat: 'Restaurantes',
+      etiquetas: ['viaje', 'Cartagena'],
+    },
+  );
+  assert.equal(a.esCuota, undefined);
+  assert.equal(b.esCuota, true);
+  assert.equal(b.etiquetas, undefined);
+  // Reimportar el mismo archivo encima no duplica.
+  const otraVez = analizarExtractoCsv(csv, destino, { accountId: 'b', invertirSigno: false });
+  assert.equal(otraVez.nuevos, 0);
 });

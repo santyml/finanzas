@@ -25,6 +25,23 @@ function contenidoMasLargo(clave, reglas) {
   return mejor;
 }
 
+/** La regla que decide la categoría de un comercio ya normalizado: la exacta, o la contenida más larga. */
+function reglaQueAplica(clave, reglas) {
+  return reglas.find((r) => r.comercioNormalizado === clave) ?? contenidoMasLargo(clave, reglas);
+}
+
+/**
+ * Movimientos existentes que esa regla clasifica y que siguen en la categoría `categoria` (la que
+ * tenía la regla antes de editarla). Son los que "aplicar a los existentes" cambiaría.
+ */
+export function movimientosDeRegla(transacciones, reglas, comercioNormalizado, categoria) {
+  return transacciones.filter((t) => {
+    if (t.estado === 'descartado' || t.category !== categoria) return false;
+    const clave = normalizarComercio(t.comercio || t.note);
+    return !!clave && reglaQueAplica(clave, reglas)?.comercioNormalizado === comercioNormalizado;
+  });
+}
+
 /**
  * @param {string|null} comercio
  * @param {string} tipo tipo devuelto por el parser
@@ -35,7 +52,7 @@ function contenidoMasLargo(clave, reglas) {
 export function categorizar(comercio, tipo, reglas = [], diccionario = {}) {
   const clave = normalizarComercio(comercio);
   if (clave) {
-    const regla = reglas.find((r) => r.comercioNormalizado === clave) ?? contenidoMasLargo(clave, reglas);
+    const regla = reglaQueAplica(clave, reglas);
     if (regla) return { categoria: regla.categoria, fuente: 'usuario' };
     if (diccionario[clave]) return { categoria: diccionario[clave], fuente: 'diccionario' };
     // Coincidencia por palabras completas: "EXITO CALLE 80" encuentra "EXITO". La más larga gana.

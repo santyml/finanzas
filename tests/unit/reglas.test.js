@@ -7,6 +7,7 @@ import {
   filtrarReglasParser,
   editarTipoReglaParser,
   borrarReglaParser,
+  movimientosDeRegla,
 } from '../../js/services/categorizacion.js';
 
 const reglas = [
@@ -86,5 +87,24 @@ test('reglas de parser: filtrar, cambiar tipo y borrar', () => {
   assert.deepEqual(
     borrarReglaParser(parser, 'usuario_1').map((r) => r.id),
     ['usuario_2'],
+  );
+});
+
+test('movimientosDeRegla: lo que esa regla clasificó y sigue en la categoría vieja', () => {
+  const reglas = [
+    { comercioNormalizado: 'EXITO', categoria: 'Mercado' },
+    { comercioNormalizado: 'EXITO VIAJES', categoria: 'Viajes' },
+  ];
+  const tx = [
+    { id: 1, comercio: 'Éxito S.A.S.', category: 'Mercado' },
+    { id: 2, comercio: 'EXITO CALLE 80', category: 'Mercado' },
+    { id: 3, comercio: 'EXITO VIAJES', category: 'Mercado' }, // lo decide la regla más larga
+    { id: 4, comercio: 'EXITO', category: 'Hogar' }, // el usuario lo movió a mano
+    { id: 5, comercio: 'EXITO', category: 'Mercado', estado: 'descartado' },
+    { id: 6, note: 'Exito', category: 'Mercado' },
+  ];
+  assert.deepEqual(
+    movimientosDeRegla(tx, reglas, 'EXITO', 'Mercado').map((t) => t.id),
+    [1, 2, 6],
   );
 });

@@ -8,7 +8,8 @@
 
 import { aEntero } from './money.js';
 import { diaBogota, diaDelMes } from './fechas.js';
-import { cuenta } from './movimientos.js';
+import { cuenta, TIPOS_GASTO } from './movimientos.js';
+import { normalizarComercio } from './categorias.js';
 
 const TIPOS = new Set(['expense', 'income']);
 
@@ -54,10 +55,30 @@ export function validarGastoFijo(fijo) {
   };
 }
 
-/** ¿Ya hay un movimiento (no descartado) de este fijo en el mes? */
+/**
+ * Movimientos vigentes del mes que son el cobro de este fijo: los que generó el fijo y los que
+ * llegaron por otra vía (correo, extracto, registro a mano) con el mismo comercio, aunque el monto
+ * cambie (un servicio que varía). Así el cobro real reemplaza al fijo y no se cuenta dos veces.
+ */
+export function cobrosDelFijo(transacciones, fijo, mes) {
+  const nombres = new Set([normalizarComercio(fijo.nombre), normalizarComercio(fijo.comercio)]);
+  nombres.delete('');
+  const esDelTipo = (t) => (fijo.tipo === 'income' ? t.type === 'income' : TIPOS_GASTO.has(t.type));
+  return (transacciones ?? []).filter(
+    (t) =>
+      cuenta(t) &&
+      String(t.date).slice(0, 7) === mes &&
+      (t.fijoId === fijo.id ||
+        (!t.fijoId && esDelTipo(t) && nombres.has(normalizarComercio(t.comercio || t.note)))),
+  );
+}
+
+/** ¿Ya hay un movimiento (no descartado) de este fijo en el mes, o su cobro real? */
 function yaRegistrado(datos, fijo, mes) {
-  return (datos.transactions ?? []).some(
-    (t) => t.fijoId === fijo.id && t.estado !== 'descartado' && String(t.date).slice(0, 7) === mes,
+  return (
+    (datos.transactions ?? []).some(
+      (t) => t.fijoId === fijo.id && t.estado !== 'descartado' && String(t.date).slice(0, 7) === mes,
+    ) || cobrosDelFijo(datos.transactions, fijo, mes).length > 0
   );
 }
 
@@ -72,7 +93,7 @@ export function estadoFijoEnMes(transacciones, fijo, mes) {
   const delMes = (transacciones ?? []).filter(
     (t) => t.fijoId === fijo.id && String(t.date).slice(0, 7) === mes,
   );
-  const registrado = delMes.some((t) => cuenta(t));
+  const registrado = cobrosDelFijo(transacciones, fijo, mes).length > 0;
   const pendiente = registrado ? null : (delMes.find((t) => t.estado === 'pendiente_revision') ?? null);
   const descartado = !registrado && !pendiente && fijo.ultimoMesGenerado === mes;
   return { registrado, pendiente, descartado };
@@ -173,4 +194,14 @@ export function movimientoDesdePlantilla(plantilla, { id, fecha, montoOverride }
     fuentes: [],
     esCuota: false,
   };
+}
+
+/**
+ * Pendiente generado por un fijo cuyo cobro real ya llegó por otra vía: confirmarlo lo contaría dos
+ * veces, así que no se ofrece para revisar ni cuenta como "por revisar".
+ */
+export function fijoYaCobrado(datos, t) {
+  if (t.estado !== 'pendiente_revision' || !t.fijoId) return false;
+  const fijo = (datos.gastosFijos ?? []).find((f) => f.id === t.fijoId);
+  return !!fijo && cobrosDelFijo(datos.transactions, fijo, String(t.date).slice(0, 7)).length > 0;
 }

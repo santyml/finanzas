@@ -3,6 +3,7 @@
  * detalle de pagos y unificación de categorías en lote.
  */
 
+import { categoriaDe } from '../domain/movimientos.js';
 import { h, montar, monto, campo, selector, vacio, irA, encabezado, seguro } from './dom.js';
 import { icono } from './iconos.js';
 import { CATEGORIAS_GASTO, CATEGORIAS_INGRESO } from '../domain/categorias.js';
@@ -37,7 +38,7 @@ export function crearAnalisisUI(ctx) {
   function agruparPorCategoria(movimientos) {
     const grupos = new Map();
     for (const m of movimientos) {
-      const cat = (m.category || '').trim() || 'Sin categoría';
+      const cat = categoriaDe(m);
       if (!grupos.has(cat)) grupos.set(cat, { nombre: cat, total: 0, movimientos: [] });
       const g = grupos.get(cat);
       g.total += m.amount;
@@ -324,7 +325,7 @@ export function crearAnalisisUI(ctx) {
           return;
         }
         const coinciden = datos.transactions.filter((t) => {
-          const cat = (t.category || '').trim() || 'Sin categoría';
+          const cat = categoriaDe(t);
           const coincideTipo = clase === 'ingresos' ? t.type === 'income' : esGasto(t);
           return coincideTipo && cat === grupoActivo.nombre;
         });

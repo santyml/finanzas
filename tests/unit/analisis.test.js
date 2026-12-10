@@ -166,12 +166,14 @@ test('compromisos: tarjeta, recurrente pendiente, cuota de deuda y CDT, en orden
       ['recurrente', '2026-11-05', -5, false],
       ['cdt', '2026-11-20', 10, true],
       ['tarjeta', '2026-11-30', 20, false],
+      // El del mes entrante también cae en los 30 días: como en el flujo de caja.
+      ['recurrente', '2026-12-05', 25, false],
       ['deuda', null, null, false],
     ],
   );
   assert.equal(r[0].monto, 1000000);
   assert.equal(r[2].detalle, 'pago esperado');
-  assert.equal(r[3].monto, 250000);
+  assert.equal(r[4].monto, 250000);
 });
 
 test('compromisos: el extracto fija el mínimo, y lo ya pagado o cobrado desaparece', () => {

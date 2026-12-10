@@ -272,6 +272,23 @@ test('descartar la compra también elimina sus intereses', () => {
   assert.equal(saldoTarjeta(datos.tarjetas[0], datos.transactions), 0);
 });
 
+test('editar el monto de la compra recalcula los intereses que ya se causaron', () => {
+  const datos = escenario();
+  aplicarCausacion(datos, proponerCausacionTodas(datos, { hoy: HOY }));
+  const causados = datos.transactions.filter((x) => x.diferidaId);
+  assert.ok(causados.length > 0);
+  const mov = datos.transactions.find((x) => x.id === 'm1');
+  mov.amount = 600000;
+  sincronizarDiferidas(datos, mov);
+  const nueva = amortizacionDiferida(datos.comprasDiferidas[0]).tabla;
+  for (const t of causados) {
+    const k = Number(t.causacionId.split(':').pop());
+    assert.equal(t.amount, nueva[k - 1].interes, `cuota ${k}`);
+  }
+  // Y no se vuelven a proponer: siguen siendo los mismos movimientos.
+  assert.deepEqual(proponerCausacionTodas(datos, { hoy: HOY }), []);
+});
+
 test('editar fecha y monto del movimiento sincroniza la diferida', () => {
   const datos = escenario();
   const mov = datos.transactions.find((x) => x.id === 'm1');

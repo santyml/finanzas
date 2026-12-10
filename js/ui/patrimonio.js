@@ -1,9 +1,9 @@
 /** Inicio: patrimonio neto mes a mes (gráfico SVG propio) y estado de las metas de ahorro. */
 
-import { h, s, monto, encabezado } from './dom.js';
+import { h, s, monto } from './dom.js';
 import { formatear, formatearConSigno } from '../domain/money.js';
 import { plural } from '../domain/fechas.js';
-import { resumenSerie, etiquetaMes, textoPlan } from '../domain/patrimonio.js';
+import { resumenSerie, etiquetaMes } from '../domain/patrimonio.js';
 
 export { etiquetaMes };
 
@@ -164,7 +164,6 @@ export function resumenMetas(planes) {
   return { texto: plural(sinFecha, 'meta sin fecha', 'metas sin fecha'), nivel: 'sin_datos' };
 }
 
-
 /** Rótulo y clase de cada estado del plan (compartido con la pantalla de Ahorro). */
 export const ESTADO_PLAN = {
   alcanzada: ['Alcanzada', 'ok'],
@@ -172,42 +171,3 @@ export const ESTADO_PLAN = {
   atrasada: ['Atrasada', 'mal'],
   sin_fecha: ['Sin fecha', 'sin_datos'],
 };
-
-/** Tarjeta "Plan de metas": aporte necesario, fecha estimada y estado de cada meta. */
-export function seccionPlanMetas(planes) {
-  const resumen = resumenMetas(planes);
-  if (!resumen) return null;
-  return [
-    encabezado('Plan de metas', resumen.texto),
-    h(
-      'div',
-      { class: 'card' },
-      planes.map((p) =>
-        h(
-          'div',
-          { class: `salud-item salud-${ESTADO_PLAN[p.estado][1]}` },
-          h(
-            'div',
-            { class: 'fila-simple' },
-            h('b', {}, p.nombre || 'Meta'),
-            h('span', { class: 'salud-valor monto' }, `${formatear(p.actual)} de ${formatear(p.objetivo)}`),
-            h('span', { class: `salud-estado salud-${ESTADO_PLAN[p.estado][1]}` }, ESTADO_PLAN[p.estado][0]),
-          ),
-          h(
-            'div',
-            {
-              class: 'meta-barra',
-              role: 'progressbar',
-              'aria-valuemin': '0',
-              'aria-valuemax': '100',
-              'aria-valuenow': String(p.porcentaje),
-              'aria-label': `Avance de ${p.nombre || 'la meta'}: ${p.porcentaje} %`,
-            },
-            h('span', { style: { width: `${p.porcentaje}%` } }),
-          ),
-          h('p', { class: 'salud-consejo' }, textoPlan(p)),
-        ),
-      ),
-    ),
-  ];
-}

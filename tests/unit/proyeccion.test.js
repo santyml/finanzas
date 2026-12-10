@@ -105,11 +105,12 @@ test('avisa el primer día en negativo y el mínimo', () => {
   ];
   const p = proyectarFlujoCaja(d, HOY);
   assert.ok(p.primerNegativo);
-  assert.equal(p.primerNegativo.fecha, '2026-12-10');
+  // El arriendo recurrente del día 5 aún no se cobra este mes: sale hoy, como en "Próximos pagos".
+  assert.equal(p.primerNegativo.fecha, '2026-12-09');
   assert.ok(p.minimo.saldo <= p.primerNegativo.saldo);
   const aviso = avisoProyeccion(p);
   assert.equal(aviso.nivel, 'urgente');
-  assert.match(aviso.texto, /^El 10 de diciembre quedarías en -\$/);
+  assert.match(aviso.texto, /^El 9 de diciembre quedarías en -\$/);
   assert.match(aviso.texto, /Lo más bajo sería/);
 });
 

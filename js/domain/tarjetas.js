@@ -5,7 +5,7 @@
 
 import { aEntero } from './money.js';
 import { diasEntre, diaBogota, diaDelMes, sumarMeses } from './fechas.js';
-import { efectoEnTarjeta } from './movimientos.js';
+import { efectoEnTarjeta, movimientosHasta } from './movimientos.js';
 // Ciclo de módulos intencional: causacion.js usa `amortizacion` y aquí solo se llaman funciones
 // en tiempo de ejecución, nunca al cargar el módulo.
 import { cortesDeCuotas, cuotasCausadasDe, fechaDeCompra } from './causacion.js';
@@ -273,7 +273,8 @@ export function sincronizarCiclos(datos) {
 export function pagosEsperadosTarjeta(tarjeta, datos, hoy = diaBogota(), fin = null) {
   const tx = datos.transactions || [];
   const i = tasaMensual(Number(tarjeta.tasaEA) || 0);
-  const saldo = saldoTarjeta(tarjeta, tx);
+  // La deuda de hoy (como "Debes hoy"): un pago con fecha futura entra en su fecha.
+  const saldo = saldoTarjeta(tarjeta, movimientosHasta(tx, hoy));
   let { corte, limitePago } = cortePorPagar(tarjeta, hoy);
   // Plan de cada diferida viva. Las cuotas de cortes anteriores al que se va a pagar ya salieron
   // en extractos pasados: si se pagaron, el pago ya bajó el saldo; si no, siguen en el resto.
@@ -349,4 +350,16 @@ export function pagoEsperadoCiclo(tarjeta, datos, hoy = diaBogota()) {
   if (primero) return primero;
   const { corte, limitePago } = cortePorPagar(tarjeta, hoy);
   return { corte, limitePago, monto: 0, cuotas: 0, estimado: 0, fuente: 'estimado' };
+}
+
+/**
+ * Pago mínimo de la tarjeta para este mes: el esperado del ciclo (mínimo del extracto, o cuotas que
+ * se facturan más el mínimo estimado del resto); sin él, el mínimo estimado sobre la deuda de hoy.
+ * Es el mismo que muestran Próximos pagos, el formulario de pago, el simulador y la carga de deuda.
+ */
+export function minimoTarjeta(tarjeta, datos, hoy = diaBogota()) {
+  const esperado = pagoEsperadoCiclo(tarjeta, datos, hoy);
+  if (esperado.monto > 0) return esperado.monto;
+  const saldo = Math.max(0, saldoTarjeta(tarjeta, movimientosHasta(datos.transactions || [], hoy)));
+  return pagoMinimoEstimado(saldo, tarjeta.tasaEA || 0);
 }

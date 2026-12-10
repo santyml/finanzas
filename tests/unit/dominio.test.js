@@ -152,6 +152,13 @@ test('comercio normalizado', () => {
   assert.equal(normalizarComercio('  Éxito  Calle-80 S.A.S '), 'EXITO CALLE 80');
   assert.equal(normalizarComercio('COMUNICACION CELULAR COMCEL S'), 'COMUNICACION CELULAR COMCEL');
   assert.equal(normalizarComercio(null), '');
+  // Idempotente: lo que guarda una regla vuelve a dar lo mismo al normalizarlo otra vez.
+  for (const nombre of ['X SA SAS', 'Rappi S.A.', 'Juan Valdez Ltda.', 'SAS', 'ALMACENES S A S LTDA']) {
+    const una = normalizarComercio(nombre);
+    assert.equal(normalizarComercio(una), una, nombre);
+  }
+  assert.equal(normalizarComercio('X SA SAS'), 'X');
+  assert.equal(normalizarComercio('SAS'), 'SAS', 'un nombre que es solo la sigla no queda vacío');
 });
 
 const tx = (o) => ({ id: 'x', date: '2026-11-05', amount: 1000, estado: 'confirmado', ...o });
@@ -436,6 +443,15 @@ test('flujo de caja: cuotas y recurrentes', () => {
   );
   assert.equal(f[2].mes, '2027-01');
   assert.equal(flujoCaja({ mesInicio: '2026-11' }).length, 12);
+});
+
+test('compromisos por mes: las cuotas que faltan parten de las facturadas, no de "+1 cuota"', () => {
+  const compra = { montoOriginal: 300, nCuotas: 3, tasaEA: 0, cuotasPagadas: 2, cuotasCausadas: 1 };
+  const f = flujoCaja({ mesInicio: '2026-11', meses: 3, diferidas: [compra] });
+  assert.deepEqual(
+    f.map((x) => x.cuotas),
+    [100, 100, 0],
+  );
 });
 
 test('comparador tarjeta vs CDT', () => {

@@ -12,8 +12,8 @@
 import { aEntero, sumar, formatear } from './money.js';
 import { sumarMeses, ultimoDiaMes } from './fechas.js';
 import { estadisticasMes, saldoCuenta, saldoDeuda } from './movimientos.js';
-import { saldoTarjeta, pagoMinimoEstimado } from './tarjetas.js';
-import { avancePresupuestos, saldoRecurso } from './presupuesto.js';
+import { saldoTarjeta, minimoTarjeta } from './tarjetas.js';
+import { avancePresupuestos, saldoRecurso, datosAlCorte } from './presupuesto.js';
 
 const MESES_PROMEDIO = 3;
 const META_AHORRO_DEFECTO = 20;
@@ -40,8 +40,21 @@ export function promediosMensuales(transacciones, mesActual, meses = MESES_PROME
   };
 }
 
-/** Dinero disponible de inmediato: cuentas, efectivo y bolsillos (no CDT ni metas). */
-export function liquidez(datos) {
+/**
+ * Ingreso esperado del mes: lo que ya entró este mes o el promedio de los meses cerrados, lo que
+ * sea mayor. Lo usan "Puedes gastar hoy" y el cierre estimado de "Este mes".
+ */
+export function ingresoEsperadoDelMes(transacciones, mes) {
+  return Math.max(estadisticasMes(transacciones, mes).income, promediosMensuales(transacciones, mes).ingreso);
+}
+
+/**
+ * Dinero disponible de inmediato: cuentas, efectivo y bolsillos (no CDT ni metas). Con `corte`
+ * (`AAAA-MM-DD`, normalmente hoy) no cuenta lo programado a futuro: eso entra en su fecha en el
+ * flujo de caja. Es la cifra "Disponible" de la portada.
+ */
+export function liquidez(datos, corte) {
+  if (corte) datos = datosAlCorte(datos, corte);
   const cuentas = sumar(datos.accounts.map((a) => saldoCuenta(a, datos.transactions)));
   const bolsillos = sumar(
     (datos.pockets || []).map(
@@ -68,7 +81,9 @@ const nivel = (valor, bueno, regular, mayorEsMejor = true) =>
  * Indicadores de salud financiera.
  * @returns {Array<{id:string, titulo:string, valor:string, meta:string, estado:'ok'|'alerta'|'mal'|'sin_datos', consejo:string}>}
  */
-export function indicadoresSalud(datos, mesActual) {
+export function indicadoresSalud(datos, mesActual, hoy) {
+  // Saldos de cuentas, tarjetas y deudas al día de hoy, como el patrimonio y las tarjetas.
+  if (hoy) datos = datosAlCorte(datos, hoy);
   const prom = promediosMensuales(datos.transactions, mesActual);
   const meta = metaAhorro(datos);
   const salida = [];
@@ -135,9 +150,9 @@ export function indicadoresSalud(datos, mesActual) {
   // 4. Carga de deuda: pagos mínimos frente al ingreso
   const minimos =
     sumar(
-      tarjetas.map((t) =>
-        pagoMinimoEstimado(Math.max(0, saldoTarjeta(t, datos.transactions)), t.tasaEA || 0),
-      ),
+      tarjetas
+        .filter((t) => saldoTarjeta(t, datos.transactions) > 0)
+        .map((t) => minimoTarjeta(t, datos, hoy)),
     ) +
     sumar(
       (datos.deudas || []).filter((d) => saldoDeuda(d, datos.transactions) > 0).map((d) => d.pagoMinimo || 0),
@@ -190,11 +205,11 @@ export function ritmoDelMes(datos, hoy) {
     const avance = avancePresupuestos(presupuestos, datos.transactions, mes);
     disponible = sumar(avance.map((a) => a.limite - a.gastado));
   } else {
-    const prom = promediosMensuales(datos.transactions, mes);
-    if (prom.ingreso > 0) {
+    const ingreso = ingresoEsperadoDelMes(datos.transactions, mes);
+    if (ingreso > 0) {
       base = 'ingreso';
       disponible =
-        Math.round(prom.ingreso * (1 - metaAhorro(datos) / 100)) -
+        Math.round(ingreso * (1 - metaAhorro(datos) / 100)) -
         estadisticasMes(datos.transactions, mes).expense;
     }
   }

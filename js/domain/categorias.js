@@ -25,12 +25,16 @@ export const CATEGORIAS_INGRESO = [
 
 /** Texto en mayúsculas, sin tildes, signos ni sufijos societarios, para comparar comercios. */
 export function normalizarComercio(texto) {
-  return String(texto ?? '')
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toUpperCase()
-    .replace(/[^A-Z0-9& ]+/g, ' ')
-    .replace(/\b(S A S|SAS|S A|SA|LTDA|S)\s*$/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
+  return (
+    String(texto ?? '')
+      .normalize('NFD')
+      .replace(/[̀-ͯ]/g, '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9& ]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      // Todos los sufijos societarios del final ("X SA SAS" → "X"), sin dejar el nombre vacío, para
+      // que normalizar dos veces dé lo mismo (las reglas guardan el nombre ya normalizado).
+      .replace(/(?:\s+(?:S A S|SAS|S A|SA|LTDA|S))+$/, '')
+  );
 }

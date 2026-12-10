@@ -3,27 +3,14 @@
  * qué pagos vienen y cómo se ha movido el patrimonio. Todo son funciones puras sobre los datos.
  */
 
-import { aEntero, sumar } from './money.js';
-import { sumarMeses, ultimoDiaMes, diaDelMes, diasEntre } from './fechas.js';
-import { cuenta, estadisticasMes, promedioCategoria, saldoDeuda, TIPOS_GASTO } from './movimientos.js';
-import { detectarRecurrentes } from './presupuesto.js';
+import { ultimoDiaMes, diasEntre, sumarDias } from './fechas.js';
+import { estadisticasMes, promedioCategoria, movimientosHasta } from './movimientos.js';
 import { serieNetoMensual } from './patrimonio.js';
-import { normalizarComercio } from './categorias.js';
-import { diaEfectivoDelMes, estadoFijoEnMes } from './fijos.js';
-import { promediosMensuales } from './salud.js';
-import { saldoTarjeta, pagoEsperadoCiclo } from './tarjetas.js';
-import { proyeccionCdt } from './deudas.js';
+import { promediosMensuales, ingresoEsperadoDelMes } from './salud.js';
+import { vencimientoCdt } from './deudas.js';
+import { eventosProyeccion, cobrosFijosDelMes } from './proyeccion.js';
 
-/** Comercios (normalizados) con algún gasto en el mes. */
-function comerciosDelMes(transacciones, mes) {
-  const vistos = new Map();
-  for (const t of transacciones) {
-    if (!cuenta(t) || !TIPOS_GASTO.has(t.type) || String(t.date).slice(0, 7) !== mes) continue;
-    const clave = normalizarComercio(t.comercio || t.note);
-    if (clave) vistos.set(clave, (vistos.get(clave) || 0) + aEntero(t.amount));
-  }
-  return vistos;
-}
+export { vencimientoCdt };
 
 /**
  * Proyección del gasto al cierre del mes.
@@ -41,25 +28,26 @@ export function proyeccionCierre(datos, hoy) {
   const diasMes = ultimoDiaMes(mes);
   const tx = datos.transactions;
   const s = estadisticasMes(tx, mes);
+  // El ritmo sale de lo gastado hasta hoy: un gasto ya programado para más adelante se suma una vez, no se extrapola.
+  const hastaHoy = estadisticasMes(movimientosHasta(tx, hoy), mes);
   const prom = promediosMensuales(tx, mes);
-  const recurrentes = detectarRecurrentes(tx, mes);
-  const cobrados = comerciosDelMes(tx, mes);
+  // Lo fijo del mes sale de la misma cuenta que usa "Puedes gastar hoy".
+  const fijos = cobrosFijosDelMes(datos, hoy);
+  const fijosPendientes = fijos.porVenir;
+  const fijosCobrados = fijos.cobrado;
+  const totalFijos = fijos.total;
 
-  const fijosPendientes = sumar(recurrentes.filter((r) => !cobrados.has(r.comercio)).map((r) => r.monto));
-  const fijosCobrados = sumar(recurrentes.map((r) => cobrados.get(r.comercio) || 0));
-  const totalFijos = sumar(recurrentes.map((r) => r.monto));
-
-  const variableHastaHoy = Math.max(0, s.expense - fijosCobrados);
+  const variableHastaHoy = Math.max(0, hastaHoy.expense - fijosCobrados);
   const ritmoActual = variableHastaHoy / dia;
   const ritmoHistorico = prom.meses ? Math.max(0, prom.gasto - totalFijos) / diasMes : ritmoActual;
   const peso = prom.meses ? Math.min(1, dia / 10) : 1;
   const ritmo = peso * ritmoActual + (1 - peso) * ritmoHistorico;
 
   const proyectado = s.expense + Math.round(ritmo * (diasMes - dia)) + fijosPendientes;
-  const ingresoEsperado = Math.max(s.income, prom.ingreso);
+  const ingresoEsperado = ingresoEsperadoDelMes(tx, mes);
   const ahorroProyectado = ingresoEsperado - proyectado;
   return {
-    gastado: s.expense,
+    gastado: hastaHoy.expense,
     proyectado,
     promedio: prom.gasto,
     ingresoEsperado,
@@ -92,111 +80,33 @@ export function comparativoCategorias(transacciones, mes, meses = 3) {
     .sort((a, b) => b.actual - a.actual);
 }
 
-/** Fecha de vencimiento y valor neto de un CDT (día de apertura ajustado al último del mes). */
-export function vencimientoCdt(inv) {
-  const inicio = String(inv.startDate);
-  const plazo = Math.max(1, Number(inv.termMonths) || 1);
-  const fecha = diaDelMes(sumarMeses(inicio.slice(0, 7), plazo), Number(inicio.slice(8, 10)));
-  const cdt = proyeccionCdt({ monto: inv.amount, tasaEA: inv.rate, dias: diasEntre(inicio, fecha) });
-  return { fecha, ...cdt };
-}
-
 /**
- * Pagos y vencimientos de los próximos días, en orden: tarjetas (pago mínimo), cobros recurrentes
- * que aún no llegan, cuotas de otras deudas y CDT que vencen (esos son dinero que entra).
+ * Pagos y vencimientos de los próximos días: los mismos eventos del flujo de caja (fijos,
+ * recurrentes, tarjetas, deudas, movimientos ya registrados a futuro y CDT que vencen), sin la
+ * nómina ni otros ingresos esperados (salvo los CDT que vencen). Lo que ya debió salir y no ha salido va primero, con días negativos.
  * @param {string} hoy `AAAA-MM-DD`
- * @returns {Array<{tipo:'tarjeta'|'fijo'|'recurrente'|'deuda'|'cdt', fecha:string|null, dias:number|null,
- *   titulo:string, monto:number, detalle:string, entra:boolean}>}
+ * @returns {Array<{tipo:string, fecha:string|null, dias:number|null, titulo:string, monto:number,
+ *   detalle:string, entra:boolean}>}
  */
 export function proximosCompromisos(datos, hoy, horizonte = 30) {
-  const mes = hoy.slice(0, 7);
-  const tx = datos.transactions;
-  const salida = [];
-  const agregar = (item) => {
-    const dias = item.fecha ? diasEntre(hoy, item.fecha) : null;
-    if (dias != null && dias > horizonte) return;
-    salida.push({ entra: false, ...item, dias });
-  };
-
-  for (const t of (datos.tarjetas || []).filter((x) => x.estado !== 'cerrada')) {
-    if (saldoTarjeta(t, tx) <= 0) continue;
-    const pago = pagoEsperadoCiclo(t, datos, hoy);
-    if (pago.monto <= 0) continue;
-    agregar({
-      tipo: 'tarjeta',
-      fecha: pago.limitePago,
-      titulo: `Tarjeta ${t.alias}`,
-      monto: pago.monto,
-      detalle: pago.fuente === 'extracto' ? 'pago mínimo del extracto' : 'pago esperado',
-    });
-  }
-
-  const comerciosFijos = new Set();
-  const mesesCobro = [mes, sumarMeses(mes, 1)];
-  for (const fijo of datos.gastosFijos ?? []) {
-    if (fijo.activo === false || fijo.tipo === 'income') continue;
-    comerciosFijos.add(normalizarComercio(fijo.nombre));
-    comerciosFijos.add(normalizarComercio(fijo.comercio));
-    for (const mesCobro of mesesCobro) {
-      const estado = estadoFijoEnMes(tx, fijo, mesCobro);
-      if (estado.registrado || estado.descartado) continue;
-      const fecha = diaEfectivoDelMes(mesCobro, fijo.diaMes);
-      // Uno pendiente de revisión sigue siendo un pago por hacer, aunque su día ya haya pasado.
-      if (fecha < hoy && !estado.pendiente) continue;
-      agregar({
-        tipo: 'fijo',
-        fecha,
-        titulo: fijo.nombre,
-        monto: estado.pendiente ? aEntero(estado.pendiente.amount) : aEntero(fijo.monto),
-        detalle: estado.pendiente ? 'gasto fijo por confirmar' : 'gasto fijo programado',
-      });
-    }
-  }
-  const cobrados = comerciosDelMes(tx, mes);
-  for (const r of detectarRecurrentes(tx, mes)) {
-    if (comerciosFijos.has(r.comercio)) continue;
-    // Si ya llegó este mes, el siguiente cobro es el del mes entrante.
-    const mesCobro = cobrados.has(r.comercio) ? sumarMeses(mes, 1) : mes;
-    agregar({
-      tipo: 'recurrente',
-      fecha: diaDelMes(mesCobro, r.dia),
-      titulo: r.comercio,
-      monto: r.monto,
-      detalle: 'cobro recurrente',
-    });
-  }
-
-  for (const d of datos.deudas || []) {
-    if (!(aEntero(d.pagoMinimo) > 0) || saldoDeuda(d, tx) <= 0) continue;
-    const abonoDelMes = tx.some(
-      (t) => t.type === 'pago_deuda' && t.deudaId === d.id && cuenta(t) && String(t.date).slice(0, 7) === mes,
-    );
-    if (abonoDelMes) continue;
-    agregar({
-      tipo: 'deuda',
-      fecha: null,
-      titulo: d.nombre,
-      monto: aEntero(d.pagoMinimo),
-      detalle: 'cuota de este mes',
-    });
-  }
-
-  for (const inv of datos.investments || []) {
-    if (!inv.startDate) continue;
-    const v = vencimientoCdt(inv);
-    if (v.fecha < hoy) continue;
-    agregar({
-      tipo: 'cdt',
-      fecha: v.fecha,
-      titulo: `CDT ${inv.entity}`,
-      monto: v.neto,
-      detalle: 'vence y vuelve a tu cuenta',
-      entra: true,
-    });
-  }
-
-  // Lo atrasado primero; lo que no tiene fecha exacta, al final.
-  return salida.sort((a, b) => (a.dias ?? Infinity) - (b.dias ?? Infinity) || b.monto - a.monto);
+  return (
+    eventosProyeccion(datos, hoy, sumarDias(hoy, horizonte))
+      // Son pagos: lo que entra solo se muestra si es un CDT que vence.
+      .filter((e) => !e.entra || e.tipo === 'cdt')
+      .map((e) => {
+        const fecha = e.sinFecha ? null : (e.vencio ?? e.fecha);
+        return {
+          tipo: e.tipo,
+          fecha,
+          dias: fecha ? diasEntre(hoy, fecha) : null,
+          titulo: e.titulo,
+          monto: e.monto,
+          detalle: e.detalle,
+          entra: e.entra,
+        };
+      })
+      .sort((a, b) => (a.dias ?? Infinity) - (b.dias ?? Infinity) || b.monto - a.monto)
+  );
 }
 
 /**

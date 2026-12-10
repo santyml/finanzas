@@ -5,16 +5,24 @@ import { completarDesdeFuente } from './deduplicacion.js';
 // Ciclo seguro: solo se usan declaraciones de función, en tiempo de ejecución.
 import { registrarDiferida } from './ingesta.js';
 
+/** Registros hechos en la app, sin fuente bancaria: a mano, desde un cobro fijo o una plantilla. */
+const ORIGENES_PROPIOS = new Set(['manual', 'fijo', 'plantilla']);
+
 /**
- * Busca un movimiento manual sin vincular, del mismo tipo y monto, a ±1 día.
+ * Busca un registro propio (manual, de un cobro fijo o de una plantilla) sin vincular, del mismo
+ * tipo y monto, a ±1 día, que ningún otro pendiente esté reclamando ya.
  * @returns {object|null}
  */
 export function buscarCandidatoManual(mov, transacciones) {
+  const reclamados = new Set(
+    transacciones.filter((o) => o !== mov && o.conciliarCon).map((o) => o.conciliarCon),
+  );
   return (
     transacciones.find(
       (t) =>
-        (t.origen === 'manual' || !t.origen) &&
+        (ORIGENES_PROPIOS.has(t.origen) || !t.origen) &&
         !t.fuentes?.length &&
+        !reclamados.has(t.id) &&
         t.estado !== 'descartado' &&
         t.type === mov.type &&
         t.amount === mov.amount &&

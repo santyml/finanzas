@@ -1,5 +1,7 @@
 /** Pantallas de ingesta: pendientes, conciliación, no reconocidos, pegado manual y ajustes. */
 
+import { contarPorRevisar } from '../domain/gastoHoy.js';
+import { fijoYaCobrado } from '../domain/fijos.js';
 import { h, montar, monto, campo, entradaMonto, selector, vacio, encabezado, seguro } from './dom.js';
 import { crearSelectorCategoria } from './categoriaSelector.js';
 import { icono } from './iconos.js';
@@ -174,9 +176,14 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
   });
   const conf = () => ctx.datos().settings.ingesta;
 
-  const pendientes = () => ctx.datos().transactions.filter((t) => t.estado === 'pendiente_revision');
+  // Un fijo cuyo cobro real ya llegó no se ofrece: confirmarlo lo duplicaría.
+  const pendientes = () =>
+    ctx
+      .datos()
+      .transactions.filter((t) => t.estado === 'pendiente_revision' && !fijoYaCobrado(ctx.datos(), t));
   const noReconocidos = () => ctx.datos().ingesta.filter((i) => i.estado === 'no_reconocido');
-  const contarPendientes = () => pendientes().length + noReconocidos().length;
+  // La misma cuenta del aviso de "Puedes gastar hoy" y del botón de Inicio.
+  const contarPendientes = () => contarPorRevisar(ctx.datos());
 
   /** Sincroniza si está configurado. Nunca lanza: el fallo queda visible y en el registro. */
   async function sincronizarAhora({ manual = false } = {}) {
@@ -629,7 +636,11 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
         type: clase.value,
         comercio: comercioIn.value.trim() || t.comercio,
       };
-      if (nuevoMonto > 0) cambios.amount = nuevoMonto;
+      if (nuevoMonto > 0) {
+        // El monto que informó el banco sigue sirviendo para reconocer el mismo cobro en el extracto.
+        if (nuevoMonto !== t.amount && t.fuentes?.length) cambios.montoIngerido = t.montoIngerido ?? t.amount;
+        cambios.amount = nuevoMonto;
+      }
       if (['pago_tarjeta', 'avance'].includes(clase.value)) {
         cambios.tarjetaId = tarjetaPago.value;
         cambios.accountId = valorMedio;

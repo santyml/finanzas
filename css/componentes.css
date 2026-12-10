@@ -37,6 +37,14 @@
   font-size: var(--t-meta);
   color: var(--hero-muted);
 }
+.hero-confianza {
+  margin-top: var(--sp-1);
+  font-size: var(--t-meta);
+  color: var(--hero-muted);
+}
+.hero-confianza::before {
+  content: '⚠ ';
+}
 .hero-ojo {
   flex: none;
   display: inline-flex;
@@ -1753,13 +1761,11 @@ div.chip-urgente {
 #vistaPanel > .card,
 #vistaHoy > .card,
 #vistaProximos > .card,
-#vistaPlanMetas > .card,
 #vistaLaddering > .card {
   margin-bottom: 28px;
 }
 #vistaHoy > .card:last-child,
 #vistaProximos > .card:last-child,
-#vistaPlanMetas > .card:last-child,
 #vistaLaddering > .card:last-child,
 #vistaPanel > .card:last-child,
 #vistaAjustes > .card:last-child,
@@ -1923,6 +1929,8 @@ body.discreto
     .monto,
     .con-cifras,
     #headerTotalBalance,
+    #heroGastable,
+    .hero-confianza,
     #monthSub,
     #accountsTotal,
     #pocketsTotal,

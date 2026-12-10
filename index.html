@@ -48,9 +48,10 @@
   <div class="hero">
     <div class="hero-fila">
       <div class="hero-saldo">
-        <div class="eyebrow">Disponible hoy</div>
-        <h1 class="total-balance"><span id="headerTotalBalance">$0</span></h1>
-        <div class="hero-sub">Cuentas, efectivo y bolsillos · <span id="heroFecha"></span></div>
+        <div class="eyebrow" id="heroGastableTitulo">Puedes gastar hoy</div>
+        <h1 class="total-balance"><span id="heroGastable">—</span></h1>
+        <div class="hero-sub">Disponible: <span id="headerTotalBalance">$0</span> en cuentas, efectivo y bolsillos · <span id="heroFecha"></span></div>
+        <div class="hero-confianza" id="heroConfianza" hidden></div>
       </div>
       <div class="hero-acciones">
         <button class="hero-ojo" id="bloquearBtn" type="button" aria-label="Bloquear app" hidden></button>
@@ -258,6 +259,7 @@
   <section data-tab="ahorro" id="seccionMetas">
     <div class="section-head">
       <h2>Metas de ahorro</h2>
+      <span class="tag" id="metasResumen"></span>
     </div>
     <div class="card">
       <div id="goalsList"></div>
@@ -282,7 +284,6 @@
     </div>
   </section>
 
-  <section data-tab="ahorro" id="vistaPlanMetas" aria-label="Plan de metas" hidden></section>
 
   <section data-tab="ahorro">
     <div class="card">

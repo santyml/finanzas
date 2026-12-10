@@ -167,16 +167,40 @@ prueba('abre datos v4 sin pérdida y conserva un respaldo', async () => {
       localStorage.setItem('sembrado', '1');
     }
   }, v4);
+  const inicio = Date.now();
   await p.goto(BASE);
+  // Inicio responde "¿cuánto puedo gastar hoy?" de entrada: lo primero que se ve, en menos de 10 s.
+  await p.waitForFunction(
+    () => /^\$[\d.]+$/.test(document.getElementById('heroGastable')?.textContent ?? ''),
+    null,
+    {
+      timeout: 10000,
+    },
+  );
+  assert.ok(Date.now() - inicio < 10000, 'la cifra aparece en menos de 10 s');
+  assert.equal(await p.textContent('#heroGastableTitulo'), 'Puedes gastar hoy');
+  assert.ok(await p.locator('#heroGastable').isVisible(), 'la cifra está a la vista sin desplazarse');
+  const caja = await p.locator('#heroGastable').boundingBox();
+  assert.ok(caja && caja.y + caja.height <= 844, 'dentro de la primera pantalla');
   await p.waitForSelector('#vistaPanel .patrimonio-neto', { state: 'attached' });
   const d = await datos(p);
+  // Es la cifra del dominio con los datos guardados, no un cálculo aparte de la vista.
+  const esperado = await p.evaluate(async (datosApp) => {
+    const { cuantoPuedoGastar } = await import('./js/domain/gastoHoy.js');
+    const { diaBogota } = await import('./js/domain/fechas.js');
+    const { formatear } = await import('./js/domain/money.js');
+    const { migrar } = await import('./js/services/migraciones.js');
+    return formatear(cuantoPuedoGastar(migrar(datosApp).datos, diaBogota()).porDia);
+  }, d);
+  assert.equal(await p.textContent('#heroGastable'), esperado, 'portada = cuantoPuedoGastar');
   assert.equal(d.schemaVersion, 4);
   assert.equal(d.transactions.length, 6);
   // Disponible hoy = cuentas y efectivo ($2.919.999) + bolsillos ($280.000), como el flujo de caja.
   const disponible = await p.textContent('#headerTotalBalance');
   assert.equal(disponible, '$3.199.999', 'saldo de cuentas, efectivo y bolsillos');
   const saldoHoy = p.locator('.flujo-caja .fila-simple b').first();
-  if (await saldoHoy.count()) assert.equal(await saldoHoy.textContent(), disponible, 'hero = saldo hoy del flujo');
+  if (await saldoHoy.count())
+    assert.equal(await saldoHoy.textContent(), disponible, 'hero = saldo hoy del flujo');
   assert.ok(
     await p.evaluate(() => localStorage.getItem('finance-data.respaldo.v1')),
     'hay instantánea previa',
@@ -557,6 +581,13 @@ prueba('modo discreto oculta toda cifra de dinero y el bloqueo con PIN es opaco'
         .map((e) => e.textContent.trim().slice(0, 40));
     });
     assert.deepEqual(fugas, [], `cifras visibles en modo discreto (${t})`);
+    // Tampoco en lo que lee el lector de pantalla: etiquetas accesibles y títulos de gráficos.
+    const fugasOcultas = await p.evaluate(() =>
+      [...document.querySelectorAll('[aria-label], svg title')]
+        .map((e) => (e.tagName.toLowerCase() === 'title' ? e.textContent : e.getAttribute('aria-label')))
+        .filter((texto) => /\$\s?\d/.test(texto)),
+    );
+    assert.deepEqual(fugasOcultas, [], `cifras en etiquetas accesibles en modo discreto (${t})`);
   }
   await tab(p, 'Más');
   await p.getByPlaceholder('4 a 8 dígitos').fill('2580');

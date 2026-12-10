@@ -1,7 +1,7 @@
 /** Simulador de pago de deudas, flujo de caja y comparador con CDT. */
 
 import { aEntero, sumar } from './money.js';
-import { sumarMeses } from './fechas.js';
+import { sumarMeses, diaDelMes, diasEntre } from './fechas.js';
 import { tasaMensual, amortizacion } from './tarjetas.js';
 
 const MAX_MESES = 600;
@@ -102,7 +102,8 @@ export function compararEstrategias(deudas, presupuesto, mesInicio) {
 }
 
 /**
- * Flujo de caja proyectado: cuotas diferidas y recurrentes por mes, sumadas a un ingreso esperado.
+ * Compromisos por mes: cuotas diferidas y fijos por mes frente a un ingreso esperado. Las cuotas
+ * que faltan parten de las ya facturadas (`cuotasCausadas`); sin ese dato, de `cuotasPagadas`.
  * @returns {Array<{mes:string, ingresos:number, cuotas:number, recurrentes:number, neto:number}>}
  */
 export function flujoCaja({ mesInicio, meses = 12, ingresoMensual = 0, recurrentes = [], diferidas = [] }) {
@@ -112,7 +113,7 @@ export function flujoCaja({ mesInicio, meses = 12, ingresoMensual = 0, recurrent
     let cuotas = 0;
     for (const c of diferidas) {
       const { tabla } = amortizacion(c.montoOriginal, c.nCuotas, c.tasaEA);
-      const fila = tabla[(c.cuotasPagadas || 0) + k];
+      const fila = tabla[(c.cuotasCausadas ?? c.cuotasPagadas ?? 0) + k];
       if (fila) cuotas += fila.cuota;
     }
     const ingresos = aEntero(ingresoMensual);
@@ -286,4 +287,13 @@ export function simularAbonoCapital({
       interesesAhorrados: Math.max(0, base.interesesRestantes - int2),
     },
   };
+}
+
+/** Fecha de vencimiento y valor neto de un CDT (día de apertura ajustado al último del mes). */
+export function vencimientoCdt(inv) {
+  const inicio = String(inv.startDate);
+  const plazo = Math.max(1, Number(inv.termMonths) || 1);
+  const fecha = diaDelMes(sumarMeses(inicio.slice(0, 7), plazo), Number(inicio.slice(8, 10)));
+  const cdt = proyeccionCdt({ monto: inv.amount, tasaEA: inv.rate, dias: diasEntre(inicio, fecha) });
+  return { fecha, ...cdt };
 }

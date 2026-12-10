@@ -139,7 +139,7 @@ export function proponerCausacionTodas(datos, opciones = {}) {
   const tx = datos.transactions || [];
   for (const compra of datos.comprasDiferidas || []) {
     const tarjeta = (datos.tarjetas || []).find((t) => t.id === compra.tarjetaId);
-    if (!tarjeta || !tarjeta.diaCorte) continue;
+    if (!tarjeta || !tarjeta.diaCorte || tarjeta.estado === 'cerrada') continue;
     // Una compra con datos malos no debe bloquear la causación de las demás: se salta.
     let p;
     try {
@@ -192,6 +192,29 @@ export function quitarDiferidasDe(datos, movimientoId) {
 }
 
 /**
+ * Los intereses ya causados por la app siguen el plan vigente de la compra: si cambió el monto o
+ * la fecha, cada uno toma el interés y el corte de su cuota en la tabla nueva. Así la deuda de la
+ * tarjeta, el pago esperado y el flujo de caja no mezclan el plan viejo con el nuevo.
+ */
+function recalcularIntereses(datos, compra) {
+  const tarjeta = (datos.tarjetas || []).find((t) => t.id === compra.tarjetaId);
+  const tabla = tablaCompra(compra);
+  const cortes = tarjeta?.diaCorte ? cortesDeCuotas(compra.fechaCompra, tarjeta.diaCorte, tabla.length) : [];
+  for (const t of datos.transactions || []) {
+    if (t.diferidaId !== compra.id || t.origen !== 'causacion') continue;
+    const k = Number(
+      String(t.causacionId ?? '')
+        .split(':')
+        .pop(),
+    );
+    const fila = tabla[k - 1];
+    if (!fila) continue;
+    t.amount = fila.interes;
+    if (cortes[k - 1]) t.date = cortes[k - 1];
+  }
+}
+
+/**
  * Mantiene la diferida alineada con su movimiento después de editarlo: fecha de compra, mes de
  * inicio y monto original. Devuelve cuántas diferidas cambió.
  */
@@ -206,6 +229,7 @@ export function sincronizarDiferidas(datos, mov) {
     c.fechaCompra = fecha;
     c.mesInicio = fecha.slice(0, 7);
     c.montoOriginal = monto;
+    recalcularIntereses(datos, c);
     cambiadas++;
   }
   return cambiadas;

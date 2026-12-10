@@ -1,5 +1,33 @@
 # Cambios
 
+## 8.1.0
+Las funciones nuevas de la v8.1 (ver `docs/ESTADO_v8.1.md`) y una sola fuente para cada cifra.
+
+### Inicio responde "¿cuánto puedo gastar hoy?"
+- **La portada muestra "Puedes gastar hoy"** como cifra principal; el disponible (cuentas, efectivo y bolsillos) queda debajo.
+- **Una sola fuente, `cuantoPuedoGastar`** (`js/domain/gastoHoy.js`): el menor entre el **plan** (presupuestos o ingreso promedio menos la meta de ahorro, lo gastado y los cobros fijos y recurrentes que faltan este mes) y la **caja** (lo que puedes gastar cada día de los próximos 30 sin quedar en negativo, con los mismos eventos del flujo de caja). Nunca es negativo.
+- **Avisa cuándo el número puede ser menor de lo real**: movimientos por revisar (la misma cuenta del botón "Revisar"), efectivo sin rastrear, más de 7 días sin registros o sin cuentas.
+
+### Mismos números en todas las pantallas
+- **Lo programado a futuro ya no cuenta hoy**: la portada, Cuentas, Bolsillos, metas y salud financiera se cortan en hoy; un movimiento con fecha futura entra al flujo de caja en su fecha (antes lo sumaba dos veces).
+- **"Próximos pagos" sale del flujo de caja**: los mismos eventos y montos. El flujo de caja ahora incluye los CDT que vencen y el cobro recurrente de este mes que aún no llega; Próximos pagos ya no repite suscripciones o fijos cargados a una tarjeta (están en su pago).
+- **Deudas: "Flujo de caja" pasa a llamarse "Compromisos por mes"**, con el mismo ingreso promedio que Inicio, los cobros fijos de la app y las cuotas contadas desde las facturadas.
+- **Editar el monto o la fecha de una compra a cuotas** recalcula los intereses que ya se causaron.
+- **"Puedes gastar hoy" y el cierre estimado de "Este mes"** usan el mismo ingreso esperado y los mismos cobros fijos pendientes (también los cargados a tarjeta).
+- **"Por revisar"** cuenta lo mismo en el botón, la insignia y el aviso; **"Debes hoy"** de tarjetas se corta en hoy como el patrimonio; el reporte local usa tu meta de ahorro y el disponible de la portada.
+
+### Datos sin pérdidas ni duplicados
+- **Un cobro fijo que llega por correo o extracto** (aunque cambie el monto) reemplaza al fijo programado: no se cuenta dos veces ni queda un pendiente para confirmar.
+- **Un recurrente que ya es un cobro fijo** no se repite en la lista de cobros fijos (mismo criterio que el flujo de caja).
+- **Exportar e importar el CSV de movimientos** conserva etiquetas, la marca de cuota y la hora.
+- **Normalizar un comercio dos veces da lo mismo** ("X SA SAS" → "X"): reglas y recurrentes cruzan siempre.
+- **Editar una regla aprendida** ofrece pasar los movimientos que ya tenía a la categoría nueva.
+
+### Sin secciones ni nombres repetidos
+- La portada ya no repite ingresos y gastos de "Este mes"; Patrimonio no repite totales de una sola línea ni el uso de tarjetas de Salud financiera.
+- Ahorro ya no repite el plan de cada meta en una sección aparte: el resumen va en el encabezado de "Metas de ahorro", el mismo nombre que en Inicio.
+- Modo discreto: tampoco muestra montos en avisos, etiquetas accesibles ni títulos de gráficos, y se aplica al momento desde Ajustes.
+
 ## 7.2.5
 Unificación de cobros fijos y suscripciones sin duplicados ni botones sueltos.
 - **Sección única `Cobros fijos y suscripciones`** en **Más → Planear**: combina en una sola lista los cobros programados y los detectados automáticamente (sin duplicar los ya ajustados).
