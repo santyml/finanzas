@@ -191,3 +191,17 @@ test('confianza: sin un mes completo de historia, avisa que el plan usa solo lo 
   assert.equal(r.confiable, false);
   assert.ok(!avisosConfianza(datos(), HOY).some((a) => a.id === 'sin_historia'), 'con historia no avisa');
 });
+
+test('límite de caja: 300.000 sin eventos alcanzan 10.000 diarios en 30 días', () => {
+  const d = {
+    accounts: [{ id: 'a', name: 'Banco', startBalance: 300000 }],
+    transactions: [],
+    pockets: [],
+    goals: [],
+    investments: [],
+    tarjetas: [],
+    deudas: [],
+    gastosFijos: [],
+  };
+  assert.equal(limiteCaja(d, '2026-12-10').porDia, 10000);
+});

@@ -32,11 +32,12 @@ const DIAS_SIN_REGISTRAR = 7;
  */
 export function limiteCaja(datos, hoy, horizonte = HORIZONTE_CAJA) {
   const saldo = liquidez(datos, hoy);
-  const eventos = eventosProyeccion(datos, hoy, sumarDias(hoy, horizonte));
+  // `horizonte` días de gasto: hoy y los siguientes `horizonte - 1`.
+  const eventos = eventosProyeccion(datos, hoy, sumarDias(hoy, horizonte - 1));
   let corrido = saldo;
   let porDia = Infinity;
   let critico = { fecha: hoy, saldo };
-  for (let i = 0; i <= horizonte; i++) {
+  for (let i = 0; i < horizonte; i++) {
     const fecha = sumarDias(hoy, i);
     for (const e of eventos) if (e.fecha === fecha) corrido += e.entra ? e.monto : -e.monto;
     const tope = corrido / (i + 1);
