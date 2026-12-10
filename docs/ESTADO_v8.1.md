@@ -390,9 +390,11 @@ Flujos de datos (agente de Claude): 5 hallazgos verificados y arreglados, 2 ALTO
 Funcionalidad (Astra): sin resultado. ChatGPT llegó a su límite de uso; hay que repetirla.
 
 Pantallas y cifras (Neon): 10 hallazgos.
-- Arreglados: el tope de cuotas con un ciclo ya pagado (ALTO, regresión) y el mínimo del mes cuando el extracto ya está pagado (MEDIO).
+- Arreglados:
+  - El tope de cuotas con un ciclo ya pagado (ALTO, regresión).
+  - El mínimo del mes cuando el extracto ya está pagado (MEDIO).
+  - Las 3 regresiones de la decisión 26 (ALTO): resumen imprimible, texto para Claude y nota de 50/30/20.
 - Faltan por arreglar:
-  - Regresiones de la decisión 26 (ALTO): `resumenMes` y `agregados` en `js/services/reportes.js` y la nota de 50/30/20 (`js/ui/panel.js:698`) no cortan el mes en curso en hoy.
   - Regresión del tope de la ronda 5 (ALTO): una deuda saldada este mes desaparece de Compromisos por mes, porque su cuota queda en 0 (`compromisosDeDeuda` y `js/ui/tarjetas.js:862`). Debe sumar lo pagado en el mes.
   - MEDIO: en la última cuota de un préstamo, `compromisosDeDeuda` topa al saldo sin el interés. Con `origen === 'prestamo'` no debe topar.
   - MEDIO: `filaDiferida` (`js/ui/tarjetas.js:464`) muestra el capital pendiente según los cortes al lado del saldo según "+1 cuota". Se contradicen.
