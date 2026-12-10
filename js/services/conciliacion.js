@@ -22,12 +22,14 @@ export function buscarCandidatoManual(mov, transacciones) {
     transacciones.filter((o) => o !== mov && o.conciliarCon).map((o) => o.conciliarCon),
   );
   // Un abono a deuda (capital + interés, mismo pagoId) es un solo débito: lo representa su capital.
+  // Igual el cobro de un CDT: capital (withdraw_in) + rendimiento (income) llegan en un abono.
+  const grupo = (t) => (t.pagoId ? `p:${t.pagoId}` : t.cobroCdtId ? `c:${t.cobroCdtId}` : null);
+  const esCabeza = (t) => t.type === 'pago_deuda' || t.type === 'withdraw_in';
   const grupos = new Map();
   for (const t of transacciones)
-    if (t.pagoId && t.estado !== 'descartado')
-      grupos.set(t.pagoId, (grupos.get(t.pagoId) ?? 0) + aEntero(t.amount));
-  const montoDe = (t) =>
-    t.pagoId ? (t.type === 'pago_deuda' ? grupos.get(t.pagoId) : null) : aEntero(t.amount);
+    if (grupo(t) && t.estado !== 'descartado')
+      grupos.set(grupo(t), (grupos.get(grupo(t)) ?? 0) + aEntero(t.amount));
+  const montoDe = (t) => (grupo(t) ? (esCabeza(t) ? grupos.get(grupo(t)) : null) : aEntero(t.amount));
   // Un traslado a mano tiene dos lados: el correo de la salida y el de la entrada pueden reclamarlo
   // cada uno una vez (en `tipos` de cada lado).
   const ladoDe = (t) => (t.type === 'transferencia' && mov.type === 'income' ? 'entrada' : 'salida');

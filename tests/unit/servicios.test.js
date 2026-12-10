@@ -1776,3 +1776,29 @@ test('importar: el pago del extracto de la tarjeta no se une con el arriendo del
   );
   assert.equal(r?.existente.id, 'pg');
 });
+
+test('conciliar: el correo del abono de un CDT cobrado (capital + rendimiento) se ofrece con su cobro', async () => {
+  const { buscarCandidatoManual } = await import('../../js/services/conciliacion.js');
+  const { cobrarCdt } = await import('../../js/domain/patrimonio.js');
+  const inv = {
+    id: 'c',
+    entity: 'Banco',
+    amount: 10000000,
+    rate: 10,
+    termMonths: 12,
+    startDate: '2025-12-01',
+  };
+  const datos = { accounts: [{ id: 'A' }], investments: [inv], transactions: [] };
+  let n = 0;
+  cobrarCdt(datos, inv, { accountId: 'A', fecha: '2026-12-02', nuevoId: () => `m${++n}` });
+  const total = datos.transactions.filter((t) => t.accountId === 'A').reduce((s, t) => s + t.amount, 0);
+  const correo = {
+    id: 'e',
+    type: 'income',
+    amount: total,
+    date: '2026-12-02',
+    accountId: 'A',
+    fuentes: [{ fuente: 'gmail', rowId: 'r' }],
+  };
+  assert.equal(buscarCandidatoManual(correo, [...datos.transactions, correo])?.type, 'withdraw_in');
+});
