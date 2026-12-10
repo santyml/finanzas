@@ -373,3 +373,57 @@ export function minimoTarjeta(tarjeta, datos, hoy = diaBogota()) {
   const saldo = Math.max(0, saldoTarjeta(tarjeta, movimientosHasta(datos.transactions || [], hoy)));
   return pagoMinimoEstimado(saldo, tarjeta.tasaEA || 0);
 }
+
+/**
+ * Guarda el extracto de una tarjeta. Si ya hay uno con la misma fecha de corte, lo corrige en vez
+ * de duplicarlo, y sus intereses también (un solo movimiento por extracto). Si el banco ya mandó el
+ * interés de ese corte (correo o extracto importado, ±7 días), no se agrega otro. Muta `datos`.
+ * @returns {{ciclo:object, nuevo:boolean}}
+ */
+export function guardarExtractoTarjeta(datos, tarjeta, campos, nuevoId) {
+  const { fechaCorte, fechaLimitePago, pagoTotal, pagoMinimo, intereses = 0 } = campos;
+  datos.ciclos ??= [];
+  let ciclo = datos.ciclos.find((c) => c.tarjetaId === tarjeta.id && c.fechaCorte === fechaCorte);
+  const nuevo = !ciclo;
+  if (nuevo) {
+    ciclo = { id: nuevoId(), tarjetaId: tarjeta.id, fechaCorte, pagado: false };
+    datos.ciclos.push(ciclo);
+  }
+  Object.assign(ciclo, {
+    fechaLimitePago,
+    saldoAlCorte: pagoTotal,
+    pagoMinimo,
+    pagoTotal,
+    interesesCausados: intereses,
+  });
+  const previo = datos.transactions.find((t) => t.cicloId === ciclo.id && t.type === 'interes');
+  const delBanco = datos.transactions.some(
+    (t) =>
+      t !== previo &&
+      t.type === 'interes' &&
+      t.tarjetaId === tarjeta.id &&
+      !t.diferidaId &&
+      (t.fuentes ?? []).length > 0 &&
+      t.estado !== 'descartado' &&
+      Math.abs((new Date(t.date) - new Date(fechaCorte)) / 864e5) <= 7,
+  );
+  if (previo && (intereses <= 0 || delBanco))
+    datos.transactions.splice(datos.transactions.indexOf(previo), 1);
+  else if (previo) Object.assign(previo, { amount: intereses, date: fechaCorte });
+  else if (intereses > 0 && !delBanco)
+    datos.transactions.push({
+      id: nuevoId(),
+      date: fechaCorte,
+      type: 'interes',
+      amount: intereses,
+      tarjetaId: tarjeta.id,
+      accountId: null,
+      cicloId: ciclo.id,
+      category: 'Deudas',
+      note: 'Intereses del extracto',
+      origen: 'manual',
+      estado: 'confirmado',
+      fuentes: [],
+    });
+  return { ciclo, nuevo };
+}

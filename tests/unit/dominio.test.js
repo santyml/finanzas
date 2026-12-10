@@ -676,3 +676,42 @@ test('fijos y plantillas: un ingreso no va a tarjeta, nunca cuenta y tarjeta a l
   assert.equal(datos.gastosFijos[0].accountId, null);
   assert.equal(datos.plantillas[0].tarjetaId, null);
 });
+
+test('extracto de tarjeta guardado dos veces: un solo ciclo y un solo interés; con el del banco, ninguno extra', async () => {
+  const { guardarExtractoTarjeta } = await import('../../js/domain/tarjetas.js');
+  const t = { id: 'c' };
+  const datos = { ciclos: [], transactions: [] };
+  let n = 0;
+  const id = () => `x${++n}`;
+  const campos = {
+    fechaCorte: '2026-12-25',
+    fechaLimitePago: '2027-01-10',
+    pagoTotal: 900000,
+    pagoMinimo: 90000,
+    intereses: 120000,
+  };
+  guardarExtractoTarjeta(datos, t, campos, id);
+  const r = guardarExtractoTarjeta(datos, t, { ...campos, intereses: 110000 }, id);
+  assert.equal(r.nuevo, false);
+  assert.equal(datos.ciclos.length, 1);
+  assert.deepEqual(
+    datos.transactions.map((x) => x.amount),
+    [110000],
+  );
+  const conBanco = {
+    ciclos: [],
+    transactions: [
+      {
+        id: 'b',
+        type: 'interes',
+        amount: 120000,
+        date: '2026-12-26',
+        tarjetaId: 'c',
+        estado: 'confirmado',
+        fuentes: [{ fuente: 'gmail', rowId: '1' }],
+      },
+    ],
+  };
+  guardarExtractoTarjeta(conBanco, t, campos, id);
+  assert.equal(conBanco.transactions.length, 1);
+});

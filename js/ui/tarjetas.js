@@ -18,6 +18,7 @@ import { aEntero, formatear, sumar } from '../domain/money.js';
 import { diaBogota } from '../domain/fechas.js';
 import {
   saldoTarjeta,
+  guardarExtractoTarjeta,
   cupoDisponible,
   utilizacion,
   proximasFechas,
@@ -250,34 +251,20 @@ export function crearTarjetasUI(ctx) {
       if (aEntero(total.value) <= 0) throw new Error('Escribe el pago total del extracto');
       if (aEntero(minimo.value) > aEntero(total.value))
         throw new Error('El pago mínimo no puede superar el total');
-      datos.ciclos.push({
-        id: ctx.uid('ci'),
-        tarjetaId: t.id,
-        fechaCorte: fechaCorte.value,
-        fechaLimitePago: limite.value,
-        saldoAlCorte: aEntero(total.value),
-        pagoMinimo: aEntero(minimo.value),
-        pagoTotal: aEntero(total.value),
-        pagado: false,
-        interesesCausados: aEntero(interes.value),
-      });
-      if (aEntero(interes.value) > 0) {
-        datos.transactions.push({
-          id: ctx.uid('t'),
-          date: fechaCorte.value,
-          type: 'interes',
-          amount: aEntero(interes.value),
-          tarjetaId: t.id,
-          accountId: null,
-          category: 'Deudas',
-          note: 'Intereses del extracto',
-          origen: 'manual',
-          estado: 'confirmado',
-          fuentes: [],
-        });
-      }
+      const { nuevo } = guardarExtractoTarjeta(
+        datos,
+        t,
+        {
+          fechaCorte: fechaCorte.value,
+          fechaLimitePago: limite.value,
+          pagoTotal: aEntero(total.value),
+          pagoMinimo: aEntero(minimo.value),
+          intereses: aEntero(interes.value),
+        },
+        () => ctx.uid('ci'),
+      );
       await ctx.guardar();
-      ctx.toast('Extracto guardado');
+      ctx.toast(nuevo ? 'Extracto guardado' : 'Extracto de ese corte corregido');
       ctx.renderAll();
     });
     return h(
