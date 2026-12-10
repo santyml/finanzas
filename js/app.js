@@ -1115,7 +1115,9 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     const listEl = document.getElementById('historyList');
     const resumenEl = document.getElementById('historySummary');
     const delMes = historyRows(historyMonthKey);
-    const catsDisponibles = [...new Set(delMes.map(t=>t.category).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+    // Igual que Análisis: un gasto o ingreso sin categoría está en «Otros» (traslados y pagos no tienen).
+    const catHist = t=>String(t.category ?? '').trim() || (TIPOS_GASTO.has(t.type) || t.type==='income' ? 'Otros' : '');
+    const catsDisponibles = [...new Set(delMes.map(catHist).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
     if(historyCategoria && !catsDisponibles.includes(historyCategoria)) historyCategoria = '';
     const etiqSelect = document.getElementById('historyEtiqueta');
     const etiqsDisponibles = etiquetasDisponibles(delMes);
@@ -1132,7 +1134,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     const q = sinTildes(historyBusqueda);
     const todas = delMes
       .filter(HISTORY_FILTROS[historyFiltro] ?? HISTORY_FILTROS.todos)
-      .filter(t=>!historyCategoria || (t.category || '')===historyCategoria)
+      .filter(t=>!historyCategoria || catHist(t)===historyCategoria)
       .filter(t=>tieneEtiqueta(t, historyEtiqueta))
       .filter(t=>!q || sinTildes(`${txRowLabel(t)} ${etiquetasDe(t).join(' ')} ${t.amount} ${formatCOP(t.amount)}`).includes(q));
     const rows = todas.slice(0, historyLimit);
