@@ -1240,6 +1240,9 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
             await saveData(); renderAll();
           });
         } else if(btn.dataset.act==='dup'){
+          // Una tarjeta cerrada ya no se muestra ni recibe pagos: una copia crearía deuda escondida.
+          const tc = t.tarjetaId && (data.tarjetas||[]).find(x=>x.id===t.tarjetaId);
+          if(tc && tc.estado==='cerrada'){ showToast(`${tc.alias} está cerrada: registra el gasto con otro medio de pago.`); return; }
           duplicateTransaction(t);
           await saveData(); showToast('Movimiento duplicado'); renderAll();
         }
