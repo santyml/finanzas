@@ -106,9 +106,19 @@ function normalizarMontosDictados(tokens) {
       if (frase === 'medio' && escala === 'millon' && !centena) valor = 0.5;
       if (valor === undefined) continue;
       const n = String(((centena ?? 0) + valor) * SUFIJOS_MILES[escala]);
-      tokens.splice(inicio, i - inicio + 1, { orig: n, n, usado: false });
+      tokens.splice(inicio, i - inicio + 1, { orig: n, n, usado: false, dictado: true });
       i = inicio;
       break;
+    }
+  }
+  // "un millón doscientos mil" son dos partes de un mismo monto: 1.000.000 + 200.000.
+  for (let i = 1; i < tokens.length; i++) {
+    const a = tokens[i - 1];
+    const b = tokens[i];
+    if (a.dictado && b.dictado && Number(a.n) % 1000000 === 0 && Number(b.n) < 1000000) {
+      const n = String(Number(a.n) + Number(b.n));
+      tokens.splice(i - 1, 2, { orig: n, n, usado: false, dictado: true });
+      i--;
     }
   }
 }
@@ -258,6 +268,9 @@ function extraerCuenta(tokens, cuentas) {
     { id: c.id, palabras: palabrasDe(c.name), prioridad: 2 },
     { id: c.id, palabras: palabrasDe(c.tipo), prioridad: 1 },
     { id: c.id, palabras: palabrasDe(c.type), prioridad: 1 },
+    // "mercado 30000 9876": los últimos 4 de la cuenta o de su tarjeta débito la identifican.
+    { id: c.id, palabras: palabrasDe(c.ultimos4), prioridad: 1 },
+    { id: c.id, palabras: palabrasDe(c.ultimos4Debito), prioridad: 1 },
   ]);
   const efectivo = cuentas.find((c) => c.tipo === 'efectivo' || c.type === 'Efectivo');
   if (efectivo) opciones.push({ id: efectivo.id, palabras: ['cash'], prioridad: 1 });
@@ -329,6 +342,12 @@ export function parsearEntradaRapida(texto, datos = {}, { diccionario = {}, hoy 
   let accountId = extraerCuenta(tokens, cuentas);
   let tarjetaId = type === 'expense' ? extraerTarjeta(tokens, activas) : null;
   if (!tarjetaId && cuotas != null && type === 'expense' && activas.length === 1) tarjetaId = activas[0].id;
+  // A cuotas sin ninguna tarjeta activa: no hay dónde ponerlas; cargarlo a la cuenta sería falso.
+  if (!tarjetaId && cuotas != null && cuotas > 1 && type === 'expense' && activas.length === 0)
+    return {
+      ok: false,
+      error: 'Para registrar una compra a cuotas, agrega primero la tarjeta en Deudas › Tarjetas.',
+    };
   // Cuotas sin saber en qué tarjeta: cargarlas a una cuenta perdería el plan. Mejor preguntar.
   if (!tarjetaId && cuotas != null && cuotas > 1 && type === 'expense' && activas.length > 1)
     return {

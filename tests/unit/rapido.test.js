@@ -602,3 +602,17 @@ test('rápido: "tc" con dos tarjetas y sin nombrar cuál pregunta, no lo carga a
   assert.match(r.error, /tarjeta/);
   assert.equal(parsearEntradaRapida('mercado 250k tc visa', d, { hoy: HOY }).tarjetaId, 'v');
 });
+
+test('rápido: los últimos 4 de una cuenta la eligen; dictado de millón y mil se suma; cuotas sin tarjeta preguntan', () => {
+  const d = {
+    accounts: [
+      { id: 'A', name: 'Ahorros' },
+      { id: 'B', name: 'Nómina', ultimos4: '9876' },
+    ],
+    tarjetas: [],
+    reglas: [],
+  };
+  assert.equal(parsearEntradaRapida('mercado 30000 9876', d, { hoy: HOY }).accountId, 'B');
+  assert.equal(parsearEntradaRapida('arriendo un millón doscientos mil', d, { hoy: HOY }).amount, 1200000);
+  assert.equal(parsearEntradaRapida('tv 1.2M 6 cuotas', d, { hoy: HOY }).ok, false);
+});
