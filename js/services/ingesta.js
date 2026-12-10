@@ -464,16 +464,28 @@ export function purgarTextos(datos, dias, ahora = Date.now()) {
  * @param {string|null} defectoId cuenta por defecto elegida en la pantalla
  * @returns {object|null}
  */
-export function cambiosParaLote(mov, defectoId) {
+export function cambiosParaLote(mov, defectoId, tarjetas = []) {
+  if (!(aEntero(mov.amount) > 0)) return null;
   const cambios = {};
   const accId = mov.accountId || defectoId || null;
+  // Una tarjeta cerrada ya no suma al pasivo: el cargo no se vería en ningún saldo.
+  if (mov.tarjetaId && tarjetas.some((t) => t.id === mov.tarjetaId && t.estado === 'cerrada')) return null;
   if (['pago_tarjeta', 'avance'].includes(mov.type)) {
     if (!mov.tarjetaId || !accId) return null;
     if (!mov.accountId) cambios.accountId = accId;
     return cambios;
   }
+  // Un retiro o traslado necesita dos cuentas propias distintas; convertirlo en gasto inflaría el
+  // gasto del mes con dinero que solo cambió de lugar.
+  if (mov.type === 'transferencia')
+    return accId && mov.cuentaDestinoId && accId !== mov.cuentaDestinoId
+      ? mov.accountId
+        ? cambios
+        : { accountId: accId }
+      : null;
+  // Una compra a crédito sin tarjeta identificada no se carga a la cuenta por defecto.
+  const credito = mov.tipoMensaje === 'compra_credito' || mov.esCuota;
+  if (credito && !mov.tarjetaId) return null;
   if (!mov.accountId && !mov.tarjetaId && accId) cambios.accountId = accId;
-  if (mov.type === 'transferencia' && (!accId || !mov.cuentaDestinoId || accId === mov.cuentaDestinoId))
-    cambios.type = 'expense';
   return cambios;
 }

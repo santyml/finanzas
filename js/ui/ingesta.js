@@ -460,7 +460,7 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
             confirmar(datos, id, {}, { ...contexto(), recordarRegla: false });
             continue;
           }
-          const cambios = cambiosParaLote(mov, defectoId);
+          const cambios = cambiosParaLote(mov, defectoId, datos.tarjetas ?? []);
           if (!cambios) {
             omitidos++;
             continue;
@@ -471,7 +471,7 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
       });
       ctx.renderAll();
       avisar(
-        `${pl(n, 'movimiento aceptado', 'movimientos aceptados')}.${omitidos ? ` ${pl(omitidos, 'pago de tarjeta sigue', 'pagos de tarjeta siguen')} en Pendientes: elige la cuenta de donde salió.` : ''}`,
+        `${pl(n, 'movimiento aceptado', 'movimientos aceptados')}.${omitidos ? ` ${pl(omitidos, 'movimiento sigue', 'movimientos siguen')} en Pendientes: les falta la cuenta, la tarjeta o el destino.` : ''}`,
       );
     });
 

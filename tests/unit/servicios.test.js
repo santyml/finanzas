@@ -1253,7 +1253,7 @@ test('aceptar todos: un pago de tarjeta sin cuenta se queda pendiente; con cuent
   assert.equal(cambiosParaLote(pago, null), null);
   assert.deepEqual(cambiosParaLote(pago, 'a'), { accountId: 'a' });
   assert.equal(cambiosParaLote({ type: 'avance', accountId: 'a', tarjetaId: null }, 'a'), null);
-  assert.deepEqual(cambiosParaLote({ type: 'expense', accountId: null, tarjetaId: null }, 'a'), {
+  assert.deepEqual(cambiosParaLote({ type: 'expense', amount: 5000, accountId: null, tarjetaId: null }, 'a'), {
     accountId: 'a',
   });
 });
@@ -1372,4 +1372,27 @@ test('unificar categoría: el presupuesto, los fijos y las reglas siguen a la nu
   assert.equal(datos.gastosFijos[0].categoria, 'Alimentación');
   assert.equal(datos.plantillas[0].categoria, 'Alimentación');
   assert.equal(datos.reglas[0].categoria, 'Alimentación');
+});
+
+test('aceptar todos: retiro sin destino, compra a crédito sin tarjeta y cargo a tarjeta cerrada quedan pendientes', async () => {
+  const { cambiosParaLote } = await import('../../js/services/ingesta.js');
+  assert.equal(
+    cambiosParaLote({ type: 'transferencia', amount: 400000, accountId: 'a', cuentaDestinoId: null }, 'a'),
+    null,
+  );
+  assert.deepEqual(
+    cambiosParaLote({ type: 'transferencia', amount: 400000, accountId: 'a', cuentaDestinoId: 'e' }, 'a'),
+    {},
+  );
+  assert.equal(
+    cambiosParaLote({ type: 'expense', amount: 600000, tipoMensaje: 'compra_credito', esCuota: true }, 'a'),
+    null,
+  );
+  assert.equal(
+    cambiosParaLote({ type: 'expense', amount: 150000, tarjetaId: 'v' }, 'a', [
+      { id: 'v', estado: 'cerrada' },
+    ]),
+    null,
+  );
+  assert.equal(cambiosParaLote({ type: 'expense', amount: 0 }, 'a'), null);
 });
