@@ -4,13 +4,14 @@
  * Parte de la liquidez actual (cuentas, efectivo y bolsillos) y aplica, en su fecha:
  * - gastos e ingresos fijos programados que aún no se registran;
  * - cobros recurrentes detectados (que no sean ya un fijo);
- * - pagos de tarjetas en su fecha límite (mínimo del extracto o estimado, sobre la deuda actual);
+ * - pagos de tarjetas en su fecha límite (mínimo del extracto, o cuotas de las compras diferidas
+ *   que se facturan en ese corte más el mínimo estimado del resto, con el interés de cada corte);
  * - cuotas de otras deudas (día `diaPago` de la deuda; sin él, el último día del mes);
  * - ingresos recurrentes detectados (nómina mensual o quincenal);
  * - y cada día, el gasto variable promedio de los últimos 3 meses cerrados.
  *
  * Supuesto: las compras nuevas con tarjeta se tratan como gasto variable de contado (se pagan a su
- * corte), así que los pagos de tarjeta solo amortizan la deuda que ya existe. Es una estimación
+ * corte), así que los pagos de tarjeta solo amortizan la deuda que ya existe (más sus intereses). Es una estimación
  * para anticipar apuros, no un extracto.
  */
 
@@ -21,7 +22,7 @@ import { detectarRecurrentes } from './presupuesto.js';
 import { normalizarComercio } from './categorias.js';
 import { diaEfectivoDelMes } from './fijos.js';
 import { liquidez } from './salud.js';
-import { saldoTarjeta, proximasFechas, pagoMinimoEstimado, cicloVigente } from './tarjetas.js';
+import { pagosEsperadosTarjeta } from './tarjetas.js';
 
 const MESES_LARGOS = [
   'enero',
@@ -200,32 +201,17 @@ export function eventosProyeccion(datos, hoy, fin) {
     }
   }
 
-  // Tarjetas: pago mínimo en cada fecha límite, amortizando la deuda actual.
+  // Tarjetas: en cada fecha límite, el pago esperado (mínimo del extracto, o cuotas de diferidas
+  // que se facturan en ese corte + mínimo estimado del resto), con el interés que causa cada corte.
   for (const t of (datos.tarjetas || []).filter((x) => x.estado !== 'cerrada')) {
-    let pendiente = saldoTarjeta(t, tx);
-    let desde = hoy;
-    let primero = true;
-    while (pendiente > 0) {
-      const { limitePago } = proximasFechas(t, desde);
-      if (limitePago > fin) break;
-      let pago = pagoMinimoEstimado(pendiente, t.tasaEA || 0);
-      if (primero) {
-        const ciclo = cicloVigente(datos.ciclos || [], t.id, hoy);
-        const delCiclo = ciclo && ciclo.fechaLimitePago === limitePago;
-        if (delCiclo && ciclo.pagado) pago = 0;
-        else if (delCiclo && aEntero(ciclo.pagoMinimo) > 0) pago = aEntero(ciclo.pagoMinimo);
-      }
-      pago = Math.min(pago, pendiente);
+    for (const p of pagosEsperadosTarjeta(t, datos, hoy, fin)) {
       agregar({
-        fecha: limitePago,
+        fecha: p.limitePago,
         tipo: 'tarjeta',
         titulo: `Tarjeta ${t.alias}`,
-        monto: pago,
+        monto: p.monto,
         entra: false,
       });
-      pendiente -= pago;
-      primero = false;
-      desde = sumarDias(limitePago, 1);
     }
   }
 

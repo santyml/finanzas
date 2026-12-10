@@ -6,6 +6,9 @@
 import { aEntero } from './money.js';
 import { diasEntre, diaBogota, diaDelMes, sumarMeses } from './fechas.js';
 import { efectoEnTarjeta } from './movimientos.js';
+// Ciclo de módulos intencional: causacion.js usa `amortizacion` y aquí solo se llaman funciones
+// en tiempo de ejecución, nunca al cargar el módulo.
+import { cortesDeCuotas, cuotasCausadasDe, fechaDeCompra } from './causacion.js';
 
 /** Tasa mensual vencida equivalente a una efectiva anual en porcentaje: (1+EA)^(1/12) − 1. */
 export function tasaMensual(tasaEAPorcentaje) {
@@ -40,17 +43,26 @@ export function proximasFechas(tarjeta, hoy = diaBogota()) {
   const mes = hoy.slice(0, 7);
   let corte = diaDelMes(mes, tarjeta.diaCorte);
   if (corte < hoy) corte = diaDelMes(sumarMeses(mes, 1), tarjeta.diaCorte);
-  const limiteDe = (corteDia) => {
-    const m = corteDia.slice(0, 7);
-    return tarjeta.diaLimitePago > tarjeta.diaCorte
-      ? diaDelMes(m, tarjeta.diaLimitePago)
-      : diaDelMes(sumarMeses(m, 1), tarjeta.diaLimitePago);
-  };
   // El siguiente límite puede pertenecer al corte anterior, que aún no se ha pagado.
   const corteAnterior = diaDelMes(sumarMeses(corte.slice(0, 7), -1), tarjeta.diaCorte);
-  const limiteAnterior = limiteDe(corteAnterior);
-  const limitePago = limiteAnterior >= hoy ? limiteAnterior : limiteDe(corte);
+  const limiteAnterior = limiteDePago(tarjeta, corteAnterior);
+  const limitePago = limiteAnterior >= hoy ? limiteAnterior : limiteDePago(tarjeta, corte);
   return { corte, limitePago };
+}
+
+/** Fecha límite de pago del extracto que cierra en `corteDia`. */
+export function limiteDePago(tarjeta, corteDia) {
+  const m = corteDia.slice(0, 7);
+  return tarjeta.diaLimitePago > tarjeta.diaCorte
+    ? diaDelMes(m, tarjeta.diaLimitePago)
+    : diaDelMes(sumarMeses(m, 1), tarjeta.diaLimitePago);
+}
+
+/** Corte cuyo extracto se paga en el próximo límite (`proximasFechas().limitePago`). */
+export function cortePorPagar(tarjeta, hoy = diaBogota()) {
+  const { corte, limitePago } = proximasFechas(tarjeta, hoy);
+  const anterior = diaDelMes(sumarMeses(corte.slice(0, 7), -1), tarjeta.diaCorte);
+  return { corte: limiteDePago(tarjeta, anterior) === limitePago ? anterior : corte, limitePago };
 }
 
 /**
@@ -81,12 +93,42 @@ export function amortizacion(monto, nCuotas, tasaEA) {
   return { valorCuota, tabla, totalIntereses };
 }
 
-/** Saldo y próxima cuota de una compra diferida según las cuotas ya pagadas. */
-export function estadoDiferida(compra) {
-  const { tabla } = amortizacion(compra.montoOriginal, compra.nCuotas, compra.tasaEA);
-  const pagadas = Math.min(compra.cuotasPagadas || 0, compra.nCuotas);
-  const saldoPendiente = pagadas === 0 ? aEntero(compra.montoOriginal) : tabla[pagadas - 1].saldo;
-  return { saldoPendiente, proximaCuota: tabla[pagadas] ?? null, restantes: compra.nCuotas - pagadas };
+/**
+ * Tabla francesa de una compra diferida. La compra a una sola cuota no causa interés y los
+ * números guardados como texto (o una tasa vacía) se normalizan.
+ */
+export function amortizacionDiferida(compra) {
+  const n = Number(compra.nCuotas);
+  const tasa = n === 1 ? 0 : Number(compra.tasaEA) || 0;
+  return amortizacion(Number(compra.montoOriginal), n, tasa);
+}
+
+/**
+ * Estado de una compra diferida. Distingue dos conceptos:
+ * - `cuotasPagadas`: las que el usuario marcó como pagadas ("+1 cuota"). Bajan el capital que debe.
+ * - `cuotasCausadas`: las facturadas en un corte; su interés ya es un cargo de la tarjeta.
+ *
+ * `saldoPendiente` es lo que se debe de esta compra en la deuda de la tarjeta ("Debes hoy"):
+ * capital tras las cuotas pagadas más el interés ya causado de las cuotas aún no pagadas.
+ * Si no hay `cuotasCausadas` guardado, se deriva de los intereses causados en `transacciones`.
+ */
+export function estadoDiferida(compra, transacciones = []) {
+  const { tabla } = amortizacionDiferida(compra);
+  const n = Number(compra.nCuotas);
+  const pagadas = Math.min(Math.max(0, Number(compra.cuotasPagadas) || 0), n);
+  const causadas = cuotasCausadasDe(compra, transacciones);
+  const saldoCapital = pagadas === 0 ? aEntero(compra.montoOriginal) : tabla[pagadas - 1].saldo;
+  let interesPorPagar = 0;
+  for (let k = pagadas + 1; k <= causadas; k++) interesPorPagar += tabla[k - 1].interes;
+  return {
+    saldoPendiente: saldoCapital + interesPorPagar,
+    saldoCapital,
+    interesPorPagar,
+    cuotasPagadas: pagadas,
+    cuotasCausadas: causadas,
+    proximaCuota: tabla[pagadas] ?? null,
+    restantes: n - pagadas,
+  };
 }
 
 /** Pago mínimo estimado: porcentaje del saldo más intereses, con piso. */
@@ -216,4 +258,95 @@ export function sincronizarCiclos(datos) {
   for (const t of datos.tarjetas || []) ciclos = actualizarCiclos(ciclos, datos.transactions, t.id);
   datos.ciclos = ciclos;
   return datos;
+}
+
+/**
+ * Pagos esperados de la tarjeta en cada fecha límite desde `hoy` hasta `fin`, sumando el interés
+ * que causará cada corte:
+ * - las cuotas (capital + interés) de las compras diferidas que se facturan en ese corte y que el
+ *   usuario no ha marcado como pagadas;
+ * - el pago mínimo estimado sobre el resto de la deuda, que también causa interés cada mes;
+ * - en el primer límite, el mínimo del extracto registrado manda (0 si ya está pagado).
+ * @returns {Array<{corte:string, limitePago:string, monto:number, cuotas:number, estimado:number,
+ *   fuente:'extracto'|'pagado'|'estimado'}>}
+ */
+export function pagosEsperadosTarjeta(tarjeta, datos, hoy = diaBogota(), fin = null) {
+  const tx = datos.transactions || [];
+  const i = tasaMensual(Number(tarjeta.tasaEA) || 0);
+  const saldo = saldoTarjeta(tarjeta, tx);
+  let { corte, limitePago } = cortePorPagar(tarjeta, hoy);
+  // Plan de cada diferida viva. Las cuotas de cortes anteriores al que se va a pagar ya salieron
+  // en extractos pasados: si se pagaron, el pago ya bajó el saldo; si no, siguen en el resto.
+  const planes = [];
+  let deDiferidas = 0;
+  for (const c of datos.comprasDiferidas || []) {
+    if (c.tarjetaId !== tarjeta.id) continue;
+    try {
+      const estado = estadoDiferida(c, tx);
+      if (estado.restantes <= 0) continue;
+      const { tabla } = amortizacionDiferida(c);
+      const cortes = tarjeta.diaCorte
+        ? cortesDeCuotas(fechaDeCompra(c, tx), tarjeta.diaCorte, Number(c.nCuotas))
+        : [];
+      const pagadas = Math.max(estado.cuotasPagadas, cortes.filter((x) => x < corte).length);
+      if (pagadas >= tabla.length) continue;
+      let pendiente = pagadas === 0 ? aEntero(c.montoOriginal) : tabla[pagadas - 1].saldo;
+      for (let k = pagadas + 1; k <= estado.cuotasCausadas; k++) pendiente += tabla[k - 1].interes;
+      deDiferidas += pendiente;
+      if (cortes.length) planes.push({ cortes, tabla, pagadas });
+    } catch {
+      // Una compra con datos malos no bloquea la proyección: su saldo queda en el resto.
+    }
+  }
+  let resto = Math.max(0, saldo - deDiferidas);
+  const pagos = [];
+  for (let vuelta = 0; vuelta < 600; vuelta++) {
+    if (fin && limitePago > fin) break;
+    let cuotas = 0;
+    let quedan = false;
+    for (const p of planes) {
+      const k = p.cortes.indexOf(corte);
+      if (k >= 0 && k + 1 > p.pagadas) {
+        cuotas += p.tabla[k].cuota;
+        p.pagadas = k + 1;
+      }
+      if (p.pagadas < p.tabla.length && p.cortes[p.tabla.length - 1] > corte) quedan = true;
+    }
+    const estimado = resto > 0 ? pagoMinimoEstimado(resto, Number(tarjeta.tasaEA) || 0) : 0;
+    let monto = cuotas + estimado;
+    let fuente = 'estimado';
+    if (vuelta === 0) {
+      const ciclo = cicloVigente(datos.ciclos || [], tarjeta.id, hoy);
+      if (ciclo && ciclo.fechaLimitePago === limitePago) {
+        if (ciclo.pagado) {
+          monto = 0;
+          fuente = 'pagado';
+        } else if (aEntero(ciclo.pagoMinimo) > 0) {
+          monto = aEntero(ciclo.pagoMinimo);
+          fuente = 'extracto';
+        }
+      }
+    }
+    if (fuente === 'estimado') resto = Math.max(0, resto + Math.round(resto * i) - estimado);
+    else resto = Math.max(0, resto - Math.max(0, monto - cuotas));
+    pagos.push({ corte, limitePago, monto, cuotas, estimado, fuente });
+    if (resto <= 0 && !quedan) break;
+    corte = diaDelMes(sumarMeses(corte.slice(0, 7), 1), tarjeta.diaCorte);
+    limitePago = limiteDePago(tarjeta, corte);
+  }
+  return pagos;
+}
+
+/**
+ * Pago esperado del próximo límite: el mínimo del extracto si existe; si no, las cuotas
+ * (capital + interés) de las diferidas que se facturan en ese corte más el mínimo estimado sobre
+ * el resto de la deuda.
+ * @returns {{corte:string, limitePago:string, monto:number, cuotas:number, estimado:number,
+ *   fuente:'extracto'|'pagado'|'estimado'}}
+ */
+export function pagoEsperadoCiclo(tarjeta, datos, hoy = diaBogota()) {
+  const [primero] = pagosEsperadosTarjeta(tarjeta, datos, hoy, null);
+  if (primero) return primero;
+  const { corte, limitePago } = cortePorPagar(tarjeta, hoy);
+  return { corte, limitePago, monto: 0, cuotas: 0, estimado: 0, fuente: 'estimado' };
 }

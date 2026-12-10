@@ -4,6 +4,7 @@
  */
 
 import { aEntero } from '../domain/money.js';
+import { quitarDiferidasDe } from '../domain/causacion.js';
 import { normalizarTexto } from '../parsers/bancolombia/comun.js';
 import { aprender, categorizar } from './categorizacion.js';
 import { buscarDuplicado } from './deduplicacion.js';
@@ -239,6 +240,7 @@ export function registrarDiferida(datos, mov, nuevoId) {
     montoOriginal: mov.amount,
     nCuotas: mov.cuotaInfo.nCuotas,
     cuotasPagadas: 0,
+    cuotasCausadas: 0,
     tasaEA: tarjeta.tasaEA,
     mesInicio: mov.date.slice(0, 7),
     fechaCompra: mov.date,
@@ -309,13 +311,16 @@ function aprenderDigitos(datos, mov) {
   else if (!acc.ultimos4Debito) acc.ultimos4Debito = d;
 }
 
-/** Descarta: el movimiento queda registrado para que el mensaje no reaparezca, sin afectar saldos. */
+/**
+ * Descarta: el movimiento queda registrado para que el mensaje no reaparezca, sin afectar saldos.
+ * Su compra a cuotas y los intereses que esta causó se eliminan (no deben quedar huérfanos).
+ */
 export function descartar(datos, id) {
   const mov = datos.transactions.find((t) => t.id === id);
   if (!mov) throw new Error('El movimiento ya no existe');
   mov.estado = 'descartado';
   delete mov.conciliarCon;
-  datos.comprasDiferidas = datos.comprasDiferidas.filter((c) => c.movimientoId !== id);
+  quitarDiferidasDe(datos, id);
   return mov;
 }
 

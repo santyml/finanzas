@@ -44,8 +44,10 @@ test('cortes a fin de mes se ajustan en febrero y meses de 30 días', () => {
   assert.equal(primerCorte('2028-02-29', 28), '2028-03-28');
 });
 
-test('fecha de compra: guardada, del movimiento o primer día del mes', () => {
+test('fecha de compra: del movimiento, guardada o primer día del mes', () => {
   assert.equal(fechaDeCompra(compra), '2026-01-10');
+  // Si el movimiento se editó, manda su fecha sobre la guardada.
+  assert.equal(fechaDeCompra(compra, [{ id: 'm1', date: '2026-01-12' }]), '2026-01-12');
   const sin = { ...compra, fechaCompra: undefined };
   assert.equal(fechaDeCompra(sin, [{ id: 'm1', date: '2026-01-20' }]), '2026-01-20');
   assert.equal(fechaDeCompra(sin, []), '2026-01-01');
@@ -95,13 +97,13 @@ test('cuota única: no causa interés y no genera movimientos', () => {
   assert.equal(a.saldoCapital, 0);
   const p = proponerCausacion(unica, tarjeta, [], { hoy: '2026-02-01' });
   assert.equal(p.movimientos.length, 0);
-  assert.equal(p.cuotasPagadas, 1);
+  assert.equal(p.cuotasCausadas, 1);
 });
 
 test('propuesta: un interés por cuota facturada, fechado en su corte', () => {
   const { tabla } = amortizacion(1200000, 6, 30);
   const p = proponerCausacion(compra, tarjeta, [], { hoy: '2026-02-15' });
-  assert.equal(p.cuotasPagadas, 2);
+  assert.equal(p.cuotasCausadas, 2);
   assert.equal(p.movimientos.length, 2);
   assert.deepEqual(
     p.movimientos.map((m) => [m.date, m.amount, m.causacionId, m.type, m.tarjetaId]),
@@ -112,15 +114,15 @@ test('propuesta: un interés por cuota facturada, fechado en su corte', () => {
   );
 });
 
-test('propuesta: respeta cuotas ya pagadas y movimientos existentes (idempotente)', () => {
-  const pagada = { ...compra, cuotasPagadas: 1 };
+test('propuesta: respeta cuotas ya causadas y movimientos existentes (idempotente)', () => {
+  const pagada = { ...compra, cuotasCausadas: 1, cuotasPagadas: 0 };
   const existentes = [{ id: 'x', causacionId: claveCausacion('d1', 2) }];
   const p = proponerCausacion(pagada, tarjeta, existentes, { hoy: '2026-03-15' });
   assert.deepEqual(
     p.movimientos.map((m) => m.causacionId),
     [claveCausacion('d1', 3)],
   );
-  assert.equal(p.cuotasPagadas, 3);
+  assert.equal(p.cuotasCausadas, 3);
   let n = 0;
   const conId = proponerCausacion(compra, tarjeta, [], { hoy: '2026-01-15', nuevoId: () => `t${++n}` });
   assert.equal(conId.movimientos[0].id, 't1');
@@ -147,11 +149,13 @@ test('aplicar dos veces no duplica intereses ni avanza de más', () => {
   assert.equal(r1.cuotas, 3);
   assert.ok(r1.intereses > 0);
   assert.equal(datos.transactions.length, 3);
-  assert.equal(datos.comprasDiferidas[0].cuotasPagadas, 3);
+  assert.equal(datos.comprasDiferidas[0].cuotasCausadas, 3);
+  // La causación no toca las cuotas que el usuario marca como pagadas.
+  assert.equal(datos.comprasDiferidas[0].cuotasPagadas, 0);
 
   assert.deepEqual(proponerCausacionTodas(datos, { hoy }), []);
   // Aplicar la misma propuesta vieja otra vez tampoco duplica.
-  const r2 = aplicarCausacion(datos, [...p1, { compraId: 'no-existe', movimientos: [], cuotasPagadas: 9 }]);
+  const r2 = aplicarCausacion(datos, [...p1, { compraId: 'no-existe', movimientos: [], cuotasCausadas: 9 }]);
   assert.deepEqual(r2, { intereses: 0, cuotas: 0 });
   assert.equal(datos.transactions.length, 3);
 });
@@ -187,7 +191,7 @@ test('proponerCausacionTodas salta compras con datos malos y normaliza números'
   const p = proponerCausacionTodas(datos, { hoy: '2026-03-20' });
   const texto = p.find((x) => x.compraId === 'texto');
   assert.ok(texto);
-  assert.equal(texto.cuotasPagadas, 3);
+  assert.equal(texto.cuotasCausadas, 3);
   assert.equal(texto.movimientos.length, 3);
 });
 

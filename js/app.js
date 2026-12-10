@@ -9,6 +9,7 @@ import { patrimonio } from './domain/presupuesto.js';
 import { proyeccionCdt } from './domain/deudas.js';
 import { diaBogota, plural } from './domain/fechas.js';
 import { sincronizarCiclos } from './domain/tarjetas.js';
+import { quitarDiferidasDe, sincronizarDiferidas } from './domain/causacion.js';
 import { cargar, guardar as guardarDb } from './db.js';
 import { migrar } from './services/migraciones.js';
 import { exportable, cifrar, descifrar, estaCifrado, prepararRestauracion } from './services/backup.js';
@@ -251,9 +252,11 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
   }
   // Una copia es un registro manual nuevo: no hereda la fuente del banco ni sus datos. Si heredara
   // `fuentes`, el mensaje real de ese nuevo gasto no se conciliaría con ella y se contaría dos veces.
+  // Tampoco hereda el vínculo con una compra a cuotas ni con su causación: la copia no crea otra
+  // diferida ni pasa por un interés causado (que se volvería huérfano o bloquearía la clave).
   function copiaManual(t, extra){
-    const { fuentes, origen, hora, referenciaBanco, conciliarCon, divididoDe, montoIngerido, tipoMensaje, confianza, ultimos4, estado, ...resto } = t;
-    return { ...resto, ...extra, id: uid('t'), date: hoyKey(), origen: 'manual', fuentes: [], estado: 'confirmado' };
+    const { fuentes, origen, hora, referenciaBanco, conciliarCon, divididoDe, montoIngerido, tipoMensaje, confianza, ultimos4, estado, causacionId, diferidaId, esCuota, cuotaInfo, ...resto } = t;
+    return { ...resto, ...extra, id: uid('t'), date: hoyKey(), origen: 'manual', fuentes: [], estado: 'confirmado', esCuota: false, cuotaInfo: null };
   }
   function duplicateTransaction(t){
     if(t.transferencia_id){
@@ -573,6 +576,8 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
       const note = document.getElementById('editTxNote').value.trim();
       if(!amount || amount<=0 || !date) return;
       t.amount = amount; t.date = date; t.note = note;
+      // La compra a cuotas sigue a su movimiento: fecha de compra, mes de inicio y monto.
+      sincronizarDiferidas(data, t);
       if(t.type==='income' || t.type==='expense'){
         t.comercio = document.getElementById('editTxComercio').value.trim();
         const selVal = document.getElementById('editTxCategorySelect')?.value;
@@ -1161,9 +1166,11 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
           const eliminadosTx = t.transferencia_id
             ? data.transactions.filter(x=>x.transferencia_id===t.transferencia_id).map(x=>structuredClone(x))
             : [structuredClone(t)];
-          const eliminadasDif = data.comprasDiferidas.filter(c=>c.movimientoId===t.id).map(c=>structuredClone(c));
+          // La compra a cuotas se va con su movimiento, y también los intereses que causó.
+          const quitado = quitarDiferidasDe(data, t.id);
+          const eliminadasDif = quitado.diferidas.map(c=>structuredClone(c));
+          eliminadosTx.push(...quitado.intereses.map(x=>structuredClone(x)));
           deleteTransaction(t);
-          data.comprasDiferidas = data.comprasDiferidas.filter(c=>c.movimientoId!==t.id);
           await saveData(); renderAll();
           interfaz.alEliminar('Movimiento eliminado', async ()=>{
             if(generacionDatos !== genAntes) return;

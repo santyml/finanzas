@@ -14,7 +14,7 @@ Dos mensajes de **fuentes distintas** a ±10 min, con igual monto y tipo y comer
 - Tasa mensual: `(1 + EA)^(1/12) − 1`.
 - Amortización de cuota fija (sistema francés). Redondeo por período; la última cuota liquida el residuo.
 - **Pago mínimo estimado** = 5 % del saldo + intereses del mes, con piso de $30.000. Es una aproximación: el valor real está en el extracto.
-- Una compra diferida suma **todo su valor** a la deuda desde el primer día. Los intereses se registran con el extracto; la app no los causa sola, para no inventar cifras distintas a las del banco. "+1 cuota" es manual.
+- Una compra diferida suma **todo su valor** a la deuda desde el primer día. Los intereses se causan a pedido ("Poner cuotas al día"), con su propio contador `cuotasCausadas` (cuotas facturadas). "+1 cuota" (`cuotasPagadas`) es manual y no interfiere con la causación. El "Saldo" de la compra es capital tras las cuotas pagadas más el interés causado sin pagar, para que cuadre con "Debes hoy". El pago esperado de un ciclo es el mínimo del extracto o, sin él, las cuotas (capital + interés) que se facturan en ese corte más el mínimo estimado del resto.
 - Días de corte y pago inexistentes en un mes pasan al último día.
 - **Comparador CDT:** interés compuesto sobre el plazo y retención del 4 % sobre rendimientos. Sin veredicto.
 - **Recurrentes:** mismo comercio, 3 meses consecutivos terminados y montos a ±15 % de la mediana.

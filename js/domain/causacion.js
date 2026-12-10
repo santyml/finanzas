@@ -10,11 +10,14 @@
  * - La compra a una sola cuota no causa interés.
  * - El capital de la cuota no genera movimiento: la compra completa ya sumó a la deuda de la
  *   tarjeta. Solo el interés es un cargo nuevo (`interes`, con `tarjetaId`).
+ * - La causación lleva su propio contador, `cuotasCausadas` (cuotas facturadas). `cuotasPagadas`
+ *   es del usuario ("+1 cuota") y la causación no lo toca: marcar una cuota como pagada antes del
+ *   corte no impide que su interés se cause.
  */
 
 import { aEntero } from './money.js';
 import { diaBogota, diaDelMes, sumarMeses } from './fechas.js';
-import { amortizacion } from './tarjetas.js';
+import { amortizacionDiferida } from './tarjetas.js';
 
 /** Fecha del primer corte en o después de `fechaCompra` (`AAAA-MM-DD`). */
 export function primerCorte(fechaCompra, diaCorte) {
@@ -29,18 +32,39 @@ export function cortesDeCuotas(fechaCompra, diaCorte, nCuotas) {
   return Array.from({ length: nCuotas }, (_, k) => diaDelMes(sumarMeses(mes, k), diaCorte));
 }
 
-/** Fecha de compra de la diferida: la guardada, la del movimiento o el día 1 de `mesInicio`. */
+/**
+ * Fecha de compra de la diferida. Manda la del movimiento (si se editó, la diferida la sigue);
+ * sin él, la guardada o el día 1 de `mesInicio`.
+ */
 export function fechaDeCompra(compra, transacciones = []) {
-  if (compra.fechaCompra) return compra.fechaCompra;
   const mov = transacciones.find((t) => t.id === compra.movimientoId);
-  return mov?.date ? String(mov.date).slice(0, 10) : `${compra.mesInicio}-01`;
+  if (mov?.date) return String(mov.date).slice(0, 10);
+  return compra.fechaCompra || `${compra.mesInicio}-01`;
 }
 
 /** Tabla de la compra; la cuota única se trata sin interés. Normaliza números guardados como texto. */
 function tablaCompra(compra) {
-  const n = Number(compra.nCuotas);
-  const tasa = n === 1 ? 0 : Number(compra.tasaEA) || 0;
-  return amortizacion(Number(compra.montoOriginal), n, tasa).tabla;
+  return amortizacionDiferida(compra).tabla;
+}
+
+/**
+ * Cuotas ya causadas (facturadas) de la compra. Usa `cuotasCausadas` si está guardado; en datos
+ * anteriores a ese campo, lo deriva de los intereses causados de la compra (la mayor cuota con
+ * `causacionId`).
+ */
+export function cuotasCausadasDe(compra, transacciones = []) {
+  const n = Number(compra.nCuotas) || 0;
+  const guardado = Number(compra.cuotasCausadas);
+  if (compra.cuotasCausadas != null && Number.isFinite(guardado)) return Math.min(Math.max(0, guardado), n);
+  const prefijo = `diferida:${compra.id}:`;
+  let max = 0;
+  for (const t of transacciones) {
+    if (t.estado === 'descartado' || typeof t.causacionId !== 'string') continue;
+    if (!t.causacionId.startsWith(prefijo)) continue;
+    const k = Number(t.causacionId.slice(prefijo.length));
+    if (Number.isInteger(k) && k > max) max = k;
+  }
+  return Math.min(max, n);
 }
 
 /**
@@ -74,19 +98,19 @@ export function claveCausacion(compraId, cuota) {
 }
 
 /**
- * Propone los movimientos de interés que faltan y el nuevo `cuotasPagadas`. Es idempotente:
- * no propone cuotas ya marcadas como pagadas ni intereses que ya existen con la misma clave.
- * No modifica nada: `aplicarCausacion` hace los cambios.
- * @returns {{compraId:string, cuotasPagadas:number, movimientos:Array<object>}}
+ * Propone los movimientos de interés que faltan y el nuevo `cuotasCausadas`. Es idempotente:
+ * no propone cuotas ya causadas ni intereses que ya existen con la misma clave. No depende de
+ * `cuotasPagadas`. No modifica nada: `aplicarCausacion` hace los cambios.
+ * @returns {{compraId:string, cuotasCausadas:number, movimientos:Array<object>}}
  */
 export function proponerCausacion(compra, tarjeta, transacciones, { hoy = diaBogota(), nuevoId } = {}) {
   const fechaCompra = fechaDeCompra(compra, transacciones);
   const avance = avanceDiferida(compra, tarjeta, { hoy, fechaCompra });
   const tabla = tablaCompra(compra);
-  const yaPagadas = Math.min(Number(compra.cuotasPagadas) || 0, Number(compra.nCuotas));
+  const yaCausadas = cuotasCausadasDe(compra, transacciones);
   const existentes = new Set(transacciones.map((t) => t.causacionId).filter(Boolean));
   const movimientos = [];
-  for (let k = yaPagadas + 1; k <= avance.facturadas; k++) {
+  for (let k = yaCausadas + 1; k <= avance.facturadas; k++) {
     const { interes } = tabla[k - 1];
     const clave = claveCausacion(compra.id, k);
     if (interes <= 0 || existentes.has(clave)) continue;
@@ -106,28 +130,29 @@ export function proponerCausacion(compra, tarjeta, transacciones, { hoy = diaBog
       diferidaId: compra.id,
     });
   }
-  return { compraId: compra.id, cuotasPagadas: Math.max(yaPagadas, avance.facturadas), movimientos };
+  return { compraId: compra.id, cuotasCausadas: Math.max(yaCausadas, avance.facturadas), movimientos };
 }
 
 /** Propuestas de todas las diferidas vivas; omite las que no traen cambios. */
 export function proponerCausacionTodas(datos, opciones = {}) {
   const propuestas = [];
+  const tx = datos.transactions || [];
   for (const compra of datos.comprasDiferidas || []) {
     const tarjeta = (datos.tarjetas || []).find((t) => t.id === compra.tarjetaId);
     if (!tarjeta || !tarjeta.diaCorte) continue;
     // Una compra con datos malos no debe bloquear la causación de las demás: se salta.
     let p;
     try {
-      p = proponerCausacion(compra, tarjeta, datos.transactions || [], opciones);
+      p = proponerCausacion(compra, tarjeta, tx, opciones);
     } catch {
       continue;
     }
-    if (p.movimientos.length || p.cuotasPagadas !== (Number(compra.cuotasPagadas) || 0)) propuestas.push(p);
+    if (p.movimientos.length || p.cuotasCausadas !== cuotasCausadasDe(compra, tx)) propuestas.push(p);
   }
   return propuestas;
 }
 
-/** Aplica las propuestas sobre `datos` (muta). Devuelve cuántos intereses y cuotas se registraron. */
+/** Aplica las propuestas sobre `datos` (muta). Devuelve cuántos intereses y cuotas se causaron. */
 export function aplicarCausacion(datos, propuestas) {
   let intereses = 0;
   let cuotas = 0;
@@ -135,17 +160,53 @@ export function aplicarCausacion(datos, propuestas) {
   for (const p of propuestas) {
     const compra = datos.comprasDiferidas.find((c) => c.id === p.compraId);
     if (!compra) continue;
+    // Se lee antes de agregar los intereses nuevos: en datos viejos se deriva de ellos.
+    const antes = cuotasCausadasDe(compra, datos.transactions || []);
     for (const m of p.movimientos) {
       if (existentes.has(m.causacionId)) continue;
       existentes.add(m.causacionId);
       datos.transactions.push(m);
       intereses += m.amount;
     }
-    const antes = compra.cuotasPagadas || 0;
-    if (p.cuotasPagadas > antes) {
-      cuotas += p.cuotasPagadas - antes;
-      compra.cuotasPagadas = p.cuotasPagadas;
-    }
+    const nuevas = Math.min(Number(p.cuotasCausadas) || 0, Number(compra.nCuotas));
+    if (nuevas > antes) cuotas += nuevas - antes;
+    compra.cuotasCausadas = Math.max(antes, nuevas);
   }
   return { intereses, cuotas };
+}
+
+/**
+ * Quita del estado las compras diferidas de un movimiento y los intereses que causaron (los que
+ * tienen su `diferidaId`). Muta `datos` y devuelve lo quitado para poder deshacer.
+ * @returns {{diferidas:Array<object>, intereses:Array<object>}}
+ */
+export function quitarDiferidasDe(datos, movimientoId) {
+  const diferidas = (datos.comprasDiferidas || []).filter((c) => c.movimientoId === movimientoId);
+  if (!diferidas.length) return { diferidas: [], intereses: [] };
+  const ids = new Set(diferidas.map((c) => c.id));
+  const intereses = (datos.transactions || []).filter((t) => t.diferidaId && ids.has(t.diferidaId));
+  datos.comprasDiferidas = datos.comprasDiferidas.filter((c) => !ids.has(c.id));
+  // En el mismo arreglo: quien guarde una referencia a `datos.transactions` ve el cambio.
+  for (const t of intereses) datos.transactions.splice(datos.transactions.indexOf(t), 1);
+  return { diferidas, intereses };
+}
+
+/**
+ * Mantiene la diferida alineada con su movimiento después de editarlo: fecha de compra, mes de
+ * inicio y monto original. Devuelve cuántas diferidas cambió.
+ */
+export function sincronizarDiferidas(datos, mov) {
+  let cambiadas = 0;
+  for (const c of datos.comprasDiferidas || []) {
+    if (c.movimientoId !== mov.id) continue;
+    const fecha = String(mov.date).slice(0, 10);
+    const monto = aEntero(mov.amount);
+    if (c.fechaCompra === fecha && c.mesInicio === fecha.slice(0, 7) && aEntero(c.montoOriginal) === monto)
+      continue;
+    c.fechaCompra = fecha;
+    c.mesInicio = fecha.slice(0, 7);
+    c.montoOriginal = monto;
+    cambiadas++;
+  }
+  return cambiadas;
 }

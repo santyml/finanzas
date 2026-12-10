@@ -22,9 +22,10 @@ import {
   proximasFechas,
   alertasTarjeta,
   estadoDiferida,
+  amortizacionDiferida,
+  pagoEsperadoCiclo,
   pagoMinimoEstimado,
   costoPagoMinimo,
-  amortizacion,
   tasaMensual,
   actualizarCiclos,
   cicloVigente,
@@ -156,7 +157,9 @@ export function crearTarjetasUI(ctx) {
       datos.accounts[0].id,
     );
     const valor = entradaMonto({ placeholder: 'Monto', 'aria-label': 'Monto del pago' });
-    const minimo = pagoMinimoEstimado(saldo, t.tasaEA);
+    // Pago esperado: mínimo del extracto o cuotas que se facturan + mínimo estimado del resto.
+    const esperado = pagoEsperadoCiclo(t, datos, diaBogota());
+    const minimo = esperado.monto > 0 ? esperado.monto : pagoMinimoEstimado(saldo, t.tasaEA || 0);
     const registrar = accion(async () => {
       const amount = aEntero(valor.value);
       if (amount <= 0) throw new Error('Escribe el monto del pago');
@@ -208,7 +211,7 @@ export function crearTarjetasUI(ctx) {
               valor.value = minimo;
             },
           },
-          `Mínimo ${formatear(minimo)}`,
+          `${esperado.fuente === 'extracto' ? 'Mínimo' : 'Pago esperado'} ${formatear(minimo)}`,
         ),
         h(
           'button',
@@ -292,10 +295,15 @@ export function crearTarjetasUI(ctx) {
     const fechas = proximasFechas(t);
     const ciclo = cicloVigente(datos.ciclos, t.id);
     const alertas = alertasTarjeta(t, saldo, { cicloActual: ciclo });
-    const costo = saldo > 0 ? costoPagoMinimo(saldo, t.tasaEA) : null;
-    const diferidas = datos.comprasDiferidas.filter(
-      (c) => c.tarjetaId === t.id && estadoDiferida(c).restantes > 0,
-    );
+    const costo = saldo > 0 ? costoPagoMinimo(saldo, t.tasaEA || 0) : null;
+    const diferidas = datos.comprasDiferidas.filter((c) => {
+      if (c.tarjetaId !== t.id) return false;
+      try {
+        return estadoDiferida(c, datos.transactions).restantes > 0;
+      } catch {
+        return false;
+      }
+    });
     const etiquetaUso = { verde: 'uso sano', ambar: 'uso medio', rojo: 'uso alto' }[uso.color];
     return h(
       'article',
@@ -341,7 +349,7 @@ export function crearTarjetasUI(ctx) {
             'p',
             { class: 'nota' },
             costo.liquidable
-              ? `Pagando solo el mínimo: ${costo.meses} meses y ${formatear(costo.intereses)} en intereses, a ${(tasaMensual(t.tasaEA) * 100).toFixed(2)} % mensual.`
+              ? `Pagando solo el mínimo: ${costo.meses} meses y ${formatear(costo.intereses)} en intereses, a ${(tasaMensual(t.tasaEA || 0) * 100).toFixed(2)} % mensual.`
               : 'Con el pago mínimo estimado, esta deuda no se terminaría de pagar.',
           )
         : null,
@@ -380,7 +388,7 @@ export function crearTarjetasUI(ctx) {
     const datos = ctx.datos();
     const propuestas = proponerCausacionTodas(
       { ...datos, comprasDiferidas: datos.comprasDiferidas.filter((c) => c.tarjetaId === t.id) },
-      { nuevoId: () => ctx.uid('t') },
+      { hoy: diaBogota(), nuevoId: () => ctx.uid('t') },
     );
     if (!propuestas.length) return null;
     const total = propuestas.reduce((s, p) => s + p.movimientos.reduce((a, m) => a + m.amount, 0), 0);
@@ -400,11 +408,14 @@ export function crearTarjetasUI(ctx) {
   }
 
   function filaDiferida(c, t) {
-    const e = estadoDiferida(c);
-    const mov = ctx.datos().transactions.find((tx) => tx.id === c.movimientoId);
-    const { valorCuota, totalIntereses } = amortizacion(c.montoOriginal, c.nCuotas, c.tasaEA);
+    const tx = ctx.datos().transactions;
+    // "Saldo" es lo que esta compra suma a "Debes hoy": capital tras las cuotas pagadas más el
+    // interés ya causado que aún no se paga.
+    const e = estadoDiferida(c, tx);
+    const mov = tx.find((x) => x.id === c.movimientoId);
+    const { valorCuota, totalIntereses } = amortizacionDiferida(c);
     const av = t?.diaCorte
-      ? avanceDiferida(c, t, { fechaCompra: fechaDeCompra(c, ctx.datos().transactions) })
+      ? avanceDiferida(c, t, { hoy: diaBogota(), fechaCompra: fechaDeCompra(c, tx) })
       : null;
     return h(
       'div',
@@ -416,7 +427,7 @@ export function crearTarjetasUI(ctx) {
         h(
           'div',
           { class: 'nota' },
-          `Cuota ${formatear(valorCuota)}, faltan ${e.restantes} de ${c.nCuotas}. Saldo ${formatear(e.saldoPendiente)}. Intereses totales ${formatear(totalIntereses)}.`,
+          `Cuota ${formatear(valorCuota)}, pagadas ${e.cuotasPagadas} de ${c.nCuotas}, facturadas ${e.cuotasCausadas}. Saldo ${formatear(e.saldoPendiente)}${e.interesPorPagar > 0 ? ` (incluye ${formatear(e.interesPorPagar)} de intereses causados)` : ''}. Intereses totales ${formatear(totalIntereses)}.`,
         ),
         av
           ? h(
@@ -433,7 +444,10 @@ export function crearTarjetasUI(ctx) {
         {
           class: 'btn-ghost',
           onclick: accion(async () => {
-            c.cuotasPagadas = (c.cuotasPagadas || 0) + 1;
+            // Solo marca la cuota como pagada: la causación lleva su propio contador.
+            const n = Number(c.nCuotas);
+            if ((Number(c.cuotasPagadas) || 0) >= n) return;
+            c.cuotasPagadas = (Number(c.cuotasPagadas) || 0) + 1;
             await ctx.guardar();
             ctx.renderAll();
           }),
@@ -650,8 +664,8 @@ export function crearTarjetasUI(ctx) {
           id: t.id,
           nombre: t.alias,
           saldo: Math.max(0, saldo),
-          tasaEA: t.tasaEA,
-          pagoMinimo: pagoMinimoEstimado(saldo, t.tasaEA),
+          tasaEA: t.tasaEA || 0,
+          pagoMinimo: pagoMinimoEstimado(saldo, t.tasaEA || 0),
         };
       });
     return [
