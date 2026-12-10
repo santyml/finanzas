@@ -451,8 +451,9 @@ export function crearRapidoUI(ctx, recursos) {
         else {
           ctx.datos().gastosFijos ??= [];
           ctx.datos().gastosFijos.push(fijo);
-          generarPendientesFijos(ctx.datos(), hoy(), () => ctx.uid('m'));
         }
+        // Si su día ya pasó este mes, el cobro queda por confirmar (no desaparece de la caja).
+        generarPendientesFijos(ctx.datos(), hoy(), () => ctx.uid('m'));
         editandoFijoId = null;
         mostrarFormFijo = false;
         borradorFijo = null;
@@ -526,6 +527,7 @@ export function crearRapidoUI(ctx, recursos) {
                 class: 'btn-mini',
                 onclick: accion(async () => {
                   f.activo = f.activo === false;
+                  if (f.activo) generarPendientesFijos(ctx.datos(), hoy(), () => ctx.uid('m'));
                   await ctx.guardar();
                   ctx.renderAll();
                 }),
