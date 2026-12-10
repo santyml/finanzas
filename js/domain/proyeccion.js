@@ -88,20 +88,25 @@ export function detectarIngresosRecurrentes(transacciones, mesActual) {
 }
 
 /**
- * Gasto variable promedio por día en los últimos 3 meses cerrados con gastos: todo gasto menos los
- * fijos programados y los cobros recurrentes (esos se proyectan aparte, en su fecha).
+ * Gasto variable promedio por día en los últimos 3 meses cerrados: todo gasto de caja menos los
+ * fijos programados y los cobros recurrentes (esos se proyectan aparte, en su fecha), sin intereses
+ * ni cargos a tarjeta.
  */
 export function gastoVariableDiario(transacciones, mesActual, excluir = new Set()) {
   let total = 0;
   let dias = 0;
-  let usados = 0;
-  for (let k = 1; k <= 12 && usados < 3; k++) {
+  // Siempre los 3 meses cerrados del calendario: un mes sin gastos cuenta 0 con todos sus días.
+  // Los intereses y los cargos a tarjeta ya están en la deuda de la tarjeta (se pagan en su fecha).
+  for (let k = 1; k <= 3; k++) {
     const mes = sumarMeses(mesActual, -k);
     const delMes = transacciones.filter(
-      (t) => cuenta(t) && TIPOS_GASTO.has(t.type) && String(t.date).slice(0, 7) === mes,
+      (t) =>
+        cuenta(t) &&
+        TIPOS_GASTO.has(t.type) &&
+        t.type !== 'interes' &&
+        !t.tarjetaId &&
+        String(t.date).slice(0, 7) === mes,
     );
-    if (!delMes.length) continue;
-    usados++;
     dias += ultimoDiaMes(mes);
     total += sumar(
       delMes
@@ -154,8 +159,11 @@ export function eventosProyeccion(datos, hoy, fin) {
     }
   }
 
-  // Cobros recurrentes detectados que no son un fijo.
-  const recurrentes = detectarRecurrentes(tx, mesActual).filter((r) => !nombresFijos.has(r.comercio));
+  // Cobros recurrentes detectados que no son un fijo (los cobrados a tarjeta ya están en su deuda).
+  const recurrentes = detectarRecurrentes(
+    tx.filter((t) => !t.tarjetaId),
+    mesActual,
+  ).filter((r) => !nombresFijos.has(r.comercio));
   const cobradoEn = (comercio, mes) =>
     tx.some(
       (t) =>

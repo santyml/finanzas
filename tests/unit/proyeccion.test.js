@@ -231,3 +231,38 @@ test('sin historia: saldo plano y mínimo en hoy', () => {
   assert.equal(p.minimo.fecha, HOY);
   assert.equal(p.final, p.saldoInicial);
 });
+
+test('gastoVariableDiario excluye intereses y cargos a tarjeta', () => {
+  const tx = [];
+  for (const mes of ['2026-09', '2026-10', '2026-11']) {
+    tx.push({ type: 'expense', amount: 910000, date: `${mes}-10`, estado: 'confirmado', comercio: 'X' });
+    tx.push({ type: 'interes', amount: 50000, date: `${mes}-15`, estado: 'confirmado' });
+    tx.push({ type: 'expense', amount: 300000, date: `${mes}-16`, tarjetaId: 'tj', estado: 'confirmado' });
+  }
+  assert.equal(gastoVariableDiario(tx, '2026-12'), Math.round((910000 * 3) / 91));
+});
+
+test('gastoVariableDiario usa los 3 meses cerrados del calendario; vacíos cuentan 0', () => {
+  const tx = [
+    { type: 'expense', amount: 910000, date: '2026-11-10', estado: 'confirmado', comercio: 'X' },
+    { type: 'expense', amount: 5000000, date: '2026-01-10', estado: 'confirmado', comercio: 'Y' },
+  ];
+  assert.equal(gastoVariableDiario(tx, '2026-12'), Math.round(910000 / 91));
+});
+
+test('eventosProyeccion no cuenta recurrentes cobrados a tarjeta como evento de caja', () => {
+  const transactions = [];
+  for (const mes of ['2026-09', '2026-10', '2026-11']) {
+    transactions.push({
+      type: 'expense',
+      amount: 40000,
+      date: `${mes}-12`,
+      estado: 'confirmado',
+      comercio: 'NETFLIX',
+      tarjetaId: 'tj',
+    });
+  }
+  const datos = { transactions, gastosFijos: [], tarjetas: [], deudas: [] };
+  const ev = eventosProyeccion(datos, '2026-12-09', '2027-01-31');
+  assert.equal(ev.filter((e) => e.tipo === 'recurrente').length, 0);
+});
