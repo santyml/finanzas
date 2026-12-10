@@ -44,7 +44,11 @@ export function mesesEntre(a, b) {
  * @returns {Array<{mes:string, neto:number, activos:number, pasivos:number, variacion:number|null, variacionPct:number|null}>}
  */
 export function serieNetoMensual(datos, mesActual, { maxMeses = 24, hoy } = {}) {
-  const meses = datos.transactions.map((t) => String(t.date).slice(0, 7)).filter((m) => MES_VALIDO.test(m));
+  // Un movimiento descartado o en revisión no abre la serie (no cuenta).
+  const meses = datos.transactions
+    .filter(cuenta)
+    .map((t) => String(t.date).slice(0, 7))
+    .filter((m) => MES_VALIDO.test(m));
   if (!meses.length) return [];
   let primero = meses.reduce((a, b) => (a < b ? a : b));
   if (primero > mesActual) return [];

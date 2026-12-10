@@ -1253,3 +1253,15 @@ test('próximos pagos: la cuota de este mes de un préstamo, vencida y sin pagar
   assert.equal(ev[0].fecha, '2026-12-10');
   assert.equal(ev[0].vencio, '2026-12-05');
 });
+
+test('patrimonio: un movimiento descartado de hace meses no alarga la serie', async () => {
+  const { serieNetoMensual } = await import('../../js/domain/patrimonio.js');
+  const datos = {
+    accounts: [{ id: 'a', initialBalance: 0 }],
+    transactions: [
+      { id: 'x', type: 'expense', amount: 5000, date: '2026-06-01', accountId: 'a', estado: 'descartado' },
+      { id: 'i', type: 'income', amount: 3000000, date: '2026-12-05', accountId: 'a', estado: 'confirmado' },
+    ],
+  };
+  assert.equal(serieNetoMensual(datos, '2026-12', { hoy: '2026-12-10' }).length, 1);
+});
