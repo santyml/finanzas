@@ -1068,6 +1068,20 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
           return;
         }
       }
+      // Un extracto de tarjeta solo entra a una tarjeta: cargado a la cuenta, la bajaría con compras a crédito.
+      if (bancoTarjeta && !tarjetaId && !destinoTocado) {
+        analisisActual = null;
+        zonaPreview.append(
+          h(
+            'p',
+            { class: 'nota', role: 'alert' },
+            (ctx.datos().tarjetas ?? []).some((t) => t.estado !== 'cerrada')
+              ? 'Es un extracto de tarjeta de crédito: elige en «Destino» la tarjeta a la que pertenece.'
+              : 'Es un extracto de tarjeta de crédito. Agrega la tarjeta en Deudas › Tarjetas y vuelve a importarlo.',
+          ),
+        );
+        return;
+      }
       // Sin tocar la casilla, refleja lo que decidió el importador para cada archivo.
       if (!invertirTocado)
         invertir.checked = analisisActual.archivos.some((a) => (a.banco ? a.banco.tarjeta : !!tarjetaId));
@@ -1101,9 +1115,15 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
       );
       const actualizarBoton = () => {
         const n = contarSeleccionadas();
-        botonImportar.disabled = n === 0;
+        // Aun sin filas nuevas, importar completa los ya registrados (cuotas, referencia, cuenta).
+        const completar = filas.filter((f) => f.duplicado && f.seleccionada === false).length;
+        botonImportar.disabled = n === 0 && completar === 0;
         botonImportar.textContent =
-          n > 0 ? `Importar ${pl(n, 'seleccionado', 'seleccionados')}` : 'Sin movimientos seleccionados';
+          n > 0
+            ? `Importar ${pl(n, 'seleccionado', 'seleccionados')}`
+            : completar > 0
+              ? `Completar ${pl(completar, 'movimiento ya registrado', 'movimientos ya registrados')}`
+              : 'Sin movimientos seleccionados';
       };
       actualizarBoton();
 
@@ -1135,7 +1155,8 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
               f.duplicado ? h('span', { class: 'csv-motivo' }, f.motivoDuplicado || 'Ya existe') : null,
             ),
           ),
-          monto(f.type === 'expense' ? -f.amount : f.amount),
+          // Intereses y cuota de manejo también son cargos (salen con signo negativo).
+          monto(TIPOS_GASTO.has(f.type) ? -f.amount : f.amount),
         );
       };
       zonaPreview.append(

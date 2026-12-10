@@ -1109,3 +1109,19 @@ test('extracto: el débito de un abono a deuda reconoce juntos su capital y su i
   assert.equal(r.filas[0].duplicado, true);
   assert.equal(r.filas[0].duplicadoDe, 'c');
 });
+
+test('varios CSV propios: dos cargos iguales en cuentas distintas no se toman por duplicados', async () => {
+  const { analizarVariosCsv } = await import('../../js/services/importarCsv.js');
+  const datos = { accounts: [{ id: 'A' }, { id: 'B' }], tarjetas: [], reglas: [], transactions: [] };
+  const fila = (cta) =>
+    `id,fecha,monto,tipo,cuenta_id,cuenta_destino_id,tarjeta_id,comercio\nx${cta},2026-12-05,50000,gasto,${cta},,,TIENDA\n`;
+  const r = analizarVariosCsv(
+    [
+      { nombre: 'a.csv', texto: fila('A') },
+      { nombre: 'b.csv', texto: fila('B') },
+    ],
+    datos,
+    { accountId: 'A', invertirSigno: false },
+  );
+  assert.equal(r.nuevos, 2);
+});

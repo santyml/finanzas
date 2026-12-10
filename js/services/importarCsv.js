@@ -521,8 +521,18 @@ export function analizarVariosCsv(archivos, datos, opciones = {}) {
     for (const clave of ['total', 'nuevos', 'duplicados', 'omitidas']) resumen[clave] += resultado[clave];
     for (const f of resultado.filas) {
       resumen.filas.push(f);
-      if (!f.duplicado)
+      if (!f.duplicado) {
+        // Con el destino de la fila (en el CSV de la app, el de cada fila): dos cargos iguales en
+        // cuentas distintas no son el mismo.
+        const destino = destinoDeFila(
+          f,
+          { ...datos, transactions },
+          opciones.accountId ?? null,
+          opciones.tarjetaId ?? null,
+        );
         transactions.push({
+          accountId: destino.accountId,
+          tarjetaId: destino.tarjetaId,
           date: f.fecha,
           amount: f.amount,
           type: f.type,
@@ -530,6 +540,7 @@ export function analizarVariosCsv(archivos, datos, opciones = {}) {
           referenciaBanco: f.referencia,
           note: f.nota,
         });
+      }
     }
   }
   return resumen;
