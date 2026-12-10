@@ -1386,3 +1386,47 @@ test('fijos: el arriendo del día 1 pagado el 30 del mes anterior cubre el del m
   ];
   assert.equal(cobrosDelFijo(tx, fijo, '2026-12', [fijo]).length, 1);
 });
+
+test('tarjeta con el extracto de este ciclo pagado: la cuota siguiente sigue por pagar', async () => {
+  const { cuotasTarjetasPorMes, minimoTarjeta } = await import('../../js/domain/tarjetas.js');
+  const tarjeta = { id: 'v', diaCorte: 15, diaLimitePago: 30, tasaEA: 0, saldoInicial: 0, estado: 'activa' };
+  const datos = {
+    tarjetas: [tarjeta],
+    ciclos: [
+      {
+        id: 'k',
+        tarjetaId: 'v',
+        fechaCorte: '2026-12-15',
+        fechaLimitePago: '2026-12-30',
+        pagoMinimo: 300000,
+        pagoTotal: 600000,
+        pagado: true,
+      },
+    ],
+    comprasDiferidas: [
+      {
+        id: 'd',
+        tarjetaId: 'v',
+        movimientoId: 'g',
+        montoOriginal: 600000,
+        nCuotas: 2,
+        tasaEA: 0,
+        cuotasPagadas: 0,
+      },
+    ],
+    transactions: [
+      { id: 'g', type: 'expense', amount: 600000, date: '2026-12-10', tarjetaId: 'v', estado: 'confirmado' },
+      {
+        id: 'p',
+        type: 'pago_tarjeta',
+        amount: 300000,
+        date: '2026-12-18',
+        tarjetaId: 'v',
+        accountId: 'a',
+        estado: 'confirmado',
+      },
+    ],
+  };
+  assert.deepEqual(cuotasTarjetasPorMes(datos, '2026-12-20', 3), [0, 300000, 0]);
+  assert.equal(minimoTarjeta(tarjeta, datos, '2026-12-20'), 300000);
+});

@@ -339,9 +339,6 @@ export function pagosEsperadosTarjeta(tarjeta, datos, hoy = diaBogota(), fin = n
       }
       if (p.pagadas < p.tabla.length && p.cortes[p.tabla.length - 1] > corte) quedan = true;
     }
-    cuotas = Math.min(cuotas, topeCuotas);
-    topeCuotas -= cuotas;
-    if (topeCuotas <= 0) quedan = false;
     const estimado = resto > 0 ? pagoMinimoEstimado(resto, Number(tarjeta.tasaEA) || 0) : 0;
     let monto = cuotas + estimado;
     let fuente = 'estimado';
@@ -368,6 +365,17 @@ export function pagosEsperadosTarjeta(tarjeta, datos, hoy = diaBogota(), fin = n
           fuente = 'extracto';
         }
       }
+    }
+    // Tope de lo que se debe hoy: un ciclo ya pagado no lo consume (su pago ya bajó el saldo); con
+    // extracto, solo lo que falta del mínimo.
+    if (fuente !== 'pagado' && topeCuotas !== Infinity) {
+      const cobradas = Math.min(cuotas, topeCuotas, fuente === 'extracto' ? monto : Infinity);
+      if (fuente === 'estimado') {
+        cuotas = cobradas;
+        monto = cuotas + estimado;
+      }
+      topeCuotas -= cobradas;
+      if (topeCuotas <= 0) quedan = false;
     }
     if (fuente === 'estimado') resto = Math.max(0, resto + Math.round(resto * i) - estimado);
     else resto = Math.max(0, resto - Math.max(0, monto - cuotas));
@@ -403,10 +411,9 @@ export function minimoTarjeta(tarjeta, datos, hoy = diaBogota()) {
   if (esperado.monto > 0) return esperado.monto;
   // Este límite no cobra nada (la cuota de una compra nueva se factura en el próximo corte): el
   // mínimo del mes es el siguiente pago esperado, no un 5 % del saldo.
-  if (esperado.fuente !== 'pagado') {
-    const siguiente = pagosEsperadosTarjeta(tarjeta, datos, hoy).find((p) => p.monto > 0);
-    if (siguiente) return siguiente.monto;
-  }
+  // También si el extracto de este ciclo ya se pagó: la carga del mes es la próxima cuota.
+  const siguiente = pagosEsperadosTarjeta(tarjeta, datos, hoy).find((p) => p.monto > 0);
+  if (siguiente) return siguiente.monto;
   const saldo = Math.max(0, saldoTarjeta(tarjeta, movimientosHasta(datos.transactions || [], hoy)));
   return pagoMinimoEstimado(saldo, tarjeta.tasaEA || 0);
 }
