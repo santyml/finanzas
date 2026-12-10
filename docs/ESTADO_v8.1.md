@@ -46,7 +46,7 @@ Los revisores miraron cómo encajan las funciones entre sí. Los hallazgos y su 
 
 ## 2. Hallazgos de la revisión transversal y su estado
 
-Leyenda: ✅ arreglado y con prueba · 🟡 arreglado a medias o con un supuesto · ⏳ pendiente
+Leyenda: ✅ arreglado y con prueba · 🟡 arreglado a medias o con un supuesto
 
 ### Importación de punta a punta (grupo `fix-importacion-integral`)
 
@@ -72,7 +72,7 @@ Leyenda: ✅ arreglado y con prueba · 🟡 arreglado a medias o con un supuesto
 | C4 | Duplicar un movimiento copiaba los enlaces de causación | ✅ |
 | C5 | El pago proyectado ignoraba las cuotas reales | ✅ `pagoEsperadoCiclo` / `pagosEsperadosTarjeta` en proyección, formulario de pago y Próximos pagos |
 | C6 | Tarjeta sin tasa: `RangeError` | ✅ |
-| C7 | Compras viejas con `cuotasPagadas` inflado por la versión anterior | 🟡 No se puede distinguir de lo que marcó el usuario |
+| C7 | Compras viejas con `cuotasPagadas` inflado por la versión anterior | ✅ Tarjetas avisa cuando una compra tiene más cuotas marcadas como pagadas que las facturadas (`cuotasAdelantadas`) y ofrece dejar solo las facturadas; la decisión es del usuario |
 | C8 | Si se edita el monto de una compra, los intereses ya causados conservan el valor anterior | ✅ Decidido: se recalculan con la tabla nueva (`sincronizarDiferidas`) |
 | C9 | `flujoCaja` en `deudas.js` sigue usando `cuotasPagadas` | ✅ Usa `cuotasCausadas`; la sección pasa a llamarse "Compromisos por mes" |
 
@@ -168,28 +168,74 @@ Aplicado:
   - "Abonos a metas" en Patrimonio.
   - Gasto sin categoría: "Otros" en todas las pantallas (`categoriaDe`).
 
-Pendiente (más grande, para la próxima cuota):
-1. **Préstamos de Amortización** (`datos.prestamos`): son un sistema aparte de "Otras deudas" (`datos.deudas`) y no entran en Patrimonio ni en Carga de deuda. Hay que unificarlos.
-2. **Deduplicación Gmail ↔ CSV asimétrica:** Gmail no usa `tiposEquivalentes` ni la misma tolerancia de comercio que el CSV. Un retiro importado primero por CSV y luego por correo se cuenta dos veces.
-3. **Intereses de causación frente a los intereses del extracto, el correo o el CSV:** se suman los dos. Al registrar los intereses reales de un corte hay que descartar los estimados de ese corte.
-4. **Borrar un bolsillo o una meta con saldo** hace desaparecer ese dinero del patrimonio. Hay que bloquearlo o devolver el saldo a la cuenta.
-5. **Restaurar un respaldo** pierde los movimientos de Gmail sincronizados después de él (el servidor ya no los reenvía). Restaurar durante una sincronización también pierde datos.
-6. **"Dividir"** copia `conciliarCon` y crea la diferida con el monto parcial.
-7. **Export CSV / Power BI** sin `nota`, `referencia`, destino del traslado ni `deuda_id`. Además faltan las tablas de bolsillos, metas e inversiones.
-8. **Sincronización:** un ítem inválido se pierde sin quedar para revisión.
-9. **"Compromisos por mes":** la fila del mes actual usa el promedio y no `ingresoEsperadoDelMes`, y vuelve a contar los fijos ya pagados.
-10. **Dos reportes del mismo mes** ("Reportes mensuales" y "Resumen del mes"); `aiHtml` y `stats` son código muerto.
-11. **Filtros que reimplementan `cuenta()`** en Historial y Análisis, y sumas sin `aEntero`.
+Los once pendientes que quedaron de esta ronda se resolvieron en la ronda 5 (sección 4).
 
-## 4. Qué sigue
+## 4. Ronda 5: pendientes cerrados y auditoría hasta cerrar
 
-1. **Probar la importación con extractos reales** de cada banco (Nu, Davivienda, Falabella, Bancolombia TC y Nequi). Hasta ahora solo se probó con archivos sintéticos en `tests/fixtures/bancos-sinteticos/`.
-2. **Probar a mano en el navegador** con datos reales: "Puedes gastar hoy", imprimir el resumen del mes y el orden de Inicio.
-3. **Publicar v8.1.0:** la versión y el `CHANGELOG` ya están. Falta unir `integracion-v8.1` a `main` y, cuando se decida, hacer push.
-4. **Limpiar:** la carpeta `.claude/` tiene las copias de trabajo (worktrees) de los agentes y las ramas `worktree-agent-*` y `fix-*`. Borrarlas o agregar `.claude/` al `.gitignore`.
-5. **Pendiente conocido:** C7 (🟡), compras viejas con `cuotasPagadas` inflado; no se puede distinguir de lo que marcó el usuario.
+Cada arreglo tiene una prueba que falla con el código anterior. Las decisiones de producto ambiguas se tomaron por el lado más conservador con el dinero y están en `docs/DECISIONES.md`.
 
-## 5. Ramas
+### Los once pendientes de la ronda 4
+1. **Préstamos de Amortización unificados con Otras deudas** (`deudasDelUsuario`): entran en Patrimonio, Carga de deuda, el simulador, Compromisos y el flujo de caja con el mismo saldo. "+1 cuota" registra el interés (gasto) y el capital (`pago_deuda`) desde la cuenta elegida, o solo marca la cuota si el banco ya la registró (`pagarCuotaPrestamo`). Deudas y préstamos guardan su fecha de alta y las fechas de cada cuota, así la serie de patrimonio no cambia hacia atrás.
+2. **Deduplicación simétrica** (`tiposCompatibles`): correo y extracto usan la misma regla en los dos sentidos. Un traslado y el débito del extracto son el mismo evento; una compra con tarjeta de crédito y un débito de cuenta nunca. Si el extracto llegó primero como débito y luego llega el correo del pago de tarjeta o del retiro, el movimiento toma el tipo preciso.
+3. **Intereses estimados frente a cobrados** (`cubrirInteresesEstimados`): el interés real del banco cubre los estimados de su corte (±7 días); no se suman.
+4. **Bolsillo, meta o CDT con saldo** no se borran (`saldoAntesDeEliminar`). Tampoco una cuenta con saldo y movimientos, una deuda con abonos y saldo, ni una tarjeta que todavía debe.
+5. **Restaurar un respaldo** conserva lo sincronizado después de él: mensajes, movimientos, partes divididas, compras a cuotas con sus intereses y el cursor de sincronización. La confirmación se pide antes de preparar la copia.
+6. **Dividir:** las partes nuevas no copian `conciliarCon`; la compra a cuotas conserva el total (`montoDeCompra`); vincular o descartar el original descarta sus partes pendientes.
+7. **Exportar CSV / Power BI:** nota, referencia, cuenta destino, recurso, deuda, cuotas `k/N` y las tablas de bolsillos, metas e inversiones (ver `docs/EXPORT_POWERBI.md`). Reimportar ese CSV devuelve cada fila a su cuenta, tarjeta, bolsillo o deuda, y cada compra a cuotas a su plan.
+8. **Sincronización:** un ítem inválido queda en "No reconocidos" para revisarlo.
+9. **Compromisos por mes:** el mes en curso usa el ingreso esperado y los fijos cobrados y por venir; las cuotas caen en el mes en que vencen; una deuda deja de repetirse al saldarse.
+10. **Un solo reporte por mes:** "Reportes mensuales" muestra el análisis local en vivo; se quitaron `aiHtml` y `stats`.
+11. **Historial y Análisis usan `cuenta()`**, `TIPOS_GASTO` y `aEntero`.
+
+Además: **C7** (aviso de cuotas adelantadas) y **Cobrar un CDT vencido** (`cobrarCdt`: el capital y los aportes vuelven a la cuenta como traslado y solo el rendimiento neto es ingreso).
+
+### Auditorías
+Se hicieron tres auditorías de solo lectura (pantallas y cifras, flujos de datos, funcionalidad de cada pestaña) con agentes de Claude, y una segunda opinión con modelos externos sobre una copia del código sin datos reales. Lo de impacto medio o alto que encontraron quedó arreglado con su prueba. Entre otras cosas:
+- **Importación:**
+  - Las filas de Excel sin las celdas vacías del final ya no se pierden.
+  - "Abono" y "Retiro" en un extracto se leen por su signo.
+  - Dos filas iguales con un solo registro previo importan una.
+  - CSV en Windows-1252.
+  - La cuota `k/N` se conserva al confirmar desde Pendientes.
+- **Correos de otros bancos:**
+  - Fechas `AAAA-MM-DD`.
+  - Una cuota `3/12` no se lee como fecha.
+  - El pie de seguridad no anula la alerta.
+  - "Enseñar a la app" funciona con cualquier banco.
+- **Tarjetas:**
+  - Un pago con fecha futura no cubre el extracto todavía.
+  - Un abono parcial baja lo que falta del mínimo.
+  - Guardar el mismo extracto lo corrige en vez de duplicarlo.
+  - El saldo a favor es un activo.
+  - Corte y límite del formulario son del mismo ciclo.
+- **Proyección:**
+  - Ingreso fijo y nómina detectada se cuentan una vez.
+  - Un traslado futuro a un bolsillo no es un pago.
+  - Un cobro recurrente ya registrado a futuro no se duplica.
+  - Una suscripción sin cobros en tres meses deja de proyectarse.
+  - "Puedes gastar hoy" reparte la caja en 30 días.
+- **Formularios:**
+  - Editar un gasto permite elegir cuenta o tarjeta (nunca ambas).
+  - Fijos y plantillas no cargan ingresos a tarjetas.
+  - Las validaciones avisan qué falta.
+  - "Aceptar todos" deja en Pendientes los pagos de tarjeta sin cuenta.
+- **Inicio:** el titular habla del cierre estimado, la misma cifra que la proyección del mes.
+
+### Validación con extractos reales
+La importación se probó en local con los extractos reales del usuario. Esos archivos y lo que se deriva de ellos no están en el repositorio ni en `tests/fixtures`. Resultados:
+- Cada archivo se lee sin errores, con el banco detectado y las fechas dentro del periodo.
+- Los cargos cuadran con el resumen del banco al peso. Los abonos difieren solo en las fracciones de peso de las filas de intereses que se explican abajo.
+- Reimportar no agrega filas.
+
+El extracto trimestral de ahorros de Bancolombia trae filas de intereses de fracciones de peso. Al redondear a pesos enteros quedan en 0 y no se importan; es el comportamiento esperado. Las fallas encontradas se corrigieron con pruebas sobre archivos sintéticos que imitan el formato.
+
+## 5. Qué sigue
+
+1. **Probar la importación con extractos reales de otros bancos** (Nu, Davivienda, Falabella, Bancolombia TC, Nequi): por ahora solo hay archivos sintéticos de ellos en `tests/fixtures/bancos-sinteticos/`.
+2. **Publicar v8.1.0:** falta unir `integracion-v8.1` a `main` y, cuando se decida, hacer push.
+3. **Limpiar** la carpeta `.claude/` (copias de trabajo de los agentes) y las ramas `worktree-agent-*` y `fix-*`.
+
+## 6. Ramas
 
 - `integracion-v8.1`: todo lo anterior unido (esta rama).
 - Ronda 1: `worktree-agent-*` (13 ramas, ya unidas).

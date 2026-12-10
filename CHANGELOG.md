@@ -3,6 +3,45 @@
 ## 8.1.0
 Las funciones nuevas de la v8.1 (ver `docs/ESTADO_v8.1.md`) y una sola fuente para cada cifra.
 
+### Pendientes cerrados y auditoría (ronda 5)
+- **Préstamos de Amortización** entran en Patrimonio, Carga de deuda, el simulador y el flujo de caja. "+1 cuota" registra el pago desde una cuenta: el interés es gasto y el capital baja la deuda.
+- **Sin duplicados entre correo y extracto** en ningún orden. Un débito del extracto toma el tipo preciso (pago de tarjeta, retiro) cuando llega su correo.
+- **Intereses:** el interés real del banco reemplaza al estimado de ese corte. Guardar dos veces el mismo extracto lo corrige, sin duplicar.
+- **No se pierde dinero al borrar o cerrar:**
+  - Bolsillos, metas, CDT y cuentas con saldo no se borran.
+  - Una tarjeta que debe no se cierra.
+  - Una deuda con abonos y saldo no se elimina.
+  - En el historial, "eliminar" un movimiento del banco lo descarta.
+- **Restaurar un respaldo** conserva lo sincronizado después (mensajes, movimientos, cuotas, cursor) y no revive lo descartado.
+- **Cobrar un CDT vencido:** el capital vuelve a la cuenta y solo el rendimiento es ingreso.
+- **Importar extractos:**
+  - Filas de Excel sin celdas finales.
+  - Archivos en Windows-1252.
+  - "Abono" y "Retiro" se leen por su signo.
+  - La cuota `k/N` se conserva.
+  - Exportar y reimportar devuelve cada fila a su cuenta, tarjeta, bolsillo, deuda y plan de cuotas.
+- **Correos de otros bancos:**
+  - Fechas `AAAA-MM-DD`.
+  - Las cuotas no se leen como fecha.
+  - "Enseñar a la app" vale para cualquier banco.
+- **Tarjetas:**
+  - Un pago futuro no cubre el extracto aún.
+  - Un abono parcial baja lo que falta del mínimo.
+  - El saldo a favor suma al patrimonio.
+- **Proyección y "Puedes gastar hoy":**
+  - Ingreso fijo y nómina detectada se cuentan una vez.
+  - Los traslados a bolsillos no son pagos.
+  - Las suscripciones canceladas dejan de proyectarse.
+  - La caja se reparte en 30 días.
+  - En Compromisos por mes, las cuotas caen en su mes de pago.
+- **Formularios:**
+  - Editar un gasto permite elegir cuenta o tarjeta.
+  - Unificar una categoría mueve también presupuesto, fijos y plantillas.
+  - Las validaciones dicen qué falta.
+  - "Revisar" abre Pendientes.
+- **Inicio:** el titular habla del cierre estimado, igual que la proyección del mes.
+- Decisiones de producto en `docs/DECISIONES.md`.
+
 ### Inicio responde "¿cuánto puedo gastar hoy?"
 - **La portada muestra "Puedes gastar hoy"** como cifra principal; el disponible (cuentas, efectivo y bolsillos) queda debajo.
 - **Una sola fuente, `cuantoPuedoGastar`** (`js/domain/gastoHoy.js`): el menor entre el **plan** (presupuestos o ingreso promedio menos la meta de ahorro, lo gastado y los cobros fijos y recurrentes que faltan este mes) y la **caja** (lo que puedes gastar cada día de los próximos 30 sin quedar en negativo, con los mismos eventos del flujo de caja). Nunca es negativo.
