@@ -562,3 +562,42 @@ test('cuota de préstamo pagada desde una cuenta: baja la cuenta, el interés es
   // Antes de su alta, el préstamo no existía.
   assert.equal(patrimonio(datos, { corte: '2026-09-30' }).pasivos, 0);
 });
+
+test('editar un gasto de tarjeta a una cuenta: baja la cuenta, no la tarjeta, y se va su plan', async () => {
+  const { cambiarMedioDePago } = await import('../../js/domain/causacion.js');
+  const { saldoCuenta } = await import('../../js/domain/movimientos.js');
+  const { saldoTarjeta } = await import('../../js/domain/tarjetas.js');
+  const mov = {
+    id: 'g',
+    type: 'expense',
+    amount: 120000,
+    date: '2026-12-01',
+    tarjetaId: 'c',
+    accountId: null,
+    method: 'Crédito',
+    estado: 'confirmado',
+  };
+  const datos = {
+    accounts: [{ id: 'a', name: 'Ahorros', startBalance: 500000 }],
+    tarjetas: [{ id: 'c', alias: 'Visa', saldoInicial: 0 }],
+    transactions: [
+      mov,
+      {
+        id: 'i',
+        type: 'interes',
+        amount: 3000,
+        date: '2026-12-20',
+        tarjetaId: 'c',
+        diferidaId: 'd',
+        estado: 'confirmado',
+      },
+    ],
+    comprasDiferidas: [{ id: 'd', movimientoId: 'g', tarjetaId: 'c' }],
+  };
+  cambiarMedioDePago(datos, mov, { accountId: 'a' });
+  assert.equal(mov.tarjetaId, undefined);
+  assert.equal(saldoCuenta(datos.accounts[0], datos.transactions), 380000);
+  assert.equal(saldoTarjeta(datos.tarjetas[0], datos.transactions), 0);
+  assert.equal(datos.comprasDiferidas.length, 0);
+  assert.throws(() => cambiarMedioDePago(datos, { type: 'income' }, { tarjetaId: 'c' }));
+});

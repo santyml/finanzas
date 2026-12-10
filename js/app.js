@@ -10,7 +10,7 @@ import { saldoMeta, planesMetas, textoPlan, valorAlVencimientoCdt, cobrarCdt } f
 import { proyeccionCdt } from './domain/deudas.js';
 import { diaBogota, plural } from './domain/fechas.js';
 import { sincronizarCiclos } from './domain/tarjetas.js';
-import { quitarDiferidasDe, sincronizarDiferidas, cubrirInteresesEstimados } from './domain/causacion.js';
+import { quitarDiferidasDe, sincronizarDiferidas, cubrirInteresesEstimados, cambiarMedioDePago } from './domain/causacion.js';
 import { limpiarConciliaciones } from './services/conciliacion.js';
 import { cargar, guardar as guardarDb } from './db.js';
 import { migrar } from './services/migraciones.js';
@@ -473,7 +473,10 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
         const catOptions = todasCats.map(c=>`<option value="${escapeAttr(c)}" ${t.category===c?'selected':''}>${escapeAttr(c)}</option>`).join('') +
           `<option value="${VALOR_OTRA}" ${!enLista?'selected':''}>Otra categoría (escribir…)</option>`;
         const esPersona = esTransferenciaPersona(t);
-        const accOptions = '<option value="">Sin cuenta asociada</option>' + data.accounts.map(a=>`<option value="${escapeAttr(a.id)}" ${t.accountId===a.id?'selected':''}>${escapeAttr(a.name)}</option>`).join('');
+        // Un gasto puede ir a una cuenta o a una tarjeta abierta (no a ambas); un ingreso, solo a una cuenta.
+        const tarjetasAbiertas = t.type==='expense' ? (data.tarjetas||[]).filter(c=>c.estado!=='cerrada' || c.id===t.tarjetaId) : [];
+        const accOptions = '<option value="">Sin cuenta asociada</option>' + data.accounts.map(a=>`<option value="${escapeAttr(a.id)}" ${!t.tarjetaId && t.accountId===a.id?'selected':''}>${escapeAttr(a.name)}</option>`).join('')
+          + tarjetasAbiertas.map(c=>`<option value="tarjeta:${escapeAttr(c.id)}" ${t.tarjetaId===c.id?'selected':''}>Tarjeta ${escapeAttr(c.alias)}</option>`).join('');
         fieldsEl.innerHTML = `
           <div class="modal-field"><label>Monto (COP)</label><input type="number" id="editTxAmount" value="${escapeAttr(t.amount)}" min="0" step="1000"></div>
           <div class="modal-field"><label>Categoría</label>
@@ -485,7 +488,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
           <div class="modal-field"><label>Comercio o concepto (ej. Empanadas)</label><input type="text" id="editTxComercio" value="${escapeAttr(t.comercio||'')}" autocomplete="off"></div>
           <label class="campo-check"><input type="checkbox" id="editTxRecordar" ${esPersona?'':'checked'}> Recordar categoría para este comercio</label>
           <div class="modal-field"><label for="editTxEtiquetas">Etiquetas (opcional, separadas por coma)</label><input type="text" id="editTxEtiquetas" value="${escapeAttr(textoEtiquetas(t))}" placeholder="Ej. viaje, Cartagena" autocomplete="off" list="editTxEtiquetasLista"><datalist id="editTxEtiquetasLista">${etiquetasDisponibles(data.transactions).map(e=>`<option value="${escapeAttr(e)}"></option>`).join('')}</datalist></div>
-          <div class="modal-field"><label>Cuenta</label><select id="editTxAccount">${accOptions}</select></div>
+          <div class="modal-field"><label>${tarjetasAbiertas.length ? 'Cuenta o tarjeta' : 'Cuenta'}</label><select id="editTxAccount">${accOptions}</select></div>
           <div class="modal-field"><label>Fecha</label><input type="date" id="editTxDate" value="${escapeAttr(t.date)}"></div>
           <div class="modal-field"><label>Nota</label><textarea id="editTxNote">${escapeAttr(t.note||'')}</textarea></div>`;
         const selEdit = document.getElementById('editTxCategorySelect');
@@ -602,7 +605,8 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
         const recordar = document.getElementById('editTxRecordar')?.checked !== false;
         if(recordar && categoriaNueva!==t.category && t.comercio) data.reglas = aprender(data.reglas, t.comercio, categoriaNueva);
         t.category = categoriaNueva;
-        t.accountId = document.getElementById('editTxAccount').value || null;
+        const medio = document.getElementById('editTxAccount').value;
+        cambiarMedioDePago(data, t, medio.startsWith('tarjeta:') ? { tarjetaId: medio.slice(8) } : { accountId: medio || null });
         const etiquetasNuevas = parsearEtiquetas(document.getElementById('editTxEtiquetas')?.value ?? '');
         if(etiquetasNuevas.length) t.etiquetas = etiquetasNuevas; else delete t.etiquetas;
       } else if(t.transferencia_id){

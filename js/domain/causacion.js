@@ -281,3 +281,27 @@ export function cubrirInteresesEstimados(datos) {
   }
   return cambios;
 }
+
+/**
+ * Cambia con qué se pagó un movimiento: una cuenta o una tarjeta, nunca ambas (con las dos, la
+ * tarjeta ganaría y la cuenta nunca bajaría). Si deja la tarjeta, su plan de cuotas y los
+ * intereses que causó se quitan; si cambia de tarjeta, el plan la sigue. Muta `datos`.
+ * @param {{accountId?:string|null, tarjetaId?:string|null}} medio
+ */
+export function cambiarMedioDePago(datos, mov, { accountId = null, tarjetaId = null }) {
+  if (tarjetaId) {
+    if (mov.type !== 'expense') throw new Error('Solo un gasto se puede cargar a una tarjeta');
+    mov.tarjetaId = tarjetaId;
+    mov.accountId = null;
+    mov.method = 'Crédito';
+    for (const c of datos.comprasDiferidas || []) if (c.movimientoId === mov.id) c.tarjetaId = tarjetaId;
+    return mov;
+  }
+  if (mov.tarjetaId) {
+    quitarDiferidasDe(datos, mov.id);
+    delete mov.tarjetaId;
+    if (mov.method === 'Crédito') mov.method = '';
+  }
+  mov.accountId = accountId || null;
+  return mov;
+}
