@@ -755,3 +755,54 @@ test('CDT cobrado cuyo retiro se borró vuelve a estar por cobrar', async () => 
   assert.equal(revisarCobrosCdt(datos), 1);
   assert.equal(inv.cobrado, undefined);
 });
+
+test('mover una compra a cuotas a otra tarjeta: la deuda y sus intereses pasan completos', async () => {
+  const { cambiarMedioDePago } = await import('../../js/domain/causacion.js');
+  const { saldoTarjeta } = await import('../../js/domain/tarjetas.js');
+  const mov = {
+    id: 'g',
+    type: 'expense',
+    amount: 100000,
+    date: '2026-10-01',
+    tarjetaId: 'A',
+    estado: 'confirmado',
+    esCuota: true,
+  };
+  const datos = {
+    tarjetas: [
+      { id: 'A', tasaEA: 30, saldoInicial: 0 },
+      { id: 'B', tasaEA: 30, saldoInicial: 0 },
+    ],
+    comprasDiferidas: [
+      {
+        id: 'd',
+        movimientoId: 'g',
+        tarjetaId: 'A',
+        montoOriginal: 100000,
+        nCuotas: 6,
+        tasaEA: 30,
+        cuotasPagadas: 0,
+        cuotasCausadas: 1,
+        mesInicio: '2026-10',
+        fechaCompra: '2026-10-01',
+      },
+    ],
+    transactions: [
+      mov,
+      {
+        id: 'i',
+        type: 'interes',
+        amount: 1000,
+        date: '2026-10-15',
+        tarjetaId: 'A',
+        diferidaId: 'd',
+        estado: 'confirmado',
+      },
+    ],
+  };
+  const total = saldoTarjeta(datos.tarjetas[0], datos.transactions);
+  cambiarMedioDePago(datos, mov, { tarjetaId: 'B' });
+  assert.equal(saldoTarjeta(datos.tarjetas[0], datos.transactions), 0);
+  assert.equal(saldoTarjeta(datos.tarjetas[1], datos.transactions) > 100000, true);
+  assert.ok(total > 100000);
+});

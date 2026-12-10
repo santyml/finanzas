@@ -294,7 +294,15 @@ export function cambiarMedioDePago(datos, mov, { accountId = null, tarjetaId = n
     mov.tarjetaId = tarjetaId;
     mov.accountId = null;
     mov.method = 'Crédito';
-    for (const c of datos.comprasDiferidas || []) if (c.movimientoId === mov.id) c.tarjetaId = tarjetaId;
+    // El plan, su tasa y los intereses que ya causó pasan a la tarjeta nueva.
+    const nueva = (datos.tarjetas || []).find((t) => t.id === tarjetaId);
+    for (const c of datos.comprasDiferidas || []) {
+      if (c.movimientoId !== mov.id) continue;
+      c.tarjetaId = tarjetaId;
+      if (nueva && Number.isFinite(Number(nueva.tasaEA))) c.tasaEA = Number(nueva.tasaEA);
+      for (const t of datos.transactions || []) if (t.diferidaId === c.id) t.tarjetaId = tarjetaId;
+      recalcularIntereses(datos, c);
+    }
     return mov;
   }
   if (mov.tarjetaId) {
