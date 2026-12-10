@@ -1,7 +1,7 @@
 # Hoja de ruta
 
 ## Qué sigue (Pendiente)
-- [ ] **Gestión visual de reglas aprendidas** (ver, editar o borrar reglas `comercio → categoría` y reglas de parser aprendidas desde la app).
+- [x] **Gestión visual de reglas aprendidas** (ver, editar o borrar reglas `comercio → categoría` y reglas de parser aprendidas desde la app).
 - [ ] **Etiquetas o subcategorías múltiples** por movimiento (además de la categoría principal).
 - [ ] **Soporte `.xlsx` para tarjetas de crédito y otros bancos** además de Bancolombia ahorros/corriente (detectando columnas de extractos de Nu, Davivienda, Falabella, etc.).
 - [ ] **Causación automática de intereses y avance automático de cuotas con extractos**.

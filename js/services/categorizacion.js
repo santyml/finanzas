@@ -47,3 +47,73 @@ export function aprender(reglas, comercio, categoria) {
     { comercioNormalizado, categoria, origen: 'usuario' },
   ];
 }
+
+/* --- Gestión visual de reglas aprendidas --- */
+
+/** Texto para comparar en búsquedas: minúsculas y sin tildes. */
+function paraBuscar(texto) {
+  return String(texto ?? '')
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+/**
+ * Reglas comercio → categoría que coinciden con la búsqueda (por comercio o categoría),
+ * ordenadas alfabéticamente por comercio. No muta la entrada.
+ * @param {Array<{comercioNormalizado:string,categoria:string}>} reglas
+ * @param {string} [busqueda]
+ */
+export function filtrarReglas(reglas = [], busqueda = '') {
+  const q = paraBuscar(busqueda);
+  return reglas
+    .filter((r) => !q || paraBuscar(`${r.comercioNormalizado} ${r.categoria}`).includes(q))
+    .sort((a, b) => a.comercioNormalizado.localeCompare(b.comercioNormalizado, 'es'));
+}
+
+/**
+ * Edita una regla: cambia su categoría y, si se da, el nombre del comercio. Si el comercio nuevo
+ * ya tenía regla, esta la reemplaza (no quedan duplicados). No muta la entrada.
+ */
+export function editarRegla(reglas, comercioNormalizado, { comercio, categoria } = {}) {
+  const actual = reglas.find((r) => r.comercioNormalizado === comercioNormalizado);
+  if (!actual) throw new Error('La regla ya no existe');
+  const nuevaClave = comercio == null ? comercioNormalizado : normalizarComercio(comercio);
+  if (!nuevaClave) throw new Error('Escribe el nombre del comercio');
+  const nuevaCategoria = String(categoria ?? actual.categoria).trim();
+  if (!nuevaCategoria) throw new Error('Elige una categoría');
+  return [
+    ...reglas.filter(
+      (r) => r.comercioNormalizado !== comercioNormalizado && r.comercioNormalizado !== nuevaClave,
+    ),
+    { ...actual, comercioNormalizado: nuevaClave, categoria: nuevaCategoria },
+  ];
+}
+
+/** Quita la regla del comercio indicado. */
+export function borrarRegla(reglas, comercioNormalizado) {
+  return reglas.filter((r) => r.comercioNormalizado !== comercioNormalizado);
+}
+
+/**
+ * Reglas de parser ("Enseñar a la app") que coinciden con la búsqueda por tipo o patrón.
+ * @param {Array<{id:string,tipo:string,regex:string}>} reglasParser
+ * @param {string} [busqueda]
+ */
+export function filtrarReglasParser(reglasParser = [], busqueda = '') {
+  const q = paraBuscar(busqueda);
+  return reglasParser.filter((r) => !q || paraBuscar(`${r.tipo} ${r.regex}`).includes(q));
+}
+
+/** Cambia el tipo de movimiento que produce una regla de parser. */
+export function editarTipoReglaParser(reglasParser, id, tipo) {
+  if (!tipo) throw new Error('Elige un tipo de movimiento');
+  if (!reglasParser.some((r) => r.id === id)) throw new Error('La regla ya no existe');
+  return reglasParser.map((r) => (r.id === id ? { ...r, tipo } : r));
+}
+
+/** Quita la regla de parser con ese id. */
+export function borrarReglaParser(reglasParser, id) {
+  return reglasParser.filter((r) => r.id !== id);
+}

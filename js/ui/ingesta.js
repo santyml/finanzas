@@ -21,7 +21,7 @@ import { crearRegistro } from '../parsers/registry.js';
 import { analizarVariosCsv, importarFilasCsv, plantillaCsvMovimientos } from '../services/importarCsv.js';
 import { esXlsx, xlsxACsv } from '../services/importarXlsx.js';
 
-const TIPOS_PARSER = [
+export const TIPOS_PARSER = [
   ['compra_debito', 'Compra con débito'],
   ['compra_credito', 'Compra con tarjeta de crédito'],
   ['pago_servicio', 'Pago de servicio'],
