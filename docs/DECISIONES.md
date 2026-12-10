@@ -28,3 +28,4 @@ Decisiones tomadas sin consultar porque la respuesta no era obvia. En cada una s
 22. **Extracto de tarjeta sin tarjeta elegida.** No se importa a una cuenta: se pide la tarjeta (o crearla). Cargado a la cuenta, bajaría un saldo con compras a crédito.
 23. **Otra pestaña guardó.** La pestaña vieja deja de guardar hasta recargar, y lo avisa. Lo hecho en ella después del conflicto no se guarda.
 24. **Un cobro real y varios fijos del mismo comercio.** El cobro cubre solo el fijo de monto más parecido; los demás siguen esperándose.
+25. **Un fijo pagado con otro texto.** Un movimiento con el mismo monto exacto, en la misma cuenta o tarjeta del fijo y a 3 días o menos de su fecha, cubre el fijo aunque el comercio no coincida (el arriendo pagado "a JUAN PEREZ"). Así no se genera un pendiente que se confirmaría como un segundo gasto. Si el fijo no dice con qué se paga, solo cuenta el comercio.

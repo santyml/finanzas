@@ -7,7 +7,7 @@
  */
 
 import { aEntero } from './money.js';
-import { diaBogota, diaDelMes } from './fechas.js';
+import { diaBogota, diaDelMes, diasEntre } from './fechas.js';
 import { cuenta, TIPOS_GASTO } from './movimientos.js';
 import { normalizarComercio } from './categorias.js';
 
@@ -81,7 +81,17 @@ export function cobrosDelFijo(transacciones, fijo, mes, fijos = null) {
     const nombres = new Set([normalizarComercio(f.nombre), normalizarComercio(f.comercio)]);
     nombres.delete('');
     const esDelTipo = f.tipo === 'income' ? t.type === 'income' : TIPOS_GASTO.has(t.type);
-    return esDelTipo && nombres.has(normalizarComercio(t.comercio || t.note)) && mismoMedio(t, f);
+    if (!esDelTipo) return false;
+    if (nombres.has(normalizarComercio(t.comercio || t.note)) && mismoMedio(t, f)) return true;
+    // Con otro texto (el arriendo pagado por transferencia "a JUAN PEREZ"): el mismo monto exacto,
+    // con el mismo medio de pago (los dos lo dicen) y a 3 días o menos de su fecha.
+    const medio = (x) => (x.tarjetaId ? `t:${x.tarjetaId}` : x.accountId ? `a:${x.accountId}` : null);
+    return (
+      !!medio(f) &&
+      medio(f) === medio(t) &&
+      aEntero(t.amount) === aEntero(f.monto) &&
+      Math.abs(diasEntre(String(t.date).slice(0, 10), diaEfectivoDelMes(mes, f.diaMes))) <= 3
+    );
   };
   // Con la lista de fijos, un cobro real que encaja con varios (internet y celular "Claro" en la
   // misma cuenta) es de uno solo: el de monto más parecido.

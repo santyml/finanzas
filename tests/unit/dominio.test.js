@@ -1101,3 +1101,32 @@ test('+1 cuota de un préstamo: capital e interés comparten pagoId', async () =
   assert.equal(ids.size, 1);
   assert.ok([...ids][0]);
 });
+
+test('fijo: un pago con otro texto, mismo monto y cuenta, días antes, ya lo cubre', async () => {
+  const { estadoFijoEnMes } = await import('../../js/domain/fijos.js');
+  const fijo = {
+    id: 'f',
+    nombre: 'Arriendo',
+    tipo: 'expense',
+    monto: 1500000,
+    diaMes: 5,
+    accountId: 'a',
+    activo: true,
+  };
+  const tx = [
+    {
+      id: 't',
+      type: 'expense',
+      amount: 1500000,
+      date: '2026-12-03',
+      accountId: 'a',
+      comercio: 'JUAN PEREZ',
+      estado: 'confirmado',
+    },
+  ];
+  assert.equal(estadoFijoEnMes(tx, fijo, '2026-12').registrado, true);
+  // Otro monto u otra cuenta no lo cubren.
+  assert.equal(estadoFijoEnMes([{ ...tx[0], amount: 1400000 }], fijo, '2026-12').registrado, false);
+  assert.equal(estadoFijoEnMes([{ ...tx[0], accountId: 'b' }], fijo, '2026-12').registrado, false);
+  assert.equal(estadoFijoEnMes([{ ...tx[0], date: '2026-12-20' }], fijo, '2026-12').registrado, false);
+});
