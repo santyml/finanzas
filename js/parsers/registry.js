@@ -1,6 +1,6 @@
 /** Registro de parsers: prueba los aplicables a la fuente y elige el de mayor confianza. */
 
-import { compilarPatrones, normalizarTexto } from './bancolombia/comun.js';
+import { compilarPatrones, normalizarTexto, mejor } from './bancolombia/comun.js';
 import { crearParserEmail } from './bancolombia/email.js';
 import { crearParserTexto } from './bancolombia/texto.js';
 import { crearParserOtrosBancos } from './bancos/otros.js';
@@ -13,7 +13,20 @@ import { crearParserOtrosBancos } from './bancos/otros.js';
 export function crearRegistro(definicion, reglasUsuario = [], alError) {
   // Las reglas del usuario van primero: en un empate de confianza prevalece lo que enseñó.
   const patrones = compilarPatrones([...reglasUsuario, ...definicion.patrones], alError);
-  const parsers = [crearParserEmail(patrones), crearParserTexto(patrones), crearParserOtrosBancos()];
+  // Lo que el usuario enseñó vale para cualquier banco y fuente (un correo de Nequi o Nu también),
+  // no solo dentro del lector de Bancolombia.
+  const propias = compilarPatrones(reglasUsuario, alError);
+  const parsers = [
+    crearParserEmail(patrones),
+    crearParserTexto(patrones),
+    crearParserOtrosBancos(),
+    {
+      id: 'reglas_usuario',
+      fuentes: ['gmail', 'manual'],
+      analizar: (texto, recibidoEn) =>
+        propias.length ? mejor(propias, normalizarTexto(texto), recibidoEn) : null,
+    },
+  ];
   const publicidad = (definicion.ignorar ?? []).map((r) => new RegExp(r, 'i'));
   return {
     /** ¿Es publicidad del banco? Se compara sin tildes. */

@@ -1316,3 +1316,14 @@ test('conciliar: un fijo descartado no recibe el correo real y la sugerencia se 
   assert.equal(limpiarConciliaciones(datos.transactions), 1);
   assert.equal(datos.transactions[1].conciliarCon, undefined);
 });
+
+test('enseñar a la app: una regla aprendida de un correo de Nequi reconoce ese correo por Gmail', async () => {
+  const { proponerRegla } = await import('../../js/services/ingesta.js');
+  const { crearRegistro } = await import('../../js/parsers/registry.js');
+  const texto = 'Nequi te cuenta: movimiento de salida por $23.500 hacia PANADERIA LA 14';
+  const sin = crearRegistro({ patrones: [] }, []);
+  assert.equal(sin.analizar(texto, { fuente: 'gmail' }), null);
+  const con = crearRegistro({ patrones: [] }, [proponerRegla(texto, 'compra_debito')]);
+  const r = con.analizar(texto, { fuente: 'gmail' });
+  assert.equal(r?.monto, 23500);
+});
