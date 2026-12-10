@@ -14,8 +14,16 @@ export const PERFILES_BANCO = [
     id: 'nu',
     nombre: 'Nu',
     tarjeta: true,
-    meta: /\b(nu colombia|nubank|nu financiera|cuenta nu|tarjeta nu)\b/,
+    meta: /\b(nu colombia|nubank|nu financiera|tarjeta nu)\b/,
+    excluir: /\bcuenta nu\b/,
     encabezados: [/\bmonto\b/, /\bcuotas?\b/, /\bfecha de (compra|transaccion)\b/],
+  },
+  {
+    id: 'nu_cuenta',
+    nombre: 'Cuenta Nu',
+    tarjeta: false,
+    meta: /\bcuenta nu\b/,
+    encabezados: [/\bmonto\b/, /\bfecha\b/, /\bsaldo\b/],
   },
   {
     id: 'davivienda',
@@ -28,8 +36,15 @@ export const PERFILES_BANCO = [
     id: 'falabella',
     nombre: 'Banco Falabella',
     tarjeta: true,
-    meta: /\bfalabella\b|\bcmr\b/,
+    meta: /\bcmr\b|\bfalabella\b.*\btarjeta\b|\btarjeta\b.*\bfalabella\b/,
     encabezados: [/\bcuotas?\b/, /\bvalor cuota\b/, /\bsaldo (pendiente|por pagar)\b/],
+  },
+  {
+    id: 'falabella_cuenta',
+    nombre: 'Banco Falabella',
+    tarjeta: false,
+    meta: /\bfalabella\b/,
+    encabezados: [],
   },
   {
     id: 'bancolombia_tc',
@@ -64,7 +79,7 @@ export function detectarBanco(encabezados = [], metadatos = '') {
   const cabecera = encabezados.map(normalizar);
   let mejor = null;
   for (const perfil of PERFILES_BANCO) {
-    let puntos = perfil.meta.test(meta) ? 3 : 0;
+    let puntos = perfil.meta.test(meta) && !perfil.excluir?.test(meta) ? 3 : 0;
     for (const patron of perfil.encabezados) if (cabecera.some((e) => patron.test(e))) puntos++;
     if (puntos >= 2 && (!mejor || puntos > mejor.puntos)) mejor = { puntos, perfil };
   }
