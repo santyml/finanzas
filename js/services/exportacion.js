@@ -24,6 +24,14 @@ export function aCsv(columnas, filas) {
   return lineas.join('\r\n');
 }
 
+function cuotasDe(t, diferidas = []) {
+  const n = Number(t.cuotaInfo?.nCuotas);
+  if (!t.esCuota || !n) return '';
+  const plan = diferidas.find((c) => c.movimientoId === t.id);
+  const k = Math.min(n, (Number(plan?.cuotasPagadas) || 0) + 1);
+  return `${k}/${n}`;
+}
+
 /** Tablas normalizadas. Sin texto de mensajes, tokens ni últimos 4 de cuentas. */
 export function tablasPowerBi(datos, hoy) {
   const tx = datos.transactions;
@@ -41,6 +49,8 @@ export function tablasPowerBi(datos, hoy) {
     comercio: t.comercio ?? '',
     origen: t.origen ?? 'manual',
     es_cuota: t.esCuota ? 1 : 0,
+    // "k/N": la cuota en curso de su plan. Al reimportar, el plan arranca con las k-1 facturadas.
+    cuotas: cuotasDe(t, datos.comprasDiferidas),
     etiquetas: etiquetasDe(t).join('; '),
     nota: t.note ?? '',
     referencia: t.referenciaBanco ?? '',

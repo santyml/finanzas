@@ -746,3 +746,41 @@ test('CSV de Excel en Windows-1252: los encabezados con tilde se leen', async ()
   assert.equal(analizarExtractoCsv(texto, { reglas: [] }, { accountId: 'a' }).filas.length, 1);
   assert.equal(decodificarTexto(Buffer.from('Débito')), 'Débito');
 });
+
+test('ida y vuelta: una compra a cuotas vuelve con su plan en la cuota en curso', async () => {
+  const { tablasPowerBi, archivosCsv } = await import('../../js/services/exportacion.js');
+  const original = {
+    accounts: [],
+    tarjetas: [{ id: 'c', alias: 'Visa', tasaEA: 30 }],
+    comprasDiferidas: [{ id: 'd', movimientoId: 'x', tarjetaId: 'c', nCuotas: 12, cuotasPagadas: 7 }],
+    transactions: [
+      {
+        id: 'x',
+        type: 'expense',
+        amount: 1200000,
+        date: '2026-04-02',
+        comercio: 'TV',
+        category: 'Hogar',
+        tarjetaId: 'c',
+        estado: 'confirmado',
+        esCuota: true,
+        cuotaInfo: { nCuotas: 12 },
+      },
+    ],
+  };
+  const csv = archivosCsv({ movimientos: tablasPowerBi(original, '2026-12-10').movimientos })[
+    'movimientos.csv'
+  ];
+  const destino = {
+    accounts: [],
+    tarjetas: [{ id: 'c', alias: 'Visa', tasaEA: 30 }],
+    comprasDiferidas: [],
+    transactions: [],
+    reglas: [],
+  };
+  const r = analizarExtractoCsv(csv, destino, { tarjetaId: 'c', invertirSigno: false });
+  let n = 0;
+  importarFilasCsv(r.filas, destino, { tarjetaId: 'c', nuevoId: () => `n${++n}` });
+  assert.equal(destino.comprasDiferidas[0].nCuotas, 12);
+  assert.equal(destino.comprasDiferidas[0].cuotasPagadas, 7);
+});
