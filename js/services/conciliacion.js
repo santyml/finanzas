@@ -1,6 +1,7 @@
 /** Conciliación: vincula un movimiento ingerido con uno que el usuario ya registró a mano. */
 
 import { diasEntre } from '../domain/fechas.js';
+import { aEntero } from '../domain/money.js';
 import { completarDesdeFuente, tiposCompatibles } from './deduplicacion.js';
 // Ciclo seguro: solo se usan declaraciones de función, en tiempo de ejecución.
 import { registrarDiferida } from './ingesta.js';
@@ -20,18 +21,41 @@ export function buscarCandidatoManual(mov, transacciones) {
   const reclamados = new Set(
     transacciones.filter((o) => o !== mov && o.conciliarCon).map((o) => o.conciliarCon),
   );
+  // Un abono a deuda (capital + interés, mismo pagoId) es un solo débito: lo representa su capital.
+  const grupos = new Map();
+  for (const t of transacciones)
+    if (t.pagoId && t.estado !== 'descartado')
+      grupos.set(t.pagoId, (grupos.get(t.pagoId) ?? 0) + aEntero(t.amount));
+  const montoDe = (t) =>
+    t.pagoId ? (t.type === 'pago_deuda' ? grupos.get(t.pagoId) : null) : aEntero(t.amount);
+  // Un traslado a mano tiene dos lados: el correo de la salida y el de la entrada pueden reclamarlo
+  // cada uno una vez (en `tipos` de cada lado).
+  const ladoDe = (t) => (t.type === 'transferencia' && mov.type === 'income' ? 'entrada' : 'salida');
+  const reclamadoPor = new Map();
+  for (const o of transacciones)
+    if (o !== mov && o.conciliarCon) {
+      const lado = o.type === 'income' ? 'entrada' : 'salida';
+      reclamadoPor.set(`${o.conciliarCon}:${lado}`, true);
+    }
   return (
-    transacciones.find(
-      (t) =>
+    transacciones.find((t) => {
+      const lado = ladoDe(t);
+      const yaTieneFuente = (t.fuentes ?? []).some(
+        (f) =>
+          (!entrantes.size || entrantes.has(f.fuente)) &&
+          (t.type !== 'transferencia' || (f.lado ?? 'salida') === lado),
+      );
+      return (
         (ORIGENES_PROPIOS.has(t.origen) || !t.origen) &&
-        !(t.fuentes ?? []).some((f) => !entrantes.size || entrantes.has(f.fuente)) &&
-        !reclamados.has(t.id) &&
+        !yaTieneFuente &&
+        !(t.type === 'transferencia' ? reclamadoPor.has(`${t.id}:${lado}`) : reclamados.has(t.id)) &&
         t.estado !== 'descartado' &&
         // Un traslado a mano y el correo de "transferencia enviada" (gasto) son el mismo evento.
         !!tiposCompatibles(t, mov) &&
-        t.amount === mov.amount &&
-        Math.abs(diasEntre(t.date, mov.date)) <= 1,
-    ) ?? null
+        montoDe(t) === aEntero(mov.amount) &&
+        Math.abs(diasEntre(t.date, mov.date)) <= 1
+      );
+    }) ?? null
   );
 }
 
@@ -72,7 +96,16 @@ export function vincular(datos, ingeridoId, { nuevoId } = {}) {
   const manual = ingerido && datos.transactions.find((t) => t.id === ingerido.conciliarCon);
   if (!ingerido || !manual || manual.estado === 'descartado')
     throw new Error('No hay un movimiento manual para vincular');
-  completarDesdeFuente(manual, ingerido, { precisarTipo: true });
+  // En un traslado, cada correo es un lado (salida o entrada): se marca cuál para que el otro también
+  // pueda unirse.
+  const fuentesIngerido =
+    manual.type === 'transferencia'
+      ? (ingerido.fuentes ?? []).map((f) => ({
+          ...f,
+          lado: ingerido.type === 'income' ? 'entrada' : 'salida',
+        }))
+      : ingerido.fuentes;
+  completarDesdeFuente(manual, { ...ingerido, fuentes: fuentesIngerido }, { precisarTipo: true });
   // Un cobro fijo que esperaba confirmación: el correo del banco confirma que ocurrió.
   if (manual.estado === 'pendiente_revision' && manual.origen === 'fijo') manual.estado = 'confirmado';
   // El plan creado para el ingerido pasa al manual; si no había, se crea.

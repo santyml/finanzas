@@ -1616,3 +1616,114 @@ test('mensaje pegado sin fecha: la misma alerta en otro día es otra compra', as
   const f = 'Bancolombia: Compraste $15.000 en TIENDA el 06/12/2026';
   assert.equal(idMensajePegado(f, '2026-12-07T10:00'), idMensajePegado(f, '2026-12-08T10:00'));
 });
+
+test('importar: el débito de la cuenta se une al pago que ya entró desde el extracto de la tarjeta', () => {
+  const datos = {
+    accounts: [{ id: 'a' }],
+    tarjetas: [{ id: 'v', estado: 'activa' }],
+    reglas: [],
+    transactions: [
+      {
+        id: 'pg',
+        type: 'pago_tarjeta',
+        amount: 2000000,
+        date: '2026-12-05',
+        tarjetaId: 'v',
+        accountId: null,
+        origen: 'importacion',
+        estado: 'pendiente_revision',
+        fuentes: [{ fuente: 'csv', hash: 'h' }],
+      },
+    ],
+  };
+  const r = buscarCoincidenciaExistente(
+    { type: 'expense', amount: 2000000, fecha: '2026-12-05', descripcion: 'PAGO TARJETA VISA' },
+    datos.transactions,
+    { accountId: 'a' },
+  );
+  assert.equal(r?.existente.id, 'pg');
+});
+
+test('conciliar: un abono a deuda con interés se ofrece para el correo de su débito total', async () => {
+  const { buscarCandidatoManual } = await import('../../js/services/conciliacion.js');
+  const tx = [
+    {
+      id: 'i',
+      type: 'interes',
+      amount: 50000,
+      date: '2026-12-05',
+      accountId: 'a',
+      deudaId: 'd',
+      pagoId: 'g',
+      origen: 'manual',
+      estado: 'confirmado',
+      fuentes: [],
+    },
+    {
+      id: 'c',
+      type: 'pago_deuda',
+      amount: 450000,
+      date: '2026-12-05',
+      accountId: 'a',
+      deudaId: 'd',
+      pagoId: 'g',
+      origen: 'manual',
+      estado: 'confirmado',
+      fuentes: [],
+    },
+  ];
+  const correo = {
+    id: 'm',
+    type: 'expense',
+    amount: 500000,
+    date: '2026-12-05',
+    accountId: 'a',
+    fuentes: [{ fuente: 'gmail', rowId: 'r' }],
+  };
+  assert.equal(buscarCandidatoManual(correo, [...tx, correo])?.id, 'c');
+});
+
+test('conciliar: un traslado a mano recibe el correo de la salida y el de la entrada', async () => {
+  const { buscarCandidatoManual, vincular } = await import('../../js/services/conciliacion.js');
+  const datos = {
+    ingesta: [],
+    transactions: [
+      {
+        id: 't',
+        type: 'transferencia',
+        amount: 1000000,
+        date: '2026-12-05',
+        accountId: 'A',
+        cuentaDestinoId: 'B',
+        origen: 'manual',
+        estado: 'confirmado',
+        fuentes: [],
+      },
+    ],
+  };
+  const sale = {
+    id: 's',
+    type: 'expense',
+    amount: 1000000,
+    date: '2026-12-05',
+    accountId: 'A',
+    origen: 'gmail',
+    estado: 'pendiente_revision',
+    fuentes: [{ fuente: 'gmail', rowId: 'r1' }],
+  };
+  sale.conciliarCon = buscarCandidatoManual(sale, [...datos.transactions, sale])?.id;
+  datos.transactions.push(sale);
+  assert.equal(sale.conciliarCon, 't');
+  vincular(datos, 's');
+  const entra = {
+    id: 'e',
+    type: 'income',
+    amount: 1000000,
+    date: '2026-12-05',
+    accountId: 'B',
+    origen: 'gmail',
+    estado: 'pendiente_revision',
+    fuentes: [{ fuente: 'gmail', rowId: 'r2' }],
+  };
+  assert.equal(buscarCandidatoManual(entra, [...datos.transactions, entra])?.id, 't');
+});

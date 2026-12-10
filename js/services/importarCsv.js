@@ -338,7 +338,12 @@ function tiposEquivalentes(fila, t, { accountId, tarjetaId }) {
   // Abonos de tarjeta importados antes como ingreso con tarjetaId.
   if (fila.type === 'pago_tarjeta' && t.type === 'income')
     return tarjetaId != null && t.tarjetaId === tarjetaId;
-  return !!tiposCompatibles({ type: fila.type, accountId, tarjetaId }, t);
+  // La fila viene del banco (como el débito del extracto de la cuenta): así se une con el pago que
+  // ya se vio en el extracto de la tarjeta, en cualquier orden.
+  return !!tiposCompatibles(
+    { type: fila.type, accountId, tarjetaId, origen: 'importacion', fuentes: [{ fuente: 'csv' }] },
+    t,
+  );
 }
 
 export function buscarCoincidenciaExistente(fila, existentes, { accountId, tarjetaId, usados } = {}) {
