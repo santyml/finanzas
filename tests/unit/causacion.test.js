@@ -159,3 +159,39 @@ test('aplicar dos veces no duplica intereses ni avanza de más', () => {
 test('proponerCausacionTodas tolera datos vacíos', () => {
   assert.deepEqual(proponerCausacionTodas({}), []);
 });
+
+test('proponerCausacionTodas salta compras con datos malos y normaliza números', () => {
+  const datos = {
+    tarjetas: [tarjeta],
+    transactions: [],
+    comprasDiferidas: [
+      {
+        id: 'mala',
+        tarjetaId: 'tj1',
+        montoOriginal: 'abc',
+        nCuotas: 'x',
+        tasaEA: undefined,
+        mesInicio: '2026-01',
+      },
+      {
+        id: 'texto',
+        tarjetaId: 'tj1',
+        montoOriginal: '1200000',
+        nCuotas: '12',
+        tasaEA: '30',
+        fechaCompra: '2026-01-10',
+        cuotasPagadas: 0,
+      },
+    ],
+  };
+  const p = proponerCausacionTodas(datos, { hoy: '2026-03-20' });
+  const texto = p.find((x) => x.compraId === 'texto');
+  assert.ok(texto);
+  assert.equal(texto.cuotasPagadas, 3);
+  assert.equal(texto.movimientos.length, 3);
+});
+
+test('fechaDeCompra recorta la fecha del movimiento a AAAA-MM-DD', () => {
+  const tx = [{ id: 'm9', date: '2026-02-03T10:20:00-05:00' }];
+  assert.equal(fechaDeCompra({ movimientoId: 'm9', mesInicio: '2026-02' }, tx), '2026-02-03');
+});

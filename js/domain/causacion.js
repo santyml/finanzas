@@ -33,13 +33,14 @@ export function cortesDeCuotas(fechaCompra, diaCorte, nCuotas) {
 export function fechaDeCompra(compra, transacciones = []) {
   if (compra.fechaCompra) return compra.fechaCompra;
   const mov = transacciones.find((t) => t.id === compra.movimientoId);
-  return mov?.date ?? `${compra.mesInicio}-01`;
+  return mov?.date ? String(mov.date).slice(0, 10) : `${compra.mesInicio}-01`;
 }
 
-/** Tabla de la compra; la cuota única se trata sin interés. */
+/** Tabla de la compra; la cuota única se trata sin interés. Normaliza números guardados como texto. */
 function tablaCompra(compra) {
-  const tasa = compra.nCuotas === 1 ? 0 : compra.tasaEA;
-  return amortizacion(compra.montoOriginal, compra.nCuotas, tasa).tabla;
+  const n = Number(compra.nCuotas);
+  const tasa = n === 1 ? 0 : Number(compra.tasaEA) || 0;
+  return amortizacion(Number(compra.montoOriginal), n, tasa).tabla;
 }
 
 /**
@@ -49,7 +50,7 @@ function tablaCompra(compra) {
  *   `cuotaActual`: la última cuota facturada (0 si aún no llega el primer corte).
  */
 export function avanceDiferida(compra, tarjeta, { hoy = diaBogota(), fechaCompra } = {}) {
-  const n = compra.nCuotas;
+  const n = Number(compra.nCuotas);
   const tabla = tablaCompra(compra);
   const cortes = cortesDeCuotas(fechaCompra ?? fechaDeCompra(compra), tarjeta.diaCorte, n);
   const facturadas = cortes.filter((c) => c <= hoy).length;
@@ -82,7 +83,7 @@ export function proponerCausacion(compra, tarjeta, transacciones, { hoy = diaBog
   const fechaCompra = fechaDeCompra(compra, transacciones);
   const avance = avanceDiferida(compra, tarjeta, { hoy, fechaCompra });
   const tabla = tablaCompra(compra);
-  const yaPagadas = Math.min(compra.cuotasPagadas || 0, compra.nCuotas);
+  const yaPagadas = Math.min(Number(compra.cuotasPagadas) || 0, Number(compra.nCuotas));
   const existentes = new Set(transacciones.map((t) => t.causacionId).filter(Boolean));
   const movimientos = [];
   for (let k = yaPagadas + 1; k <= avance.facturadas; k++) {
@@ -114,8 +115,14 @@ export function proponerCausacionTodas(datos, opciones = {}) {
   for (const compra of datos.comprasDiferidas || []) {
     const tarjeta = (datos.tarjetas || []).find((t) => t.id === compra.tarjetaId);
     if (!tarjeta || !tarjeta.diaCorte) continue;
-    const p = proponerCausacion(compra, tarjeta, datos.transactions || [], opciones);
-    if (p.movimientos.length || p.cuotasPagadas !== (compra.cuotasPagadas || 0)) propuestas.push(p);
+    // Una compra con datos malos no debe bloquear la causación de las demás: se salta.
+    let p;
+    try {
+      p = proponerCausacion(compra, tarjeta, datos.transactions || [], opciones);
+    } catch {
+      continue;
+    }
+    if (p.movimientos.length || p.cuotasPagadas !== (Number(compra.cuotasPagadas) || 0)) propuestas.push(p);
   }
   return propuestas;
 }
