@@ -9,6 +9,8 @@ import { estadisticasMes, textoTasaAhorro } from '../domain/movimientos.js';
 import { indicadoresSalud, ritmoDelMes, puntajeSalud, metaAhorro } from '../domain/salud.js';
 import { proximosCompromisos, patrimonioHistorico } from '../domain/analisis.js';
 import { mapaCoberturaAnual } from '../domain/cobertura.js';
+import { serieNetoMensual, planesMetas } from '../domain/patrimonio.js';
+import { seccionEvolucion, seccionPlanMetas } from './patrimonio.js';
 import { saldoTarjeta, utilizacion, alertasTarjeta, cicloVigente } from '../domain/tarjetas.js';
 import { tablasPowerBi, archivosCsv } from '../services/exportacion.js';
 import {
@@ -363,6 +365,8 @@ export function crearPanelUI(ctx, ingesta) {
           cupo ? kpi(`${uso.porcentaje} %`, 'Uso de tarjetas', false) : null,
         ),
       ),
+      seccionEvolucion(serieNetoMensual(datos, mes, { maxMeses: 12 })),
+      seccionPlanMetas(planesMetas(datos, hoy())),
       encabezado(
         `Historial ${mes.slice(0, 4)}`,
         `${cobertura.mesesCubiertos}/${cobertura.mesesTranscurridos} meses`,

@@ -1918,6 +1918,9 @@ body.discreto
     .bar-sub,
     .historial-resumen,
     .chispa,
+    .grafico-neto,
+    .patrimonio-cambio + .nota,
+    .tabla-neto,
     .trend,
     .tarjeta-visual .btn-row .btn-ghost,
     #vistaTarjetas .nota,
@@ -2747,4 +2750,62 @@ body.bloqueado > :not(#overlayPin) {
 }
 .amort-pagada {
   opacity: 0.6;
+}
+
+/* Patrimonio en el tiempo y plan de metas (Inicio). */
+.grafico-neto {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 4px 0 8px;
+}
+.grafico-neto .eje {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+.grafico-neto .eje.cero {
+  stroke: var(--muted);
+  stroke-dasharray: 3 3;
+}
+.grafico-neto .etiqueta {
+  fill: var(--muted);
+  font-size: 10px;
+}
+.grafico-neto .linea {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.grafico-neto .punto {
+  fill: var(--accent);
+}
+.tabla-neto td.sube {
+  color: var(--bonus);
+}
+.tabla-neto td.baja {
+  color: var(--warn);
+}
+.meta-barra {
+  height: 6px;
+  margin: 6px 0;
+  border-radius: 999px;
+  background: var(--accent-dim);
+  overflow: hidden;
+}
+.meta-barra span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.tabla-neto-caja {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.tabla-neto {
+  font-size: 13px;
+}
+.tabla-neto td.monto {
+  white-space: nowrap;
 }
