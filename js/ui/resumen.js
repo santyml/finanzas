@@ -3,6 +3,7 @@
 import { h, monto, atraparTab } from './dom.js';
 import { formatear, formatearConSigno } from '../domain/money.js';
 import { resumenMes } from '../services/reportes.js';
+import { diaBogota } from '../domain/fechas.js';
 
 const MESES = [
   'enero',
@@ -157,7 +158,7 @@ export function abrirResumenMes(datos, mes) {
       ),
       h('button', { type: 'button', class: 'btn-ghost', onclick: cerrar }, 'Cerrar'),
     ),
-    vistaResumen(resumenMes(datos, mes)),
+    vistaResumen(resumenMes(datos, mes, { hoy: diaBogota() })),
   );
   // En captura: el Escape se atiende aquí antes que en la búsqueda global o el menú.
   document.addEventListener('keydown', alTeclear, true);

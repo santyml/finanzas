@@ -695,7 +695,7 @@ export function crearPanelUI(ctx, ingesta) {
                   h(
                     'p',
                     { class: 'nota' },
-                    `«Ahorro e inversión» es lo que queda del ingreso e incluye lo enviado a Pensión y ahorro; por eso puede diferir de tu tasa de ahorro del mes (${textoTasaAhorro(estadisticasMes(datos.transactions, mes))}).`,
+                    `«Ahorro e inversión» es lo que queda del ingreso e incluye lo enviado a Pensión y ahorro; por eso puede diferir de tu tasa de ahorro del mes (${textoTasaAhorro(estadisticasMes(movimientosHasta(datos.transactions, diaBogota()), mes))}).`,
                   ),
                 )
             : h(

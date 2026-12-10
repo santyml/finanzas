@@ -1,6 +1,6 @@
 /** Reportes: agregados que pueden salir del dispositivo, sin nombres ni movimientos. */
 
-import { estadisticasMes, textoTasaAhorro } from '../domain/movimientos.js';
+import { estadisticasMes, textoTasaAhorro, movimientosHasta } from '../domain/movimientos.js';
 import { patrimonio } from '../domain/presupuesto.js';
 import { sumarMeses } from '../domain/fechas.js';
 import { formatear } from '../domain/money.js';
@@ -10,7 +10,9 @@ import { formatear } from '../domain/money.js';
  * (sin movimientos con fecha futura), igual que en Inicio.
  */
 export function agregados(datos, mes, { hoy } = {}) {
-  const actual = estadisticasMes(datos.transactions, mes);
+  // Con `hoy`, el mes en curso va hasta hoy (decisión 26), como Inicio y la tarjeta del reporte.
+  const tx = hoy ? movimientosHasta(datos.transactions, hoy) : datos.transactions;
+  const actual = estadisticasMes(tx, mes);
   const anterior = estadisticasMes(datos.transactions, sumarMeses(mes, -1));
   const p = patrimonio(datos, hoy ? { corte: hoy } : undefined);
   const variacion = {};
@@ -79,9 +81,10 @@ export function cambio(actual, anterior) {
  * Resumen imprimible del mes: ingresos, gastos, ahorro, top de categorías y cambios frente al mes
  * anterior. `mayoresCambios` son las categorías que más variaron en pesos (subidas o bajadas).
  */
-export function resumenMes(datos, mes, { top = 5 } = {}) {
+export function resumenMes(datos, mes, { top = 5, hoy } = {}) {
   const mesAnterior = sumarMeses(mes, -1);
-  const a = estadisticasMes(datos.transactions, mes);
+  // Con `hoy`, el mes en curso va hasta hoy (decisión 26).
+  const a = estadisticasMes(hoy ? movimientosHasta(datos.transactions, hoy) : datos.transactions, mes);
   const b = estadisticasMes(datos.transactions, mesAnterior);
   const categorias = new Set([...Object.keys(a.byCategory), ...Object.keys(b.byCategory)]);
   const porCategoria = [...categorias].map((categoria) => {

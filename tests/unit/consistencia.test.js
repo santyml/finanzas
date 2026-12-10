@@ -1132,3 +1132,50 @@ test('Inicio: el aviso de CDT no incluye uno ya cobrado; el historial nombra el 
   assert.equal(cdtsPorVencer([{ ...inv, cobrado: '2026-12-10' }], '2026-12-10').length, 0);
   assert.equal(nombreDeDeuda({ deudas: [], prestamos: [{ id: 'p', nombre: 'JFK' }] }, 'p'), 'JFK');
 });
+
+test('reportes del mes en curso hasta hoy: resumen imprimible y prompt (decisión 26)', async () => {
+  const { resumenMes, agregados } = await import('../../js/services/reportes.js');
+  const tx = [
+    {
+      id: 'i',
+      type: 'income',
+      amount: 3000000,
+      date: '2026-12-01',
+      accountId: 'a',
+      category: 'Salario',
+      estado: 'confirmado',
+    },
+    {
+      id: 'g',
+      type: 'expense',
+      amount: 1000000,
+      date: '2026-12-05',
+      accountId: 'a',
+      category: 'Alimentación',
+      estado: 'confirmado',
+    },
+    {
+      id: 'f',
+      type: 'expense',
+      amount: 1500000,
+      date: '2026-12-20',
+      accountId: 'a',
+      category: 'Vivienda',
+      estado: 'confirmado',
+    },
+  ];
+  const datos = {
+    transactions: tx,
+    accounts: [{ id: 'a', startBalance: 0 }],
+    tarjetas: [],
+    deudas: [],
+    settings: {},
+  };
+  const r = resumenMes(datos, '2026-12', { hoy: '2026-12-10' });
+  assert.equal(r.gastos ?? r.expense ?? r.totales?.gastos, 1000000);
+  assert.equal(
+    agregados(datos, '2026-12', { hoy: '2026-12-10' }).gastos ??
+      agregados(datos, '2026-12', { hoy: '2026-12-10' }).actual?.expense,
+    1000000,
+  );
+});
