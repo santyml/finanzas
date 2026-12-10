@@ -1452,3 +1452,26 @@ test('compromisos por mes: una deuda saldada este mes cuenta lo pagado; la últi
   };
   assert.equal(compromisosDeDeuda(ultima, '2026-12').esteMes, 945596);
 });
+
+test('alertas: un cobro fijo de inicio de mes no se extrapola como gasto diario', async () => {
+  const { ritmoCategorias } = await import('../../js/domain/alertas.js');
+  const g = (id, date, amount, extra = {}) => ({
+    id,
+    type: 'expense',
+    amount,
+    date,
+    accountId: 'a',
+    category: 'Servicios',
+    comercio: `SERV ${id}`,
+    estado: 'confirmado',
+    ...extra,
+  });
+  const tx = [
+    g('s', '2026-09-02', 180000),
+    g('o', '2026-10-02', 220000),
+    g('n', '2026-11-02', 260000),
+    g('d', '2026-12-02', 220000, { fijoId: 'fj1' }),
+  ];
+  const r = ritmoCategorias(tx, '2026-12-07');
+  assert.equal(r.filter((x) => x.id.startsWith('ritmo:Servicios')).length, 0);
+});

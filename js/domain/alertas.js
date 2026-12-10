@@ -230,7 +230,8 @@ export function ritmoCategorias(
   const fijos = new Map();
   for (const t of transacciones) {
     if (!cuenta(t) || !TIPOS_GASTO.has(t.type) || mesDe(t) !== mes) continue;
-    if (!recurrentes.has(normalizarComercio(nombreComercio(t)))) continue;
+    // Un cobro fijo de la app (fijoId) tampoco se extrapola día a día, como en proyeccionCierre.
+    if (!t.fijoId && !recurrentes.has(normalizarComercio(nombreComercio(t)))) continue;
     const cat = t.category || 'Otros';
     fijos.set(cat, (fijos.get(cat) || 0) + aEntero(t.amount));
   }
