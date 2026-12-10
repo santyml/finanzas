@@ -4,18 +4,23 @@ import { categorizar } from './categorizacion.js';
 import { comerciosParecidos } from './deduplicacion.js';
 import { tipoCanonico } from '../domain/movimientos.js';
 import { hashTexto } from './ingesta.js';
+import { detectarBanco } from './bancosExtracto.js';
 
 const columnas = {
-  debito: /\b(debito|cargo|salida)s?\b/,
-  credito: /\b(credito|abono|entrada)s?\b/,
-  fecha: /\b(fecha|date)\b/,
-  descripcion: /\b(descripcion|concepto|comercio|detalle)\b/,
-  referencia: /\b(referencia|documento|dcto|comprobante|cus|autorizacion|nro_?doc)\b/,
+  cuotas: /\b(cuotas?|plazo|nro\.? cuotas?|numero de cuotas)\b/,
+  debito: /\b(debito|cargo|salida|retiro)s?\b/,
+  credito: /\b(credito|abono|entrada|deposito)s?\b/,
+  fecha: /\b(fecha|date|dia)\b/,
   tipo: /\b(tipo|clase|naturaleza)\b/,
+  monto: /\b(valor|monto|importe|amount)\b/,
+  descripcion: /\b(descripcion|concepto|comercio|detalle|establecimiento|transaccion|movimiento)\b/,
+  referencia: /\b(referencia|documento|dcto|comprobante|cus|autorizacion|nro_?doc)\b/,
   categoria: /\b(categoria|rubro)\b/,
   nota: /\b(nota|observacion|observaciones|comentario)\b/,
-  monto: /\b(valor|monto|importe)\b/,
 };
+// "Valor cuota", "Saldo pendiente" o "Valor original" no son el monto del movimiento
+// cuando existe una columna de valor más específica; se resuelve en detectarColumnas.
+const ignorarMonto = /\b(saldo|cuota|original|pendiente|diferir|intereses?|tasa)\b/;
 
 export function plantillaCsvMovimientos() {
   return [
@@ -26,11 +31,24 @@ export function plantillaCsvMovimientos() {
 }
 
 export function detectarColumnas(encabezados) {
-  const tipos = encabezados.map((campo) => {
-    const clave = campo.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const claves = encabezados.map((campo) =>
+    String(campo ?? '')
+      .normalize('NFD')
+      .replace(/\p{M}/gu, '')
+      .toLowerCase()
+      .trim(),
+  );
+  const tipos = claves.map((clave) => {
+    if (/\bsaldo\b/.test(clave)) return undefined;
+    // "Valor cuota" es un monto, no el número de cuotas.
+    if (/\b(valor|monto)\b/.test(clave) && columnas.cuotas.test(clave)) return 'monto';
     return Object.keys(columnas).find((tipo) => columnas[tipo].test(clave));
   });
-  return Object.fromEntries(Object.keys(columnas).map((tipo) => [tipo, tipos.indexOf(tipo)]));
+  const resultado = Object.fromEntries(Object.keys(columnas).map((tipo) => [tipo, tipos.indexOf(tipo)]));
+  // Con varias columnas de monto se prefiere la que no es cuota/original/pendiente.
+  const montos = tipos.flatMap((tipo, i) => (tipo === 'monto' ? [i] : []));
+  if (montos.length > 1) resultado.monto = montos.find((i) => !ignorarMonto.test(claves[i])) ?? montos[0];
+  return resultado;
 }
 
 function leerRegistros(texto, delimitador) {
@@ -117,14 +135,33 @@ export function parsearCsv(texto) {
   return mejor?.resultado ?? { delimitador: ';', encabezados: [], filas: [] };
 }
 
-const meses = 'ene jan|feb|mar|abr apr|may|jun|jul|ago aug|sep sept|oct|nov|dic dec'
+const meses = 'ene jan|feb|mar|abr apr|may|jun|jul|ago aug|sep sept set|oct|nov|dic dec'
   .split('|')
   .map((mes) => mes.split(' '));
+const mesesLargos = (
+  'enero febrero marzo abril mayo junio julio agosto septiembre setiembre octubre noviembre diciembre ' +
+  'january february march april june july august september october november december sept'
+).split(' ');
 
 export function normalizarFechaCsv(valor, contextoPeriodo) {
-  const texto = String(valor ?? '')
+  let texto = String(valor ?? '')
     .trim()
     .toLowerCase();
+  // Serial de Excel (días desde 1899-12-30), típico de celdas fecha en .xlsx.
+  if (/^\d{5}(?:\.\d+)?$/.test(texto)) {
+    const serial = Math.floor(Number(texto));
+    if (serial < 20000 || serial > 80000) return null;
+    return new Date(Date.UTC(1899, 11, 30) + serial * 86400000).toISOString().slice(0, 10);
+  }
+  // "12 de diciembre de 2026", "12 dic. 2026", "12/12/2026 10:30", "12-dic-26".
+  texto = texto
+    .replace(/[ t]\d{1,2}:\d{2}(?::\d{2})?(?:\s*[ap]\.?\s*m\.?)?$/, '')
+    .replace(/\s+de\s+/g, ' ')
+    .replace(/([a-z])\.(?=[\s/-])/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const anioCorto = /^(\d{1,2})([ /-])(\d{1,2}|[a-z]{3,10})\2(\d{2})$/.exec(texto);
+  if (anioCorto) texto = `${anioCorto[1]}${anioCorto[2]}${anioCorto[3]}${anioCorto[2]}20${anioCorto[4]}`;
   const corta = /^(\d{1,2})\/(\d{2})$/.exec(texto);
   if (corta && contextoPeriodo) {
     const { desde, hasta, anioDefecto } = contextoPeriodo;
@@ -142,10 +179,17 @@ export function normalizarFechaCsv(valor, contextoPeriodo) {
   let anio, mes, dia;
   if (iso) [, anio, , mes, dia] = iso;
   else {
-    const local = /^(\d{1,2})([ /-])(\d{1,2}|[a-z]{3,4})\2(\d{4})$/.exec(texto);
+    const local = /^(\d{1,2})([ /-])(\d{1,2}|[a-z]{3,10})\2(\d{4})$/.exec(texto);
     if (!local) return null;
     [, dia, , mes, anio] = local;
-    if (/[a-z]/.test(mes)) mes = meses.findIndex((alias) => alias.includes(mes)) + 1;
+    if (/[a-z]/.test(mes)) {
+      const nombre = mes;
+      mes =
+        meses.findIndex((alias) =>
+          alias.some((a) => nombre === a || (nombre.length >= 4 && nombre.startsWith(a))),
+        ) + 1;
+      if (nombre.length >= 4 && !mesesLargos.includes(nombre)) mes = 0;
+    }
   }
   return esDiaValido(Number(anio), Number(mes), Number(dia))
     ? `${anio}-${String(mes).padStart(2, '0')}-${dia.padStart(2, '0')}`
@@ -153,7 +197,12 @@ export function normalizarFechaCsv(valor, contextoPeriodo) {
 }
 
 export function normalizarMontoCsv(valor) {
-  let texto = String(valor ?? '').trim();
+  let texto = String(valor ?? '')
+    .trim()
+    // "$ -1.234,56" / "COP -1.234": la moneda antes del signo.
+    .replace(/^(?:COP\s*|\$\s*)+(?=[-+(])/i, '');
+  // Formato contable de Excel: "$ -" o "-" representa cero.
+  if (/^(?:COP\s*)?\$?\s*-\s*$/i.test(texto)) return 0;
   const negativo = texto.startsWith('-') || texto.endsWith('-') || texto.startsWith('(');
   if (texto.startsWith('(') && texto.endsWith(')')) texto = texto.slice(1, -1);
   else if (/^[+-]/.test(texto)) texto = texto.slice(1);
@@ -169,6 +218,14 @@ export function normalizarMontoCsv(valor) {
     return null;
   const monto = interpretarMonto(texto);
   return Number.isSafeInteger(monto) ? (negativo ? -monto : monto) : null;
+}
+
+/** "3", "1/12", "01 de 12" → texto normalizado de cuotas; vacío o inválido → null. */
+export function normalizarCuotas(valor) {
+  const texto = String(valor ?? '').trim();
+  const m = /^0*(\d{1,3})(?:\s*(?:\/|de)\s*0*(\d{1,3}))?$/i.exec(texto);
+  if (!m || m[1] === '0') return null;
+  return m[2] ? `${m[1]}/${m[2]}` : m[1];
 }
 
 function montoFila(fila, c) {
@@ -261,10 +318,13 @@ for (const tipo of [
 export function analizarExtractoCsv(
   texto,
   datos,
-  { accountId = null, tarjetaId = null, diccionario = {}, invertirSigno = false } = {},
+  { accountId = null, tarjetaId = null, diccionario = {}, invertirSigno } = {},
 ) {
   const { encabezados, filas: registros, periodo = null } = parsearCsv(texto);
   const c = detectarColumnas(encabezados);
+  const banco = detectarBanco(encabezados, String(texto).slice(0, 4000));
+  // En extractos de tarjeta las compras vienen positivas: por defecto se invierte el signo.
+  const invertir = invertirSigno ?? banco?.tarjeta ?? false;
   if (c.fecha < 0 || (c.monto < 0 && c.debito < 0 && c.credito < 0))
     throw new Error('El extracto requiere encabezados de fecha y valor, débito o crédito');
   const filas = [];
@@ -274,9 +334,10 @@ export function analizarExtractoCsv(
     const monto = montoFila(registro, c);
     if (!fecha || !monto || registro.length !== encabezados.length) continue;
     const descripcion = registro[c.descripcion]?.trim() ?? '';
+    const cuotas = normalizarCuotas(registro[c.cuotas]);
     const type =
       tiposExportados.get(registro[c.tipo]?.trim().toLowerCase()) ??
-      ((invertirSigno ? -monto : monto) < 0 ? 'expense' : 'income');
+      ((invertir ? -monto : monto) < 0 ? 'expense' : 'income');
     const fila = {
       fecha,
       descripcion,
@@ -287,7 +348,10 @@ export function analizarExtractoCsv(
         categorizar(descripcion, type, datos.reglas ?? [], diccionario).categoria,
       referencia:
         extraerReferencia(registro[c.referencia]) ?? extraerReferencia(referenciaEmbebida(descripcion)),
-      nota: registro[c.nota]?.trim() ?? '',
+      nota: [registro[c.nota]?.trim(), cuotas && cuotas !== '1' ? `Cuotas: ${cuotas}` : '']
+        .filter(Boolean)
+        .join(' · '),
+      ...(cuotas && { cuotas }),
       hashLinea: hashTexto(JSON.stringify(registro)),
     };
     const cruce = buscarCoincidenciaExistente(fila, datos.transactions ?? [], { accountId, tarjetaId });
@@ -303,6 +367,7 @@ export function analizarExtractoCsv(
   }
   return {
     total: registros.length,
+    ...(banco && { banco }),
     periodo,
     nuevos: filas.length - duplicados,
     duplicados,
@@ -373,6 +438,7 @@ export function importarFilasCsv(
       note: f.nota ?? '',
       referenciaBanco: f.referencia ?? null,
       method: tarjetaId ? 'Crédito' : '',
+      ...(f.cuotas && { cuotas: f.cuotas }),
       fuentes: [{ fuente: 'csv', hash: f.hashLinea }],
     });
   }
