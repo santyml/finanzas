@@ -1093,13 +1093,16 @@ import { VALOR_OTRA } from './ui/categoriaSelector.js';
     const hoy = hoyKey();
     const ayer = toKey(new Date(fromKey(hoy).getTime() - 86400000));
     const nombreDia = key=>key===hoy ? 'Hoy' : key===ayer ? 'Ayer' : fromKey(key).toLocaleDateString('es-CO', {weekday:'long', day:'numeric', month:'short'});
+    // Neto por día en una sola pasada (antes era O(filas × días)) y sobre todas las filas
+    // filtradas: un día partido entre páginas ya no muestra un neto parcial.
+    const netoPorDia = new Map();
+    for(const x of todas) netoPorDia.set(x.date, (netoPorDia.get(x.date) ?? 0) + (x.type==='income' ? x.amount : esGasto(x) ? -x.amount : 0));
     let diaActual = null;
     listEl.innerHTML = rows.map(t=>{
       let cabecera = '';
       if(t.date!==diaActual){
         diaActual = t.date;
-        const delDia = rows.filter(x=>x.date===t.date);
-        const neto = delDia.reduce((s,x)=>s + (x.type==='income' ? x.amount : esGasto(x) ? -x.amount : 0), 0);
+        const neto = netoPorDia.get(t.date) ?? 0;
         cabecera = `<div class="dia-cabecera"><span>${escapeAttr(nombreDia(t.date))}</span>${neto ? `<span class="monto">${neto>0?'+':'−'}${formatCOP(Math.abs(neto))}</span>` : ''}</div>`;
       }
       const { titulo, sub, icono } = txResumen(t);
@@ -1122,8 +1125,14 @@ import { VALOR_OTRA } from './ui/categoriaSelector.js';
           </div>
         </div>
       </details>`;
-    }).join('') + (todas.length>rows.length ? `<button class="btn-ghost boton-ancho margen-arriba-chico" id="historyMore">Ver más (${todas.length-rows.length})</button>` : '');
-    document.getElementById('historyMore')?.addEventListener('click', ()=>{ historyLimit += HISTORY_PAGE; renderHistory(); });
+    }).join('') + (todas.length>rows.length ? `<button type="button" class="btn-ghost boton-ancho margen-arriba-chico" id="historyMore">Ver más (${todas.length-rows.length})</button>` : '');
+    document.getElementById('historyMore')?.addEventListener('click', ()=>{
+      // Al re-renderizar el botón desaparece: el foco pasa a la primera fila nueva, no al <body>.
+      const primeraNueva = historyLimit;
+      historyLimit += HISTORY_PAGE;
+      renderHistory();
+      listEl.querySelectorAll('details.fila > summary')[primeraNueva]?.focus();
+    });
     listEl.querySelectorAll('button[data-act]').forEach(btn=>{
       btn.addEventListener('click', async ()=>{
         const t = data.transactions.find(x=>x.id===btn.dataset.id);
@@ -1174,10 +1183,14 @@ import { VALOR_OTRA } from './ui/categoriaSelector.js';
     historyLimit = HISTORY_PAGE;
     renderHistory();
   });
+  // Con "Todo" activo la búsqueda recorre miles de movimientos: se espera a que el usuario
+  // deje de teclear en vez de filtrar y re-renderizar en cada pulsación.
+  let historySearchTimer = null;
   document.getElementById('historySearch').addEventListener('input', (e)=>{
     historyBusqueda = e.target.value;
     historyLimit = HISTORY_PAGE;
-    renderHistory();
+    clearTimeout(historySearchTimer);
+    historySearchTimer = setTimeout(renderHistory, 150);
   });
   document.getElementById('historyFilters').addEventListener('click', (e)=>{
     const boton = e.target.closest('.filtro'); if(!boton) return;

@@ -550,6 +550,23 @@ prueba('traslado entre cuentas, abono a una deuda y buscador del historial', asy
     'la cuota del mes ya se abonó',
   );
 
+  // Menú lateral accesible: aria-expanded, foco dentro, Tab atrapado, Escape y retorno del foco.
+  if (await p.locator('#menuBtn').isVisible()) {
+    await p.locator('#menuBtn').focus();
+    await p.keyboard.press('Enter');
+    assert.equal(await p.getAttribute('#menuBtn', 'aria-expanded'), 'true');
+    assert.ok(await p.evaluate(() => document.getElementById('menuDrawer').contains(document.activeElement)));
+    for (let i = 0; i < 12; i++) await p.keyboard.press('Tab');
+    assert.ok(
+      await p.evaluate(() => document.getElementById('menuDrawer').contains(document.activeElement)),
+      'el foco salió del menú con Tab',
+    );
+    await p.keyboard.press('Escape');
+    assert.ok(await p.locator('#menuDrawer').isHidden());
+    assert.equal(await p.getAttribute('#menuBtn', 'aria-expanded'), 'false');
+    assert.equal(await p.evaluate(() => document.activeElement?.id), 'menuBtn');
+  }
+
   // Buscador y filtros del historial.
   await tab(p, 'Movs');
   await p.fill('#historySearch', 'libranza');

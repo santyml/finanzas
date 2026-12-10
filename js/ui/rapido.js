@@ -1,6 +1,6 @@
 /** Entrada rápida en 1 línea, plantillas de 1 toque, cuadre de efectivo y gastos fijos programados. */
 
-import { h, montar, campo, entradaMonto, selector, vacio, encabezado, seguro } from './dom.js';
+import { h, montar, campo, entradaMonto, selector, vacio, encabezado, seguro, desplazarA } from './dom.js';
 import { icono } from './iconos.js';
 import { aEntero, formatear } from '../domain/money.js';
 import { diaBogota } from '../domain/fechas.js';
@@ -30,7 +30,7 @@ export function crearRapidoUI(ctx, recursos) {
     editandoFijoId = null;
     mostrarFormFijo = true;
     renderFijos();
-    document.getElementById('vistaFijos')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    desplazarA(document.getElementById('vistaFijos'));
   });
 
   /** Genera pendientes de los gastos fijos cuyo día de cobro ya llegó este mes. */

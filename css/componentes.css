@@ -734,7 +734,7 @@ svg.trend {
 }
 .filtro {
   flex: none;
-  min-height: 40px;
+  min-height: 44px;
   padding: 6px 14px;
   border-radius: var(--radius-pill);
   background: var(--surface-2);
@@ -905,7 +905,7 @@ svg.trend {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 40px;
+  min-height: 44px;
   font-size: 14px;
 }
 .goal-source-box input[type='checkbox'] {
@@ -1165,7 +1165,7 @@ div.chip-urgente {
 }
 .subtab {
   flex: 1 0 auto;
-  min-height: 40px;
+  min-height: 44px;
   padding: 6px 14px;
   background: transparent;
   color: var(--muted);
@@ -1703,8 +1703,8 @@ div.chip-urgente {
 .quitar {
   display: inline-grid;
   place-items: center;
-  min-height: 40px;
-  min-width: 40px;
+  min-height: 44px;
+  min-width: 44px;
   padding: 0;
   background: transparent;
   color: var(--muted);
@@ -2052,7 +2052,7 @@ body.bloqueado > :not(#overlayPin) {
   color: var(--muted);
 }
 .atajos-cabecera .enlace {
-  min-height: 32px;
+  min-height: 44px;
   padding: 4px;
   font-size: var(--t-meta);
 }
@@ -2075,7 +2075,7 @@ body.bloqueado > :not(#overlayPin) {
   flex: none;
   align-items: center;
   gap: 6px;
-  min-height: 40px;
+  min-height: 44px;
   padding: 6px 14px;
   border: 0;
   border-radius: var(--radius-pill);
@@ -2304,7 +2304,7 @@ body.bloqueado > :not(#overlayPin) {
   display: inline-flex;
   flex: none;
   align-items: center;
-  min-height: 40px;
+  min-height: 44px;
   padding: 6px 14px;
   border-radius: var(--radius-pill);
   background: var(--surface-2);
