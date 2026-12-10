@@ -91,8 +91,9 @@ export function vincular(datos, ingeridoId, { nuevoId } = {}) {
   }
   datos.transactions = datos.transactions.filter((t) => t.id !== ingerido.id);
   // Si el ingerido se había dividido, el registro manual ya es el total: sus otras partes sobran.
+  // También las ya confirmadas: si no, el total se contaría dos veces.
   for (const t of datos.transactions)
-    if (t.divididoDe === ingerido.id && t.estado === 'pendiente_revision') t.estado = 'descartado';
+    if (t.divididoDe === ingerido.id && t.estado !== 'descartado') t.estado = 'descartado';
   return manual;
 }
 

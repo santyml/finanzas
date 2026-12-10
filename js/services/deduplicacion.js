@@ -72,6 +72,10 @@ export function completarDesdeFuente(existente, nuevo, { precisarTipo = false } 
     for (const campo of ['accountId', 'tarjetaId', 'cuentaDestinoId', 'method'])
       if (nuevo[campo] != null) existente[campo] = nuevo[campo];
   }
+  // Un pago de tarjeta visto primero en el extracto de la tarjeta no sabía de qué cuenta salió:
+  // el débito de la cuenta se lo dice (sigue por revisar hasta que el usuario lo confirme).
+  if (existente.type === 'pago_tarjeta' && !existente.accountId && nuevo.accountId && !nuevo.tarjetaId)
+    existente.accountId = nuevo.accountId;
   // El extracto de la cuenta ve un pago de tarjeta o un retiro como un débito más; el correo sabe
   // qué es. Si el existente solo vino del banco (nadie lo clasificó a mano), toma el tipo preciso
   // para que la deuda baje o el efectivo suba, y deje de contarse como gasto.

@@ -1539,3 +1539,62 @@ test('conciliar: un cobro fijo pendiente unido a su correo queda confirmado', as
   };
   assert.equal(vincular(datos, 'g').estado, 'confirmado');
 });
+
+test('conciliar: las partes ya confirmadas del correo dividido no se suman al registro manual', async () => {
+  const { vincular } = await import('../../js/services/conciliacion.js');
+  const datos = {
+    ingesta: [],
+    transactions: [
+      {
+        id: 'man',
+        type: 'expense',
+        amount: 100000,
+        date: '2026-12-05',
+        accountId: 'a',
+        origen: 'manual',
+        estado: 'confirmado',
+        fuentes: [],
+      },
+      {
+        id: 'g',
+        type: 'expense',
+        amount: 60000,
+        date: '2026-12-05',
+        accountId: 'a',
+        origen: 'gmail',
+        estado: 'pendiente_revision',
+        conciliarCon: 'man',
+        fuentes: [{ fuente: 'gmail', rowId: 'r' }],
+      },
+      {
+        id: 'g2',
+        type: 'expense',
+        amount: 40000,
+        date: '2026-12-05',
+        accountId: 'a',
+        divididoDe: 'g',
+        estado: 'confirmado',
+        fuentes: [],
+      },
+    ],
+  };
+  vincular(datos, 'g');
+  const vigentes = datos.transactions.filter((t) => t.estado === 'confirmado');
+  assert.equal(
+    vigentes.reduce((s, t) => s + t.amount, 0),
+    100000,
+  );
+});
+
+test('pago de tarjeta del extracto de la tarjeta toma la cuenta del débito que llega después', async () => {
+  const { completarDesdeFuente } = await import('../../js/services/deduplicacion.js');
+  const pago = {
+    type: 'pago_tarjeta',
+    amount: 200000,
+    tarjetaId: 'v',
+    accountId: null,
+    estado: 'pendiente_revision',
+  };
+  completarDesdeFuente(pago, { type: 'expense', amount: 200000, accountId: 'a' });
+  assert.equal(pago.accountId, 'a');
+});

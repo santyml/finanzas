@@ -164,6 +164,8 @@ function conservarSincronizados(nuevos, actuales) {
     if (yaEnCopia) {
       completarDesdeFuente(yaEnCopia, mov);
       itemCopia.movimientoId = yaEnCopia.id;
+      // Su plan de cuotas (y los intereses que causó) pasa al movimiento que conserva la copia.
+      traerPlan(nuevos, actuales, mov.id, idsCopia, traidos, yaEnCopia.id);
       continue;
     }
     if (mov && !idsCopia.has(mov.id)) {
@@ -324,11 +326,11 @@ export async function descifrar(paquete, clave) {
 }
 
 /** Trae el plan de cuotas de un movimiento (y los intereses que causó) si la copia no lo tiene. */
-function traerPlan(nuevos, actuales, movimientoId, idsCopia, traidos) {
-  if ((nuevos.comprasDiferidas ?? []).some((c) => c.movimientoId === movimientoId)) return;
+function traerPlan(nuevos, actuales, movimientoId, idsCopia, traidos, destinoId = movimientoId) {
+  if ((nuevos.comprasDiferidas ?? []).some((c) => c.movimientoId === destinoId)) return;
   for (const c of actuales.comprasDiferidas ?? []) {
     if (c.movimientoId !== movimientoId) continue;
-    (nuevos.comprasDiferidas ??= []).push(structuredClone(c));
+    (nuevos.comprasDiferidas ??= []).push({ ...structuredClone(c), movimientoId: destinoId });
     for (const t of actuales.transactions ?? [])
       if (t.diferidaId === c.id && !idsCopia.has(t.id)) {
         traidos.push(structuredClone(t));

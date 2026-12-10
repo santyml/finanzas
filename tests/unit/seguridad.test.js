@@ -658,3 +658,48 @@ test('restaurar: un movimiento que la copia ya tenía recupera el plan de cuotas
   assert.equal(r.comprasDiferidas.length, 1);
   assert.equal(r.transactions[0].esCuota, true);
 });
+
+test('restaurar: al unir el correo con el cargo de la copia también llega su plan de cuotas', () => {
+  const cargo = {
+    type: 'expense',
+    amount: 600000,
+    date: '2026-12-03',
+    comercio: 'TV',
+    tarjetaId: 'v',
+    estado: 'confirmado',
+  };
+  const copia = {
+    tarjetas: [{ id: 'v' }],
+    ingesta: [],
+    comprasDiferidas: [],
+    transactions: [{ ...cargo, id: 'csv1', origen: 'importacion', fuentes: [{ fuente: 'csv', hash: 'h' }] }],
+  };
+  const actuales = {
+    tarjetas: [{ id: 'v' }],
+    ingesta: [{ rowId: 'r', estado: 'importado', movimientoId: 'g' }],
+    comprasDiferidas: [{ id: 'd', movimientoId: 'g', tarjetaId: 'v', nCuotas: 6 }],
+    transactions: [
+      {
+        ...cargo,
+        id: 'g',
+        origen: 'gmail',
+        esCuota: true,
+        cuotaInfo: { nCuotas: 6 },
+        fuentes: [{ fuente: 'gmail', rowId: 'r' }],
+      },
+      {
+        id: 'int',
+        type: 'interes',
+        amount: 6000,
+        date: '2026-12-05',
+        tarjetaId: 'v',
+        diferidaId: 'd',
+        origen: 'causacion',
+        estado: 'confirmado',
+      },
+    ],
+  };
+  const r = prepararRestauracion(actuales, copia, migrar);
+  assert.equal(r.comprasDiferidas[0]?.movimientoId, 'csv1');
+  assert.ok(r.transactions.some((t) => t.id === 'int'));
+});
