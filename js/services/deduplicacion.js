@@ -82,12 +82,45 @@ export function completarDesdeFuente(existente, nuevo) {
   return existente;
 }
 
+/**
+ * ¿Describen el mismo evento dos movimientos de tipos que pueden diferir según la fuente? El
+ * extracto de la cuenta ve un retiro o un pago de tarjeta como débito; el correo los reconoce como
+ * traslado o pago. Es simétrica: la usan el correo y el importador de extractos.
+ * @returns {'igual'|'cruzado'|null} 'cruzado' cuando el tipo difiere pero la cuenta lo confirma
+ */
+export function tiposCompatibles(a, b) {
+  if (a.type === b.type)
+    return a.accountId == null || b.accountId == null || a.accountId === b.accountId ? 'igual' : null;
+  const cruce = (t, o) => {
+    if (t.type === 'transferencia')
+      return (
+        (o.type === 'expense' && o.accountId != null && t.accountId === o.accountId) ||
+        (o.type === 'income' && o.accountId != null && t.cuentaDestinoId === o.accountId)
+      );
+    if (t.type === 'pago_tarjeta')
+      // En el extracto de la cuenta el pago sale como débito; en el de la tarjeta, como abono.
+      return (
+        (o.type === 'expense' && o.accountId != null && t.accountId === o.accountId) ||
+        ((o.type === 'income' || o.type === 'pago_tarjeta') &&
+          o.tarjetaId != null &&
+          t.tarjetaId === o.tarjetaId)
+      );
+    return false;
+  };
+  return cruce(a, b) || cruce(b, a) ? 'cruzado' : null;
+}
+
 /** ¿Son el mismo movimiento bancario? Ver reglas al inicio del archivo. */
 export function esMismoMovimiento(a, b) {
   if (a.referenciaBanco && b.referenciaBanco) return a.referenciaBanco === b.referenciaBanco;
   // Tras dividir un movimiento, sigue valiendo el monto que informó el banco.
-  if (a.type !== b.type || (a.montoIngerido ?? a.amount) !== (b.montoIngerido ?? b.amount)) return false;
+  const tipos = tiposCompatibles(a, b);
+  if (!tipos || (a.montoIngerido ?? a.amount) !== (b.montoIngerido ?? b.amount)) return false;
   if (a.ultimos4 && b.ultimos4 && a.ultimos4 !== b.ultimos4) return false;
+  // Tipos cruzados: el texto del extracto ("RETIRO CAJERO …") no se parece al del correo; manda la
+  // cuenta, el monto y una fecha a ±1 día, la misma regla del importador.
+  if (tipos === 'cruzado')
+    return Math.abs(diasEntre(String(a.date).slice(0, 10), String(b.date).slice(0, 10))) <= 1;
   const ta = instanteBogota(a.date, a.hora);
   const tb = instanteBogota(b.date, b.hora);
   // Sin hora en alguno de los dos, la misma tolerancia de fechas que el importador de extractos.

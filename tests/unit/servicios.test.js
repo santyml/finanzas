@@ -934,3 +934,38 @@ test('completar desde la fuente: un registro sin cuenta toma la tarjeta del banc
   completarDesdeFuente(conCuenta, { tarjetaId: 'visa' });
   assert.equal(conCuenta.tarjetaId, undefined, 'lo que ya tiene cuenta no se pisa');
 });
+
+test('deduplicación simétrica: un retiro importado del extracto no se duplica al llegar su correo', async () => {
+  const { buscarDuplicado } = await import('../../js/services/deduplicacion.js');
+  const delExtracto = {
+    id: 'x',
+    type: 'expense',
+    amount: 300000,
+    date: '2026-12-03',
+    comercio: 'RETIRO CAJERO CC ANDINO',
+    accountId: 'banco',
+    origen: 'importacion',
+    fuentes: [{ fuente: 'csv', hash: 'h1' }],
+  };
+  const correo = {
+    type: 'transferencia',
+    amount: 300000,
+    date: '2026-12-03',
+    comercio: 'Cajero Andino',
+    accountId: 'banco',
+    cuentaDestinoId: 'efectivo',
+  };
+  assert.equal(buscarDuplicado(correo, 'gmail', [delExtracto]), delExtracto);
+  // Otra cuenta: no es el mismo evento.
+  assert.equal(buscarDuplicado({ ...correo, accountId: 'otra' }, 'gmail', [delExtracto]), null);
+  // Pago de tarjeta: débito en la cuenta frente al pago reconocido en el correo.
+  const pagoExtracto = { ...delExtracto, id: 'p', comercio: 'PAGO TC VISA', amount: 900000 };
+  const pagoCorreo = {
+    type: 'pago_tarjeta',
+    amount: 900000,
+    date: '2026-12-04',
+    accountId: 'banco',
+    tarjetaId: 'visa',
+  };
+  assert.equal(buscarDuplicado(pagoCorreo, 'gmail', [pagoExtracto]), pagoExtracto);
+});

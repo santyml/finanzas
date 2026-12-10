@@ -1,7 +1,7 @@
 import { esDiaValido } from '../domain/fechas.js';
 import { interpretarMonto } from '../domain/money.js';
 import { categorizar } from './categorizacion.js';
-import { completarDesdeFuente, fechasCercanas } from './deduplicacion.js';
+import { completarDesdeFuente, fechasCercanas, tiposCompatibles } from './deduplicacion.js';
 import { tipoCanonico } from '../domain/movimientos.js';
 import { hashTexto, registrarDiferida } from './ingesta.js';
 import { detectarBanco } from './bancosExtracto.js';
@@ -306,23 +306,10 @@ function montosOriginales(existentes) {
 
 /** ¿El tipo de la fila del extracto describe el mismo evento que el movimiento existente? */
 function tiposEquivalentes(fila, t, { accountId, tarjetaId }) {
-  if (t.type === fila.type) return accountId == null || t.accountId == null || t.accountId === accountId;
-  if (t.type === 'transferencia')
-    return (
-      accountId != null &&
-      ((fila.type === 'income' && t.cuentaDestinoId === accountId) ||
-        (fila.type === 'expense' && t.accountId === accountId))
-    );
-  if (t.type === 'pago_tarjeta')
-    return (
-      // En el extracto de la cuenta el pago sale como débito; en el de la tarjeta, como abono.
-      (fila.type === 'expense' && accountId != null && t.accountId === accountId) ||
-      (fila.type === 'income' && tarjetaId != null && t.tarjetaId === tarjetaId)
-    );
   // Abonos de tarjeta importados antes como ingreso con tarjetaId.
   if (fila.type === 'pago_tarjeta' && t.type === 'income')
     return tarjetaId != null && t.tarjetaId === tarjetaId;
-  return false;
+  return !!tiposCompatibles({ type: fila.type, accountId, tarjetaId }, t);
 }
 
 export function buscarCoincidenciaExistente(fila, existentes, { accountId, tarjetaId } = {}) {
