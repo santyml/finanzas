@@ -675,7 +675,12 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
       listEl.querySelectorAll('.acc-del-btn').forEach(btn=>{
         btn.addEventListener('click', async ()=>{
           const id = btn.closest('.acc-row').dataset.acc;
-          if(!await askConfirm('¿Eliminar esta cuenta? Sus movimientos se conservan, pero dejarán de sumar a un saldo.')) return;
+          // Una cuenta con saldo y movimientos no se borra: su dinero desaparecería del patrimonio.
+          const acc = data.accounts.find(a=>a.id===id);
+          const saldo = acc ? accountBalance(acc) : 0;
+          const usada = data.transactions.some(t=>t.accountId===id || t.cuentaDestinoId===id);
+          if(saldo !== 0 && usada){ showToast(`Esta cuenta tiene ${formatCOP(saldo)}. Trasládalo a otra cuenta antes de eliminarla.`); return; }
+          if(!await askConfirm(`¿Eliminar esta cuenta?${saldo ? ` Tu disponible bajará ${formatCOP(saldo)}.` : ''} Sus movimientos se conservan, pero dejarán de sumar a un saldo.`)) return;
           data.accounts = data.accounts.filter(a=>a.id!==id);
           await saveData(); renderAll();
         });

@@ -133,7 +133,8 @@ export function patrimonio(datos, { corte } = {}) {
     (datos.investments || []).map((i) => aEntero(i.amount) + saldoRecurso(tx, 'investment', i.id)),
   );
   const tarjetas = sumar(
-    (datos.tarjetas || []).filter((t) => t.estado !== 'cerrada').map((t) => Math.max(0, saldoTarjeta(t, tx))),
+    // Una tarjeta cerrada que aún debe sigue siendo pasivo (con saldo 0 no suma nada).
+    (datos.tarjetas || []).map((t) => Math.max(0, saldoTarjeta(t, tx))),
   );
   // Otras deudas y préstamos de Amortización: la misma lista del simulador y la carga de deuda.
   const otrasDeudas = sumar(deudasDelUsuario(datos).map((d) => d.saldo));

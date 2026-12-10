@@ -526,8 +526,9 @@ test('patrimonio: la tarjeta suma al pasivo', () => {
   };
   const p = patrimonio(datos);
   assert.equal(p.activos, 1000 + 55 + 8 + 500);
-  assert.equal(p.pasivos, 400);
-  assert.equal(p.neto, 1563 - 400);
+  // La tarjeta cerrada que aún debe sigue en el pasivo (ver docs/DECISIONES.md).
+  assert.equal(p.pasivos, 400 + 999);
+  assert.equal(p.neto, 1563 - 1399);
   assert.equal(
     patrimonio({ accounts: [], pockets: [], goals: [], investments: [], transactions: [] }).pasivos,
     0,

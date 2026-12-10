@@ -377,6 +377,12 @@ export function crearTarjetasUI(ctx) {
         {
           class: 'btn-ghost peligro',
           onclick: accion(async () => {
+            // Cerrarla con deuda la sacaría del pasivo y el patrimonio subiría sin pagar nada.
+            const debe = saldoTarjeta(t, movimientosHasta(ctx.datos().transactions, diaBogota()));
+            if (debe > 0)
+              throw new Error(
+                `${t.alias} todavía debe ${formatear(debe)}. Registra el pago antes de cerrarla.`,
+              );
             if (
               !(await ctx.preguntar(`¿Cerrar ${t.alias}? Deja de sumar al pasivo; su historial se conserva.`))
             )
@@ -650,7 +656,18 @@ export function crearTarjetasUI(ctx) {
                       class: 'quitar',
                       'aria-label': `Eliminar la deuda ${d.nombre}`,
                       onclick: accion(async () => {
-                        if (!(await ctx.preguntar(`¿Eliminar la deuda ${d.nombre}?`))) return;
+                        // Con abonos registrados es una deuda real: borrarla subiría el patrimonio sin pagarla.
+                        const conAbonos = datos.transactions.some((t) => t.deudaId === d.id);
+                        if (saldoHoy > 0 && conAbonos)
+                          throw new Error(
+                            `${d.nombre} todavía debe ${formatear(saldoHoy)}. Registra el abono final antes de eliminarla.`,
+                          );
+                        if (
+                          !(await ctx.preguntar(
+                            `¿Eliminar la deuda ${d.nombre}?${saldoHoy > 0 ? ` Tu pasivo bajará ${formatear(saldoHoy)}.` : ''}`,
+                          ))
+                        )
+                          return;
                         datos.deudas = datos.deudas.filter((x) => x.id !== d.id);
                         await ctx.guardar();
                         ctx.renderAll();
