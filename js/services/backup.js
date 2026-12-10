@@ -110,6 +110,15 @@ export function prepararRestauracion(datosActuales, copiaImportada, migrarFn) {
   for (const t of nuevos.transactions ?? []) {
     if (t && Object.hasOwn(t, 'etiquetas') && !Array.isArray(t.etiquetas)) delete t.etiquetas;
   }
+  // Un cobro fijo con día o monto inválido rompería Inicio y el flujo de caja: queda pausado para
+  // que el usuario lo corrija (no se borra).
+  for (const f of nuevos.gastosFijos ?? []) {
+    const dia = Number(f?.diaMes);
+    if (f && (!Number.isInteger(dia) || dia < 1 || dia > 31 || !(Number(f.monto) > 0))) {
+      f.diaMes = Number.isInteger(dia) ? Math.min(31, Math.max(1, dia)) : 1;
+      f.activo = false;
+    }
+  }
   conservarSincronizados(nuevos, datosActuales);
   return nuevos;
 }

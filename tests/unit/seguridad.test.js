@@ -478,3 +478,13 @@ test('restaurar una copia conserva los mensajes del banco sincronizados después
   assert.equal(g3.conciliarCon, 'm1');
   assert.equal(r.settings.sync.cursor, 'nuevo');
 });
+
+test('restaurar: un cobro fijo con día inválido queda pausado en vez de romper Inicio', () => {
+  const r = prepararRestauracion(
+    {},
+    { gastosFijos: [{ id: 'f', nombre: 'Arriendo', monto: 100, dia: 5 }] },
+    migrar,
+  );
+  assert.equal(r.gastosFijos[0].activo, false);
+  assert.equal(r.gastosFijos[0].diaMes, 1);
+});
