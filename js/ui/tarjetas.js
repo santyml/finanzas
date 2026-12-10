@@ -215,16 +215,19 @@ export function crearTarjetasUI(ctx) {
       h(
         'div',
         { class: 'btn-row' },
-        h(
-          'button',
-          {
-            class: 'btn-ghost',
-            onclick: () => {
-              valor.value = minimo;
-            },
-          },
-          `${esperado.fuente === 'extracto' ? 'Mínimo' : 'Pago esperado'} ${formatear(minimo)}`,
-        ),
+        // Con el extracto ya cubierto no se sugiere otro pago: solo el total, si quiere abonar.
+        esperado.fuente === 'pagado'
+          ? h('span', { class: 'nota' }, 'Extracto pagado')
+          : h(
+              'button',
+              {
+                class: 'btn-ghost',
+                onclick: () => {
+                  valor.value = minimo;
+                },
+              },
+              `${esperado.fuente === 'extracto' ? 'Lo que falta del mínimo' : 'Pago esperado'} ${formatear(minimo)}`,
+            ),
         h(
           'button',
           {
