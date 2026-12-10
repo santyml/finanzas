@@ -47,7 +47,7 @@ export function enfocables(contenedor) {
  * Devuelve true si gestionó la tecla.
  */
 export function atraparTab(e, contenedor) {
-  if (e.key !== 'Tab') return false;
+  if (e.defaultPrevented || e.key !== 'Tab') return false;
   const lista = enfocables(contenedor);
   if (!lista.length) {
     e.preventDefault();

@@ -4,6 +4,7 @@ import {
   normalizar,
   interpretarMontoBusqueda,
   interpretarConsulta,
+  esAnio,
   textoMovimiento,
   coincideMovimiento,
   buscarMovimientos,
@@ -253,4 +254,25 @@ test('buscar agrupa acciones y movimientos con el total', () => {
   assert.equal(vacia.movimientos.total, 0);
   assert.equal(vacia.total, 4);
   assert.equal(buscar(datos, 'zara').total, 1);
+});
+
+test('interpretarConsulta: un año suelto es rango del año, no monto', () => {
+  const c = interpretarConsulta('2025', { hoy: HOY });
+  assert.equal(c.monto, null);
+  assert.deepEqual(c.rango, { desde: '2025-01-01', hasta: '2025-12-31', etiqueta: '2025' });
+  assert.equal(interpretarConsulta('2025 dic', { hoy: HOY }).rango.etiqueta, '2025-12');
+  assert.equal(interpretarConsulta('$2025', { hoy: HOY }).monto.valor, 2025);
+  assert.equal(interpretarConsulta('2025k', { hoy: HOY }).monto.valor, 2025000);
+  assert.equal(interpretarMontoBusqueda('2025'), null);
+});
+
+test('interpretarConsulta: tras un mes solo se toma como año uno plausible', () => {
+  const c = interpretarConsulta('dic 5000', { hoy: HOY });
+  assert.notEqual(c.rango.etiqueta.slice(0, 4), '5000');
+  assert.equal(c.monto.valor, 5000);
+  assert.equal(esAnio('2025', 2026), true);
+  assert.equal(esAnio('2027', 2026), true);
+  assert.equal(esAnio('2028', 2026), false);
+  assert.equal(esAnio('5000', 2026), false);
+  assert.equal(esAnio('1899', 2026), false);
 });

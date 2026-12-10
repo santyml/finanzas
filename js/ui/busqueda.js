@@ -273,6 +273,8 @@ export function crearBusquedaUI(ctx, { ir, abrirRegistro, ingesta }) {
 
   function abrir() {
     if (overlay.classList.contains('show') || document.body.classList.contains('bloqueado')) return;
+    // No abrir encima del menú lateral, de otro modal ni del resumen imprimible.
+    if (document.querySelector('#menuDrawer:not([hidden]), .modal-overlay.show, #resumenImprimible')) return;
     previo = document.activeElement;
     overlay.classList.add('show');
     document.body.classList.add('con-modal');
@@ -284,7 +286,9 @@ export function crearBusquedaUI(ctx, { ir, abrirRegistro, ingesta }) {
   function cerrar({ devolverFoco = true } = {}) {
     if (!overlay.classList.contains('show')) return;
     overlay.classList.remove('show');
-    if (!document.querySelector('.modal-overlay.show')) document.body.classList.remove('con-modal');
+    if (!document.querySelector('.modal-overlay.show, #menuDrawer:not([hidden])')) {
+      document.body.classList.remove('con-modal');
+    }
     if (devolverFoco && previo?.isConnected) previo.focus();
   }
 
@@ -326,6 +330,8 @@ export function crearBusquedaUI(ctx, { ir, abrirRegistro, ingesta }) {
     if (abierta && e.key === 'Escape') {
       e.preventDefault();
       cerrar();
+      // Que el Escape no cierre también el menú o modal de debajo.
+      e.stopImmediatePropagation();
       return;
     }
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {

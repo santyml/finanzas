@@ -115,6 +115,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     setTimeout(()=>{ (overlay.querySelector('[autofocus]') || enfocables()[0])?.focus(); }, 0);
     let cerrado = false;
     const tecla = (e)=>{
+      if(e.defaultPrevented) return;
       if(e.key==='Escape'){ e.preventDefault(); cerrar(); return; }
       if(e.key==='Tab'){
         const l = [...enfocables()];
