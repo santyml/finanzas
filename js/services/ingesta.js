@@ -9,6 +9,7 @@ import { normalizarTexto } from '../parsers/bancolombia/comun.js';
 import { aprender, categorizar } from './categorizacion.js';
 import { buscarDuplicado, completarDesdeFuente } from './deduplicacion.js';
 import { buscarCandidatoManual } from './conciliacion.js';
+import { bancos as bancosOtros } from '../parsers/bancos/otros.js';
 
 /** tipo del parser → cómo se registra. */
 const MAPA_TIPOS = {
@@ -68,6 +69,16 @@ export function digitosDeCuenta(cuentaObj) {
   return [cuentaObj.ultimos4, cuentaObj.ultimos4Debito].filter((d) => /^\d{4}$/.test(d ?? ''));
 }
 
+const BANCOS_CONOCIDOS = [['Bancolombia', /\bbancolombia\b/i], ...bancosOtros];
+
+/** ¿La cuenta puede ser del banco del mensaje? Si alguno de los dos no se sabe, sí. */
+function mismoBanco(cuenta, bancoMensaje) {
+  if (!bancoMensaje) return true;
+  const texto = `${cuenta.banco ?? ''} ${cuenta.name ?? ''}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const deCuenta = BANCOS_CONOCIDOS.find(([, re]) => re.test(texto))?.[0];
+  return !deCuenta || deCuenta === bancoMensaje;
+}
+
 /** Resuelve cuenta y tarjeta por últimos 4; con una sola cuenta y sin coincidencia, usa esa. */
 function asociar(parseado, regla, datos) {
   const { ultimos4 } = parseado;
@@ -84,9 +95,12 @@ function asociar(parseado, regla, datos) {
     const porUltimos = digitosCuenta
       ? cuentasBanco.find((a) => digitosDeCuenta(a).includes(digitosCuenta))
       : null;
-    // Con una sola cuenta se asume esa, salvo que tenga otros dígitos: sería una cuenta no registrada.
+    // Con una sola cuenta se asume esa, salvo que tenga otros dígitos (sería una cuenta no
+    // registrada) o que sea de otro banco que el del mensaje.
     const unica =
-      cuentasBanco.length === 1 && (!digitosCuenta || !digitosDeCuenta(cuentasBanco[0]).length)
+      cuentasBanco.length === 1 &&
+      (!digitosCuenta || !digitosDeCuenta(cuentasBanco[0]).length) &&
+      mismoBanco(cuentasBanco[0], parseado.banco)
         ? cuentasBanco[0]
         : null;
     // Sin dígitos (ej. nómina que no los trae), el tipo de cuenta del mensaje desempata si es único.

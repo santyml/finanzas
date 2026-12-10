@@ -3,7 +3,7 @@ import { diaBogota, horaBogota, interpretarFecha, interpretarHora } from '../../
 import { interpretarMonto } from '../../domain/money.js';
 import { normalizarTexto } from '../bancolombia/comun.js';
 
-const bancos = [
+export const bancos = [
   ['Banco de Bogotá', /\bbanco de bogota\b/i],
   ['Nequi', /\bnequi\b/i],
   ['Daviplata', /\bdaviplata\b/i],

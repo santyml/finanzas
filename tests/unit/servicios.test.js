@@ -1598,3 +1598,13 @@ test('pago de tarjeta del extracto de la tarjeta toma la cuenta del débito que 
   completarDesdeFuente(pago, { type: 'expense', amount: 200000, accountId: 'a' });
   assert.equal(pago.accountId, 'a');
 });
+
+test('alerta de Lulo con una sola cuenta Bancolombia: no se carga a esa cuenta', () => {
+  const d = {
+    ...base(),
+    accounts: [{ id: 'b', name: 'Bancolombia Ahorros', tipo: 'ahorros', startBalance: 200000 }],
+  };
+  procesarMensaje(d, msg('l1', 'Lulo Bank: Compraste $50.000 en TIENDA el 10/12/2026', 'manual'), ctx);
+  const t = d.transactions.at(-1);
+  assert.equal(t.accountId, null);
+});
