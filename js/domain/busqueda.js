@@ -49,6 +49,8 @@ const MULTIPLICADORES = new Map([
   ['palos', 1000000],
 ]);
 
+const ANIO_RE = /^(19|20)\d{2}$/;
+
 /** "1,5" o "1.5" con sufijo es un decimal; "1.500" sin sufijo son miles (lo resuelve interpretarMonto). */
 function numeroConSufijo(base, sufijo) {
   const mult = MULTIPLICADORES.get(sufijo);
@@ -64,7 +66,10 @@ function numeroConSufijo(base, sufijo) {
  * @returns {number|null}
  */
 export function interpretarMontoBusqueda(texto) {
-  const t = normalizar(texto)
+  const crudo = normalizar(texto);
+  // Un año suelto ("2025") no es monto salvo que lleve "$".
+  if (ANIO_RE.test(crudo)) return null;
+  const t = crudo
     .replace(/^\$\s*/, '')
     .replace(/^cop\s*/, '');
   const conSufijo = t.match(/^(\d+(?:[.,]\d+)*)\s*(k|mil|mm|m|millon|millones|palos?)$/);
@@ -72,6 +77,11 @@ export function interpretarMontoBusqueda(texto) {
   if (!/^\d{1,3}(?:[.,]\d{3})+$|^\d+$/.test(t)) return null;
   const valor = interpretarMonto(t);
   return valor != null && valor >= 1000 ? valor : null;
+}
+
+/** true si `tok` es un año plausible: 19xx/20xx y no más allá del año siguiente a `anioHoy`. */
+export function esAnio(tok, anioHoy) {
+  return ANIO_RE.test(tok) && Number(tok) <= anioHoy + 1;
 }
 
 /** Margen de "aproximado": 5 % del valor, mínimo $1.000. */
@@ -116,12 +126,23 @@ export function interpretarConsulta(texto, { hoy = diaBogota() } = {}) {
     const numMes = !rango && MES_POR_PALABRA.get(tok.replace(/\.$/, ''));
     if (numMes) {
       let anio = numMes > mesHoy ? anioHoy - 1 : anioHoy;
-      if (sig && /^\d{4}$/.test(sig)) {
+      if (sig && esAnio(sig, anioHoy)) {
         anio = Number(sig);
         i++;
       }
       const mes = `${anio}-${String(numMes).padStart(2, '0')}`;
       rango = { desde: `${mes}-01`, hasta: `${mes}-${ultimoDiaMes(mes)}`, etiqueta: mes };
+      continue;
+    }
+    if (!rango && esAnio(tok, anioHoy)) {
+      const numMesSig = sig && MES_POR_PALABRA.get(sig.replace(/\.$/, ''));
+      if (numMesSig) {
+        const mes = `${tok}-${String(numMesSig).padStart(2, '0')}`;
+        rango = { desde: `${mes}-01`, hasta: `${mes}-${ultimoDiaMes(mes)}`, etiqueta: mes };
+        i++;
+      } else {
+        rango = { desde: `${tok}-01-01`, hasta: `${tok}-12-31`, etiqueta: tok };
+      }
       continue;
     }
     const valor = monto ? null : interpretarMontoBusqueda(tok);
