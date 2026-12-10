@@ -1608,3 +1608,11 @@ test('alerta de Lulo con una sola cuenta Bancolombia: no se carga a esa cuenta',
   const t = d.transactions.at(-1);
   assert.equal(t.accountId, null);
 });
+
+test('mensaje pegado sin fecha: la misma alerta en otro día es otra compra', async () => {
+  const { idMensajePegado } = await import('../../js/ui/ingesta.js');
+  const t = 'Nequi: Pagaste $15.000 en TIENDA';
+  assert.notEqual(idMensajePegado(t, '2026-12-07T10:00'), idMensajePegado(t, '2026-12-08T10:00'));
+  const f = 'Bancolombia: Compraste $15.000 en TIENDA el 06/12/2026';
+  assert.equal(idMensajePegado(f, '2026-12-07T10:00'), idMensajePegado(f, '2026-12-08T10:00'));
+});

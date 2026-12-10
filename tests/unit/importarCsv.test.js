@@ -1170,3 +1170,10 @@ test('CSV propio: un traslado a un bolsillo que no existe aquí queda pendiente'
   importarFilasCsv(r.filas, destino, { accountId: 'b', nuevoId: () => `n${++n}` });
   assert.ok(destino.transactions.every((t) => t.estado === 'pendiente_revision'));
 });
+
+test('xlsx: una fecha con hora cerca de medianoche no se redondea al día siguiente', async () => {
+  const xml =
+    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row><c><v>45291.99931</v></c><c><v>-45000.000000000007</v></c></row></sheetData></worksheet>';
+  const csv = await xlsxACsv(crearZip([['xl/worksheets/sheet1.xml', xml]]));
+  assert.equal(csv, '45291.99931,-45000');
+});

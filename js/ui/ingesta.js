@@ -981,7 +981,7 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
       for (const texto of mensajes) {
         const { resultado } = procesarMensaje(
           ctx.datos(),
-          { rowId: `manual_${hashTexto(texto)}`, fuente: 'manual', recibidoEn, textoRelevante: texto },
+          { rowId: idMensajePegado(texto, recibidoEn), fuente: 'manual', recibidoEn, textoRelevante: texto },
           contexto(),
         );
         conteo[resultado]++;
@@ -1437,4 +1437,15 @@ export function mezclaTarjetaYCuenta(archivos) {
 export function ordenLote(datos, ids) {
   const esFijo = (id) => datos.transactions.find((t) => t.id === id)?.origen === 'fijo';
   return [...ids.filter((id) => !esFijo(id)), ...ids.filter(esFijo)];
+}
+
+/**
+ * Identidad de un mensaje pegado. Sin fecha en el texto, su fecha es la del día en que se pega:
+ * la misma alerta pegada otro día es otra compra, no un repetido.
+ */
+export function idMensajePegado(texto, recibidoEn) {
+  const conFecha = /\b\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b|\b\d{4}-\d{2}-\d{2}\b/.test(texto);
+  return conFecha
+    ? `manual_${hashTexto(texto)}`
+    : `manual_${hashTexto(texto)}_${String(recibidoEn).slice(0, 10)}`;
 }

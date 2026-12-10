@@ -146,8 +146,13 @@ export function parsearHojaXml(xml, sharedStrings = []) {
       if (tipo === 's') valor = /^\d+$/.test(valor.trim()) ? (sharedStrings[Number(valor)] ?? '') : '';
       if (tipo === 'inlineStr') valor = textoEnriquecido(contenido);
       // Celdas numéricas con error de coma flotante ("-45000.000000000007"): se redondean a centavos.
-      if ((!tipo || tipo === 'n') && /^-?\d+\.\d{3,}(?:e-?\d+)?$/i.test(valor.trim()))
-        valor = String(Math.round(Number(valor) * 100) / 100);
+      // Solo si de verdad es ruido de coma flotante: una fecha con hora (45291.99931) no se toca.
+      if ((!tipo || tipo === 'n') && /^-?\d+\.\d{3,}(?:e-?\d+)?$/i.test(valor.trim())) {
+        const centavos = Number(valor) * 100;
+        const decimales = /\.(\d+)/.exec(valor)?.[1].length ?? 0;
+        if (Math.abs(centavos - Math.round(centavos)) < 1e-6 || decimales <= 3)
+          valor = String(Math.round(centavos) / 100);
+      }
       longitud += valor.length + 1;
       validarTamano(longitud);
       fila.push(valor);
