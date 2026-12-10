@@ -1265,3 +1265,21 @@ test('patrimonio: un movimiento descartado de hace meses no alarga la serie', as
   };
   assert.equal(serieNetoMensual(datos, '2026-12', { hoy: '2026-12-10' }).length, 1);
 });
+
+test('CDT cobrado: sus tres movimientos se reconocen como parte del cobro', async () => {
+  const { cobrarCdt, esDelCobroDeCdt } = await import('../../js/domain/patrimonio.js');
+  const inv = {
+    id: 'c',
+    entity: 'Banco',
+    amount: 1000000,
+    rate: 10,
+    termMonths: 12,
+    startDate: '2025-12-01',
+  };
+  const datos = { accounts: [{ id: 'a' }], investments: [inv], transactions: [] };
+  let n = 0;
+  const movs = cobrarCdt(datos, inv, { accountId: 'a', fecha: '2026-12-02', nuevoId: () => `m${++n}` });
+  datos.transactions.push(...movs.filter((m) => !datos.transactions.includes(m)));
+  for (const m of datos.transactions) assert.equal(esDelCobroDeCdt(datos, m), true, m.type);
+  assert.equal(esDelCobroDeCdt(datos, { id: 'z', type: 'expense', transferencia_id: 'otro' }), false);
+});

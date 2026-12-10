@@ -6,7 +6,7 @@ import { aEntero, formatear, formatearConSigno, sumar } from './domain/money.js'
 import { CATEGORIAS_GASTO, CATEGORIAS_INGRESO } from './domain/categorias.js';
 import { saldoCuenta, estadisticasMes, cuenta as esVigente, textoTasaAhorro, movimientosHasta, TIPOS_GASTO, copiaIndependiente } from './domain/movimientos.js';
 import { patrimonio, saldoRecurso, saldoAntesDeEliminar } from './domain/presupuesto.js';
-import { saldoMeta, planesMetas, textoPlan, valorAlVencimientoCdt, cobrarCdt, revisarCobrosCdt, cdtsPorVencer } from './domain/patrimonio.js';
+import { saldoMeta, planesMetas, textoPlan, valorAlVencimientoCdt, cobrarCdt, revisarCobrosCdt, cdtsPorVencer, esDelCobroDeCdt } from './domain/patrimonio.js';
 import { proyeccionCdt, nombreDeDeuda } from './domain/deudas.js';
 import { diaBogota, plural } from './domain/fechas.js';
 import { sincronizarCiclos } from './domain/tarjetas.js';
@@ -619,6 +619,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
       const date = document.getElementById('editTxDate').value;
       const note = document.getElementById('editTxNote').value.trim();
       if(!amount || amount<=0 || !date) { showToast('Escribe un monto mayor que cero y la fecha'); return; }
+      if(amount!==t.amount && esDelCobroDeCdt(data, t)){ showToast('Es el cobro de un CDT: para corregirlo, elimina el cobro y vuelve a cobrarlo.'); return; }
       // El monto que informó el banco sigue sirviendo para reconocer el mismo cobro en el extracto.
       if(amount!==t.amount && t.fuentes?.length) t.montoIngerido ??= t.amount;
       t.amount = amount; t.date = date; t.note = note;

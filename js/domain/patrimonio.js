@@ -407,3 +407,12 @@ export function cdtsPorVencer(investments, hoy, dias = 30) {
     .filter((x) => x.diasRestantes >= 0 && x.diasRestantes <= dias)
     .sort((a, b) => a.diasRestantes - b.diasRestantes);
 }
+
+/**
+ * ¿El movimiento es parte del cobro de un CDT (salida del CDT, entrada a la cuenta o rendimiento)?
+ * Su monto no se edita suelto: cambiaría el abono sin reabrir el CDT, que sigue "Cobrado".
+ */
+export function esDelCobroDeCdt(datos, t) {
+  const clave = t.cobroCdtId ?? t.transferencia_id;
+  return !!clave && (datos.transactions || []).some((x) => x.cobroCdtId === clave);
+}
