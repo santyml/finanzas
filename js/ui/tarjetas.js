@@ -13,7 +13,7 @@ import {
   graficoLineas,
 } from './dom.js';
 import { icono } from './iconos.js';
-import { aEntero, formatear } from '../domain/money.js';
+import { aEntero, formatear, sumar } from '../domain/money.js';
 import { diaBogota } from '../domain/fechas.js';
 import {
   saldoTarjeta,
@@ -46,9 +46,9 @@ import {
   cuotasCausadasDe,
 } from '../domain/causacion.js';
 import { crearAmortizacionUI } from './amortizacion.js';
-import { recurrentesSinFijo } from '../domain/proyeccion.js';
+import { recurrentesSinFijo, cobrosFijosDelMes } from '../domain/proyeccion.js';
 import { saldoCuenta, saldoDeuda, movimientosHasta } from '../domain/movimientos.js';
-import { promediosMensuales } from '../domain/salud.js';
+import { promediosMensuales, ingresoEsperadoDelMes } from '../domain/salud.js';
 
 // Par categórico validado (azul/aqua), distinto de los colores de ingreso/gasto/marca.
 const COLORES = { avalancha: '#3987E5', bola_de_nieve: '#C98500' };
@@ -823,11 +823,23 @@ export function crearTarjetasUI(ctx) {
         .filter((d) => d.saldo > 0)
         .map((d) => ({ monto: d.cuota })),
     ];
+    // Este mes: el ingreso esperado y los fijos (cobrados + por venir), los mismos de "Puedes gastar
+    // hoy" y del cierre estimado; cada fijo se cuenta una vez.
+    const deudasMes = sumar(
+      deudasDelUsuario({ ...datos, transactions: movimientosHasta(datos.transactions, diaBogota()) })
+        .filter((d) => d.saldo > 0 || d.pagadaEn(hoy))
+        .map((d) => d.cuota),
+    );
+    const primerMes = {
+      ingresos: ingresoEsperadoDelMes(datos.transactions, hoy),
+      recurrentes: cobrosFijosDelMes(datos, diaBogota()).total + deudasMes,
+    };
     // Las cuotas que faltan se cuentan desde las ya facturadas (causadas), no desde "+1 cuota".
     const filas = flujoCaja({
       mesInicio: hoy,
       meses: 6,
       ingresoMensual,
+      primerMes,
       recurrentes: fijos,
       diferidas: datos.comprasDiferidas.map((c) => ({
         ...c,
@@ -844,7 +856,7 @@ export function crearTarjetasUI(ctx) {
         h(
           'p',
           { class: 'nota' },
-          'Ingreso: promedio de los últimos 3 meses cerrados. Fijos: cobros fijos, recurrentes y mínimos de otras deudas. No incluye gastos variables ni pagos de tarjeta distintos a sus cuotas; el saldo día a día está en el flujo de caja de Inicio.',
+          'Este mes: ingreso esperado y fijos cobrados más los que faltan. Meses siguientes: ingreso promedio de los últimos 3 meses cerrados. Fijos: cobros fijos, recurrentes y mínimos de otras deudas. No incluye gastos variables ni pagos de tarjeta distintos a sus cuotas; el saldo día a día está en el flujo de caja de Inicio.',
         ),
         h(
           'div',

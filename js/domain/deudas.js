@@ -107,7 +107,14 @@ export function compararEstrategias(deudas, presupuesto, mesInicio) {
  * que faltan parten de las ya facturadas (`cuotasCausadas`); sin ese dato, de `cuotasPagadas`.
  * @returns {Array<{mes:string, ingresos:number, cuotas:number, recurrentes:number, neto:number}>}
  */
-export function flujoCaja({ mesInicio, meses = 12, ingresoMensual = 0, recurrentes = [], diferidas = [] }) {
+export function flujoCaja({
+  mesInicio,
+  meses = 12,
+  ingresoMensual = 0,
+  recurrentes = [],
+  diferidas = [],
+  primerMes = null,
+}) {
   const totalRecurrentes = sumar(recurrentes.map((r) => r.monto));
   const salida = [];
   for (let k = 0; k < meses; k++) {
@@ -117,13 +124,15 @@ export function flujoCaja({ mesInicio, meses = 12, ingresoMensual = 0, recurrent
       const fila = tabla[(c.cuotasCausadas ?? c.cuotasPagadas ?? 0) + k];
       if (fila) cuotas += fila.cuota;
     }
-    const ingresos = aEntero(ingresoMensual);
+    // El mes en curso usa lo que ya se sabe de él (ingreso esperado, fijos cobrados y por venir).
+    const ingresos = aEntero(k === 0 && primerMes ? primerMes.ingresos : ingresoMensual);
+    const fijos = k === 0 && primerMes ? aEntero(primerMes.recurrentes) : totalRecurrentes;
     salida.push({
       mes: sumarMeses(mesInicio, k),
       ingresos,
       cuotas,
-      recurrentes: totalRecurrentes,
-      neto: ingresos - cuotas - totalRecurrentes,
+      recurrentes: fijos,
+      neto: ingresos - cuotas - fijos,
     });
   }
   return salida;

@@ -631,3 +631,21 @@ test('C7: cuotas marcadas como pagadas que aún no se facturan se detectan', asy
   assert.equal(cuotasAdelantadas(compra, []), 3);
   assert.equal(cuotasAdelantadas({ ...compra, cuotasPagadas: 2 }, []), 0);
 });
+
+test('compromisos por mes: el mes en curso usa el ingreso esperado y los fijos del mes', async () => {
+  const { flujoCaja } = await import('../../js/domain/deudas.js');
+  const filas = flujoCaja({
+    mesInicio: '2026-12',
+    meses: 2,
+    ingresoMensual: 4000000,
+    recurrentes: [{ monto: 1000000 }],
+    primerMes: { ingresos: 5200000, recurrentes: 1100000 },
+  });
+  assert.deepEqual(
+    filas.map((f) => [f.mes, f.ingresos, f.recurrentes, f.neto]),
+    [
+      ['2026-12', 5200000, 1100000, 4100000],
+      ['2027-01', 4000000, 1000000, 3000000],
+    ],
+  );
+});
