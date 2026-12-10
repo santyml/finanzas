@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { aEntero, sumar, formatear, prorratear, interpretarMonto } from '../../js/domain/money.js';
+import {
+  aEntero,
+  sumar,
+  formatear,
+  formatearConSigno,
+  prorratear,
+  interpretarMonto,
+} from '../../js/domain/money.js';
 import {
   diaBogota,
   horaBogota,
@@ -567,4 +574,11 @@ test('ciclos: el estado pagado se recalcula en ambos sentidos y para todas las t
   d.transactions = [{ ...pago, date: '2026-11-11' }];
   assert.equal(sincronizarCiclos(d).ciclos[0].pagado, false);
   assert.deepEqual(sincronizarCiclos({ tarjetas: [], transactions: [] }).ciclos, []);
+});
+
+test('formatearConSigno: signo explícito sin depender del color', () => {
+  assert.equal(formatearConSigno(1500), '+$1.500');
+  assert.equal(formatearConSigno(-1234567), '−$1.234.567');
+  assert.equal(formatearConSigno(0), '$0');
+  assert.equal(formatearConSigno('abc'), '$0');
 });

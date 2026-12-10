@@ -543,7 +543,7 @@ prueba('traslado entre cuentas, abono a una deuda y buscador del historial', asy
   assert.equal(d.transactions.find((t) => t.type === 'pago_deuda').amount, 280000);
   assert.equal(d.transactions.find((t) => t.type === 'interes').amount, 20000);
   await tab(p, 'Inicio');
-  assert.equal(await p.textContent('#sumExpense'), '$20.000', 'solo el interés es gasto');
+  assert.equal(await p.textContent('#sumExpense'), '\u2212$20.000', 'solo el interés es gasto');
   assert.equal(await p.textContent('#headerTotalBalance'), '$700.000');
   assert.ok(
     (await p.textContent('#vistaHoy')).includes('Próximos pagos') === false,

@@ -1,6 +1,6 @@
 /** Pestaña Análisis: desglose mensual o anual por etiqueta, detalle de pagos y reetiquetado en lote. */
 
-import { h, montar, monto, campo, selector, vacio, encabezado, seguro } from './dom.js';
+import { h, montar, monto, campo, selector, vacio, irA, encabezado, seguro } from './dom.js';
 import { CATEGORIAS_GASTO, CATEGORIAS_INGRESO } from '../domain/categorias.js';
 import { diaBogota } from '../domain/fechas.js';
 
@@ -129,6 +129,7 @@ export function crearAnalisisUI(ctx) {
           todoElAnio
             ? `No hay ${clase} registrados todavía.`
             : `No hay ${clase} en ${mesSeleccionado}. Prueba con otro mes o toca "Todo el historial".`,
+          todoElAnio ? { texto: 'Importar un extracto', alHacer: irA('importar') } : null,
         ),
       );
       return;

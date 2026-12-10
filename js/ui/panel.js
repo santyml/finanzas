@@ -1,6 +1,19 @@
 /** Inicio (hoy, salud, patrimonio), presupuesto, exportes, seguridad, diagnóstico y guía inicial. */
 
-import { h, s, montar, monto, campo, entradaMonto, selector, vacio, encabezado, seguro } from './dom.js';
+import {
+  h,
+  s,
+  montar,
+  monto,
+  montoFlujo,
+  campo,
+  entradaMonto,
+  selector,
+  vacio,
+  irA,
+  encabezado,
+  seguro,
+} from './dom.js';
 import { icono } from './iconos.js';
 import { aEntero, formatear } from '../domain/money.js';
 import { diaBogota, ultimoDiaMes, plural } from '../domain/fechas.js';
@@ -175,8 +188,24 @@ export function crearPanelUI(ctx, ingesta) {
           )
         : null;
 
+    // Sin movimientos todavía, Inicio dice qué hacer en vez de mostrar cifras en cero.
+    const sinMovimientos = !datos.transactions.length;
     const contenedor = montar(
       'vistaHoy',
+      sinMovimientos
+        ? h(
+            'div',
+            { class: 'card' },
+            vacio(
+              'Aún no hay movimientos',
+              'Importa un extracto de tu banco o registra tu primer gasto con el botón +.',
+              {
+                texto: 'Importar un extracto',
+                alHacer: irA('importar'),
+              },
+            ),
+          )
+        : null,
       tarjetaHoy,
       compromisos.length ? encabezado('Próximos pagos', '30 días') : null,
       compromisos.length
@@ -199,17 +228,13 @@ export function crearPanelUI(ctx, ingesta) {
                   h('div', { class: 'compromiso-titulo' }, c.titulo),
                   h('div', { class: 'compromiso-detalle' }, `${c.detalle} · ${textoDias(c.dias)}`),
                 ),
-                h(
-                  'span',
-                  { class: `monto${c.entra ? ' entra' : ''}` },
-                  `${c.entra ? '+' : ''}${formatear(c.monto)}`,
-                ),
+                montoFlujo(c.entra ? c.monto : -c.monto),
               ),
             ),
           )
         : null,
     );
-    contenedor.hidden = !tarjetaHoy && !compromisos.length;
+    contenedor.hidden = !sinMovimientos && !tarjetaHoy && !compromisos.length;
   }
 
   function renderPanel() {
@@ -246,12 +271,7 @@ export function crearPanelUI(ctx, ingesta) {
     ].filter(([k]) => p.desglose[k] > 0);
     const pasivo = (nombre, valor) =>
       valor > 0
-        ? h(
-            'div',
-            { class: 'desglose-fila pasivo' },
-            h('span', {}, nombre),
-            h('span', { class: 'monto' }, `−${formatear(valor)}`),
-          )
+        ? h('div', { class: 'desglose-fila pasivo' }, h('span', {}, nombre), montoFlujo(-valor))
         : null;
 
     const cobertura = mapaCoberturaAnual(datos, Number(mes.slice(0, 4)), hoy());
