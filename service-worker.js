@@ -28,6 +28,7 @@ const APP_SHELL = [
   './js/domain/money.js',
   './js/domain/movimientos.js',
   './js/domain/presupuesto.js',
+  './js/domain/proyeccion.js',
   './js/domain/salud.js',
   './js/domain/tarjetas.js',
   './js/parsers/registry.js',

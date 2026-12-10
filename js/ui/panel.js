@@ -22,6 +22,7 @@ import { estadisticasMes, textoTasaAhorro } from '../domain/movimientos.js';
 import { indicadoresSalud, ritmoDelMes, puntajeSalud, metaAhorro } from '../domain/salud.js';
 import { proximosCompromisos, patrimonioHistorico } from '../domain/analisis.js';
 import { mapaCoberturaAnual } from '../domain/cobertura.js';
+import { proyectarFlujoCaja, avisoProyeccion, fechaLarga } from '../domain/proyeccion.js';
 import { saldoTarjeta, utilizacion, alertasTarjeta, cicloVigente } from '../domain/tarjetas.js';
 import { tablasPowerBi, archivosCsv } from '../services/exportacion.js';
 import {
@@ -97,6 +98,67 @@ function chispa(valores) {
   );
 }
 
+/** Saldo proyectado día a día: línea, raya en $0 si la cruza y punto en el día más bajo. */
+function graficoProyeccion(dias, minimo) {
+  const ancho = 300;
+  const alto = 72;
+  const valores = dias.map((d) => d.saldo);
+  const piso = Math.min(0, ...valores);
+  const techo = Math.max(0, ...valores);
+  const rango = techo - piso || 1;
+  const x = (i) => 4 + (i / Math.max(1, valores.length - 1)) * (ancho - 8);
+  const y = (v) => 6 + (1 - (v - piso) / rango) * (alto - 12);
+  const puntos = valores.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  const iMin = dias.findIndex((d) => d.fecha === minimo.fecha);
+  return s(
+    'svg',
+    {
+      class: 'chispa proyeccion-grafico',
+      viewBox: `0 0 ${ancho} ${alto}`,
+      preserveAspectRatio: 'none',
+      role: 'img',
+      'aria-label': `Saldo proyectado a ${dias.length - 1} días; mínimo ${formatear(minimo.saldo)} el ${fechaLarga(minimo.fecha)}`,
+    },
+    s('line', { class: 'cero', x1: 4, x2: ancho - 4, y1: y(0).toFixed(1), y2: y(0).toFixed(1) }),
+    s('polyline', { class: 'linea', points: puntos, 'vector-effect': 'non-scaling-stroke' }),
+    s('circle', {
+      class: `punto${minimo.saldo < 0 ? ' negativo' : ''}`,
+      cx: x(iMin).toFixed(1),
+      cy: y(minimo.saldo).toFixed(1),
+      r: 3.5,
+    }),
+  );
+}
+
+/** Tarjeta "Flujo de caja (90 días)" para Inicio; null si no hay nada que proyectar. */
+function tarjetaProyeccion(datos, dia) {
+  const p = proyectarFlujoCaja(datos, dia, 90);
+  if (!p.eventos.length && !p.gastoDiario) return null;
+  const aviso = avisoProyeccion(p);
+  return [
+    encabezado('Flujo de caja', '90 días'),
+    h(
+      'div',
+      { class: 'card proyeccion' },
+      h(
+        'div',
+        { class: 'fila-simple' },
+        h('small', {}, 'Saldo hoy'),
+        h('b', { class: 'monto' }, formatear(p.saldoInicial)),
+        h('small', {}, 'En 90 días'),
+        h('b', { class: `monto${p.final < 0 ? ' negativo' : ''}` }, formatear(p.final)),
+      ),
+      graficoProyeccion(p.dias, p.minimo),
+      h('div', { class: `chip ${aviso.nivel === 'urgente' ? 'chip-urgente' : 'chip-info'}` }, aviso.texto),
+      h(
+        'p',
+        { class: 'nota' },
+        `Incluye ${plural(p.eventos.length, 'pago o ingreso programado', 'pagos e ingresos programados')} y un gasto variable de ${formatear(p.gastoDiario)} al día (promedio de 3 meses).`,
+      ),
+    ),
+  ];
+}
+
 export function crearPanelUI(ctx, ingesta) {
   const accion = (fn) => seguro(fn, ctx.toast);
   const hoy = () => diaBogota();
@@ -130,6 +192,7 @@ export function crearPanelUI(ctx, ingesta) {
     const porRevisar = ingesta.contarPendientes();
     const compromisos = proximosCompromisos(datos, dia, 30).slice(0, 6);
     const avanceMes = Math.round((Number(dia.slice(8, 10)) / ultimoDiaMes(mes)) * 100);
+    const flujo = tarjetaProyeccion(datos, dia);
 
     const tarjetaHoy =
       ritmo.base || efectivo.sinRastrear > 0 || urgentes.length || porRevisar
@@ -234,8 +297,10 @@ export function crearPanelUI(ctx, ingesta) {
             ),
           )
         : null,
+      flujo,
     );
     contenedor.hidden = !sinMovimientos && !tarjetaHoy && !compromisos.length;
+    contenedor.hidden = !tarjetaHoy && !compromisos.length && !flujo;
   }
 
   function renderPanel() {
