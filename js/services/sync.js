@@ -208,6 +208,23 @@ export async function sincronizar({
       const v = validarItem(crudo);
       if (!v) {
         resumen.invalidos++;
+        // El cursor ya pasó de este mensaje: si se identifica, queda en "Sin reconocer" para verlo y
+        // registrarlo a mano, en vez de perderse.
+        const rowId = typeof crudo?.rowId === 'string' && RE_ROWID.test(crudo.rowId) ? crudo.rowId : null;
+        if (rowId && !datos.ingesta.some((i) => i.rowId === rowId)) {
+          const texto =
+            typeof crudo.textoRelevante === 'string' ? crudo.textoRelevante.slice(0, MAX_TEXTO) : '';
+          datos.ingesta.push({
+            rowId,
+            fuente: FUENTES.has(crudo.source) ? crudo.source : 'gmail',
+            recibidoEn: typeof crudo.receivedAt === 'string' ? crudo.receivedAt : null,
+            estado: 'no_reconocido',
+            motivo: 'invalido',
+            textoRelevante: texto,
+            movimientoId: null,
+          });
+          porConfirmar.push(rowId);
+        }
         continue;
       }
       const { resultado } = procesarMensaje(

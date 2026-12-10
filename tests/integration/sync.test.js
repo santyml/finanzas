@@ -274,3 +274,31 @@ test('un token incorrecto no provoca el cambio a GET', async (t) => {
   await assert.rejects(malo.probar(), (err) => err.codigo === 'unauthorized');
   assert.equal(e.estado.tokensEnUrl, 0);
 });
+
+test('un mensaje inválido pero identificable queda en "Sin reconocer", no se pierde', async (t) => {
+  const e = await escenario(t);
+  const confirmados = [];
+  const cliente = {
+    pendientes: async () => ({
+      cursor: '1',
+      items: [
+        {
+          rowId: 'r_9',
+          source: 'gmail',
+          receivedAt: 'ayer',
+          textoRelevante: 'Bancolombia: Compraste $9.000',
+        },
+      ],
+    }),
+    ack: async (ids) => {
+      confirmados.push(...ids);
+      return { acked: ids.length };
+    },
+  };
+  const r = await sincronizar({ ...e, cliente, guardar: async () => {} });
+  assert.equal(r.invalidos, 1);
+  const item = e.datos.ingesta.find((i) => i.rowId === 'r_9');
+  assert.equal(item.estado, 'no_reconocido');
+  assert.match(item.textoRelevante, /Compraste/);
+  assert.deepEqual(confirmados, ['r_9']);
+});
