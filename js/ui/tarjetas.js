@@ -635,72 +635,77 @@ export function crearTarjetasUI(ctx) {
             ),
           );
         }),
-        datos.deudas.length
-          ? datos.deudas.map((d) => {
-              const saldoHoy = saldoDeuda(d, movimientosHasta(datos.transactions, diaBogota()));
-              const pagado = aEntero(d.saldo) - saldoHoy;
-              return h(
-                'div',
-                { class: 'presupuesto' },
-                h(
+        datos.deudas.some((d) => !d.eliminada)
+          ? datos.deudas
+              .filter((d) => !d.eliminada)
+              .map((d) => {
+                const saldoHoy = saldoDeuda(d, movimientosHasta(datos.transactions, diaBogota()));
+                const pagado = aEntero(d.saldo) - saldoHoy;
+                return h(
                   'div',
-                  { class: 'fila-simple' },
+                  { class: 'presupuesto' },
                   h(
                     'div',
-                    {},
-                    h('b', {}, d.nombre),
+                    { class: 'fila-simple' },
                     h(
                       'div',
-                      { class: 'nota' },
-                      `${d.tipo}, ${d.tasaEA} % EA, cuota ${formatear(d.pagoMinimo)}`,
+                      {},
+                      h('b', {}, d.nombre),
+                      h(
+                        'div',
+                        { class: 'nota' },
+                        `${d.tipo}, ${d.tasaEA} % EA, cuota ${formatear(d.pagoMinimo)}`,
+                      ),
+                    ),
+                    monto(saldoHoy),
+                    h(
+                      'button',
+                      {
+                        class: 'quitar',
+                        'aria-label': `Eliminar la deuda ${d.nombre}`,
+                        onclick: accion(async () => {
+                          // Con abonos registrados es una deuda real: borrarla subiría el patrimonio sin pagarla.
+                          const conAbonos = datos.transactions.some((t) => t.deudaId === d.id);
+                          if (saldoHoy > 0 && conAbonos)
+                            throw new Error(
+                              `${d.nombre} todavía debe ${formatear(saldoHoy)}. Registra el abono final antes de eliminarla.`,
+                            );
+                          if (
+                            !(await ctx.preguntar(
+                              `¿Eliminar la deuda ${d.nombre}?${saldoHoy > 0 ? ` Tu pasivo bajará ${formatear(saldoHoy)}.` : ''}`,
+                            ))
+                          )
+                            return;
+                          // Con abonos, la deuda fue real: se archiva para que los meses en que se debía
+                          // sigan mostrando ese pasivo en Patrimonio.
+                          if (conAbonos) d.eliminada = diaBogota();
+                          else datos.deudas = datos.deudas.filter((x) => x.id !== d.id);
+                          await ctx.guardar();
+                          ctx.renderAll();
+                        }),
+                      },
+                      icono('eliminar'),
                     ),
                   ),
-                  monto(saldoHoy),
-                  h(
-                    'button',
-                    {
-                      class: 'quitar',
-                      'aria-label': `Eliminar la deuda ${d.nombre}`,
-                      onclick: accion(async () => {
-                        // Con abonos registrados es una deuda real: borrarla subiría el patrimonio sin pagarla.
-                        const conAbonos = datos.transactions.some((t) => t.deudaId === d.id);
-                        if (saldoHoy > 0 && conAbonos)
-                          throw new Error(
-                            `${d.nombre} todavía debe ${formatear(saldoHoy)}. Registra el abono final antes de eliminarla.`,
-                          );
-                        if (
-                          !(await ctx.preguntar(
-                            `¿Eliminar la deuda ${d.nombre}?${saldoHoy > 0 ? ` Tu pasivo bajará ${formatear(saldoHoy)}.` : ''}`,
-                          ))
-                        )
-                          return;
-                        datos.deudas = datos.deudas.filter((x) => x.id !== d.id);
-                        await ctx.guardar();
-                        ctx.renderAll();
-                      }),
-                    },
-                    icono('eliminar'),
-                  ),
-                ),
-                pagado > 0
-                  ? h(
-                      'p',
-                      { class: 'nota' },
-                      saldoHoy > 0
-                        ? `Has abonado ${formatear(pagado)} a capital de ${formatear(d.saldo)}.`
-                        : 'Deuda saldada. Puedes eliminarla cuando quieras.',
-                    )
-                  : null,
-                saldoHoy > 0
-                  ? h(
-                      'details',
-                      { class: 'detalle' },
-                      h('summary', {}, `Registrar abono a ${d.nombre}`),
-                      formAbonoDeuda(d, saldoHoy),
-                    )
-                  : null,
-              );
-            })
+                  pagado > 0
+                    ? h(
+                        'p',
+                        { class: 'nota' },
+                        saldoHoy > 0
+                          ? `Has abonado ${formatear(pagado)} a capital de ${formatear(d.saldo)}.`
+                          : 'Deuda saldada. Puedes eliminarla cuando quieras.',
+                      )
+                    : null,
+                  saldoHoy > 0
+                    ? h(
+                        'details',
+                        { class: 'detalle' },
+                        h('summary', {}, `Registrar abono a ${d.nombre}`),
+                        formAbonoDeuda(d, saldoHoy),
+                      )
+                    : null,
+                );
+              })
           : (datos.prestamos ?? []).length
             ? null
             : vacio('Sin otras deudas', 'Agrega préstamos o libranzas para verlos en tu pasivo.'),

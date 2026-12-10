@@ -994,3 +994,36 @@ test('proyección: un fijo "Nómina" no reemplaza las dos quincenas detectadas',
   const entra = ev.filter((e) => e.entra).reduce((s, e) => s + e.monto, 0);
   assert.equal(entra, 2000000);
 });
+
+test('deuda saldada y eliminada: sigue en el pasivo de los meses en que se debía', async () => {
+  const { deudasDelUsuario } = await import('../../js/domain/deudas.js');
+  const { datosAlCorte } = await import('../../js/domain/presupuesto.js');
+  const datos = {
+    deudas: [
+      {
+        id: 'd',
+        nombre: 'Préstamo amigo',
+        saldo: 500000,
+        pagoMinimo: 100000,
+        desde: '2026-11-01',
+        eliminada: '2026-12-10',
+      },
+    ],
+    prestamos: [],
+    transactions: [
+      {
+        id: 'p',
+        type: 'pago_deuda',
+        amount: 500000,
+        date: '2026-12-05',
+        deudaId: 'd',
+        accountId: 'a',
+        estado: 'confirmado',
+      },
+    ],
+  };
+  assert.equal(deudasDelUsuario(datos).length, 0);
+  const nov = deudasDelUsuario(datosAlCorte(datos, '2026-11-30'));
+  assert.equal(nov.length, 1);
+  assert.equal(nov[0].saldo, 500000);
+});

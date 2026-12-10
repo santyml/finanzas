@@ -324,29 +324,32 @@ export function vencimientoCdt(inv) {
  */
 export function deudasDelUsuario(datos) {
   const tx = datos.transactions || [];
-  const otras = (datos.deudas || []).map((d) => ({
-    id: d.id,
-    nombre: d.nombre,
-    origen: 'deuda',
-    saldo: saldoDeuda(d, tx),
-    cuota: aEntero(d.pagoMinimo),
-    tasaEA: Number(d.tasaEA) || 0,
-    diaPago: Number(d.diaPago) || null,
-    cuotasRestantes: null,
-    // Lo abonado en el mes (capital e intereses): un abono parcial no cubre toda la cuota.
-    pagadoEn: (mes) =>
-      sumar(
-        tx
-          .filter(
-            (t) =>
-              ['pago_deuda', 'interes'].includes(t.type) &&
-              t.deudaId === d.id &&
-              cuenta(t) &&
-              String(t.date).slice(0, 7) === mes,
-          )
-          .map((t) => t.amount),
-      ),
-  }));
+  // Una deuda saldada y eliminada se archiva (`eliminada`): sigue en los cortes pasados, no hoy.
+  const otras = (datos.deudas || [])
+    .filter((d) => !d.eliminada)
+    .map((d) => ({
+      id: d.id,
+      nombre: d.nombre,
+      origen: 'deuda',
+      saldo: saldoDeuda(d, tx),
+      cuota: aEntero(d.pagoMinimo),
+      tasaEA: Number(d.tasaEA) || 0,
+      diaPago: Number(d.diaPago) || null,
+      cuotasRestantes: null,
+      // Lo abonado en el mes (capital e intereses): un abono parcial no cubre toda la cuota.
+      pagadoEn: (mes) =>
+        sumar(
+          tx
+            .filter(
+              (t) =>
+                ['pago_deuda', 'interes'].includes(t.type) &&
+                t.deudaId === d.id &&
+                cuenta(t) &&
+                String(t.date).slice(0, 7) === mes,
+            )
+            .map((t) => t.amount),
+        ),
+    }));
   const prestamos = (datos.prestamos || []).map((p) => {
     const e = tablaAmortizacionPrestamo(p);
     return {
