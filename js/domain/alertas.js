@@ -13,7 +13,7 @@
 
 import { aEntero, formatear, mediana } from './money.js';
 import { sumarMeses, ultimoDiaMes, diasEntre, sumarDias } from './fechas.js';
-import { cuenta, estadisticasMes, promedioCategoria, TIPOS_GASTO } from './movimientos.js';
+import { cuenta, estadisticasMes, promedioCategoria, TIPOS_GASTO, movimientosHasta } from './movimientos.js';
 import { normalizarComercio } from './categorias.js';
 import { detectarRecurrentes } from './presupuesto.js';
 
@@ -223,6 +223,8 @@ export function ritmoCategorias(
   const mes = hoy.slice(0, 7);
   const dia = Number(hoy.slice(8, 10));
   const diasMes = ultimoDiaMes(mes);
+  // El ritmo es de lo gastado hasta hoy: un gasto programado para el día 25 todavía no ocurrió.
+  transacciones = movimientosHasta(transacciones, hoy);
   const recurrentes = new Set(detectarRecurrentes(transacciones, mes).map((r) => r.comercio));
   const { byCategory } = estadisticasMes(transacciones, mes);
   const fijos = new Map();

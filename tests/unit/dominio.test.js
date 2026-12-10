@@ -788,3 +788,17 @@ test('compromisos por mes: una deuda casi saldada no se repite y una cuota que v
     [0, 60000, 60000],
   );
 });
+
+test('recurrentes: una suscripción sin cobros desde hace meses ya no se proyecta; el ritmo ignora lo futuro', async () => {
+  const { ritmoCategorias } = await import('../../js/domain/alertas.js');
+  const lista = ['01', '02', '03'].map((m) =>
+    tx({ type: 'expense', comercio: 'STREAMING', amount: 50000, date: `2026-${m}-10` }),
+  );
+  assert.deepEqual(detectarRecurrentes(lista, '2026-12'), []);
+  assert.equal(detectarRecurrentes(lista, '2026-05').length, 1);
+  const hist = [];
+  for (const m of ['09', '10', '11'])
+    hist.push(tx({ type: 'expense', category: 'Ropa', amount: 100000, date: `2026-${m}-15` }));
+  hist.push(tx({ type: 'expense', category: 'Ropa', amount: 80000, date: '2026-12-25' }));
+  assert.equal(ritmoCategorias(hist, '2026-12-10').length, 0);
+});

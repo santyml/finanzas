@@ -27,12 +27,15 @@ export function avancePresupuestos(presupuestos, transacciones, mes) {
 export function detectarRecurrentes(transacciones, mesActual) {
   const grupos = new Map();
   const dias = new Map();
+  const ultimo = new Map();
   for (const t of transacciones) {
     if (!cuenta(t) || !TIPOS_GASTO.has(t.type)) continue;
     const clave = normalizarComercio(t.comercio || t.note);
     if (!clave) continue;
     const mes = String(t.date).slice(0, 7);
+    if (mes === mesActual && !(ultimo.get(clave) >= mes)) ultimo.set(clave, mes);
     if (mes >= mesActual) continue;
+    if (!(ultimo.get(clave) >= mes)) ultimo.set(clave, mes);
     if (!grupos.has(clave)) grupos.set(clave, new Map());
     const porMes = grupos.get(clave);
     porMes.set(mes, (porMes.get(mes) || 0) + aEntero(t.amount));
@@ -49,6 +52,8 @@ export function detectarRecurrentes(transacciones, mesActual) {
       mejor = Math.max(mejor, racha);
     }
     if (mejor < 3) continue;
+    // Una suscripción que dejó de cobrarse (nada este mes ni en los dos anteriores) se canceló.
+    if (ultimo.get(comercio) < sumarMeses(mesActual, -2)) continue;
     const montos = [...porMes.values()].sort((a, b) => a - b);
     const mediana = montos[Math.floor(montos.length / 2)];
     if (!montos.every((m) => Math.abs(m - mediana) <= mediana * 0.15)) continue;
