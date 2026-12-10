@@ -28,7 +28,10 @@ function cuotasDe(t, diferidas = []) {
   const n = Number(t.cuotaInfo?.nCuotas);
   if (!t.esCuota || !n) return '';
   const plan = diferidas.find((c) => c.movimientoId === t.id);
-  const k = Math.min(n, (Number(plan?.cuotasPagadas) || 0) + 1);
+  const pagadas = Number(plan?.cuotasPagadas) || 0;
+  // Un plan terminado se marca: "N/N" sola es la última cuota todavía por pagar.
+  if (plan && pagadas >= n) return `${n}/${n} pagada`;
+  const k = Math.min(n, pagadas + 1);
   return `${k}/${n}`;
 }
 

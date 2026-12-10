@@ -261,6 +261,9 @@ export function normalizarMontoCsv(valor) {
 /** "3", "1/12", "01 de 12" → texto normalizado de cuotas; vacío o inválido → null. */
 export function normalizarCuotas(valor) {
   const texto = String(valor ?? '').trim();
+  // "N/N pagada": plan terminado, exportado por la app.
+  const fin = /^(\d{1,3})\/(\d{1,3})\s+pagada$/i.exec(texto);
+  if (fin && fin[1] === fin[2] && fin[1] !== '0') return `${fin[1]}/${fin[2]} pagada`;
   const m = /^0*(\d{1,3})(?:\s*(?:\/|de)\s*0*(\d{1,3}))?$/i.exec(texto);
   if (!m || m[1] === '0') return null;
   return m[2] ? `${m[1]}/${m[2]}` : m[1];
@@ -529,6 +532,17 @@ export function interpretarCuotas(cuotas) {
 
 /** Campos de compra a cuotas del movimiento a partir del texto "k/N" de la fila. */
 function camposCuotas(f) {
+  // "N/N pagada" (exportado por la app): el plan ya terminó, todas sus cuotas están facturadas.
+  const pagada = /^\s*(\d+\/\d+)\s+pagada\s*$/i.exec(String(f.cuotas ?? ''));
+  if (pagada) {
+    const fin = interpretarCuotas(pagada[1]);
+    if (fin && fin.nCuotas >= 2)
+      return {
+        esCuota: true,
+        cuotaInfo: { nCuotas: fin.nCuotas, cuotaActual: fin.nCuotas },
+        cuotaActual: fin.nCuotas + 1,
+      };
+  }
   const info = interpretarCuotas(f.cuotas);
   if (!info || info.nCuotas < 2)
     return { esCuota: false, cuotaInfo: null, cuotaActual: info?.cuotaActual ?? 1 };

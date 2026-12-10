@@ -996,3 +996,36 @@ test('vista previa del CSV de la app: cada fila se compara con su propia cuenta 
   const r = analizarExtractoCsv(csv, datos, { accountId: 'A', invertirSigno: false });
   assert.equal(r.duplicados, 2);
 });
+
+test('ida y vuelta: una compra a cuotas ya pagada no revive con una cuota pendiente', async () => {
+  const { tablasPowerBi, archivosCsv } = await import('../../js/services/exportacion.js');
+  const tarjetas = () => [{ id: 'c', alias: 'Visa', tasaEA: 30 }];
+  const original = {
+    accounts: [],
+    tarjetas: tarjetas(),
+    comprasDiferidas: [{ id: 'd', movimientoId: 'x', tarjetaId: 'c', nCuotas: 3, cuotasPagadas: 3 }],
+    transactions: [
+      {
+        id: 'x',
+        type: 'expense',
+        amount: 600000,
+        date: '2026-06-02',
+        comercio: 'TV',
+        category: 'Hogar',
+        tarjetaId: 'c',
+        estado: 'confirmado',
+        esCuota: true,
+        cuotaInfo: { nCuotas: 3 },
+      },
+    ],
+  };
+  const csv = archivosCsv({ movimientos: tablasPowerBi(original, '2026-12-10').movimientos })[
+    'movimientos.csv'
+  ];
+  assert.match(csv, /3\/3 pagada/);
+  const destino = { accounts: [], tarjetas: tarjetas(), comprasDiferidas: [], transactions: [], reglas: [] };
+  const r = analizarExtractoCsv(csv, destino, { tarjetaId: 'c', invertirSigno: false });
+  let n = 0;
+  importarFilasCsv(r.filas, destino, { tarjetaId: 'c', nuevoId: () => `n${++n}` });
+  assert.equal(destino.comprasDiferidas[0].cuotasPagadas, 3);
+});

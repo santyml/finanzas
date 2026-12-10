@@ -4,7 +4,7 @@ En **Más > Exportar**: 9 archivos CSV (UTF-8 con BOM) o un JSON con las mismas 
 
 | Tabla | Tipo | Columnas |
 |---|---|---|
-| `movimientos` | Hechos | id, fecha, hora, monto, tipo, cuenta_id, cuenta_destino_id, tarjeta_id, categoria, comercio, origen, es_cuota, cuotas (`k/N`: cuota en curso de su plan), etiquetas, nota, referencia, recurso (`pocket:id`, `goal:id` o `investment:id`), deuda_id, traslado_id (une las dos patas de un traslado) |
+| `movimientos` | Hechos | id, fecha, hora, monto, tipo, cuenta_id, cuenta_destino_id, tarjeta_id, categoria, comercio, origen, es_cuota, cuotas (`k/N`: cuota en curso de su plan; `N/N pagada` si el plan terminó), etiquetas, nota, referencia, recurso (`pocket:id`, `goal:id` o `investment:id`), deuda_id, traslado_id (une las dos patas de un traslado) |
 | `cuentas` | Dimensión | id, nombre, tipo, saldo |
 | `categorias` | Dimensión | categoria |
 | `tarjetas` | Dimensión | id, alias, banco, cupo_total, saldo, tasa_ea |
