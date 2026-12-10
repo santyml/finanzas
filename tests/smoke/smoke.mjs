@@ -96,7 +96,11 @@ prueba('abre datos v4 sin pérdida y conserva un respaldo', async () => {
   const d = await datos(p);
   assert.equal(d.schemaVersion, 4);
   assert.equal(d.transactions.length, 6);
-  assert.equal(await p.textContent('#headerTotalBalance'), '$2.919.999', 'saldo de ahorros y efectivo');
+  // Disponible hoy = cuentas y efectivo ($2.919.999) + bolsillos ($280.000), como el flujo de caja.
+  const disponible = await p.textContent('#headerTotalBalance');
+  assert.equal(disponible, '$3.199.999', 'saldo de cuentas, efectivo y bolsillos');
+  const saldoHoy = p.locator('.proyeccion .fila-simple b').first();
+  if (await saldoHoy.count()) assert.equal(await saldoHoy.textContent(), disponible, 'hero = saldo hoy del flujo');
   assert.ok(
     await p.evaluate(() => localStorage.getItem('finance-data.respaldo.v1')),
     'hay instantánea previa',

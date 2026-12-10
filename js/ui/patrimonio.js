@@ -3,14 +3,9 @@
 import { h, s, monto, encabezado } from './dom.js';
 import { formatear } from '../domain/money.js';
 import { plural } from '../domain/fechas.js';
-import { resumenSerie } from '../domain/patrimonio.js';
+import { resumenSerie, etiquetaMes, textoPlan } from '../domain/patrimonio.js';
 
-const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-
-/** `2026-03` → `mar 26`. */
-export function etiquetaMes(mes) {
-  return `${MESES[Number(mes.slice(5, 7)) - 1]} ${mes.slice(2, 4)}`;
-}
+export { etiquetaMes };
 
 /** Monto compacto para ejes: 2,5 M, 850 mil. */
 function compacto(v) {
@@ -152,26 +147,13 @@ export function seccionEvolucion(serie) {
   ];
 }
 
-const ESTADO = {
+/** Rótulo y clase de cada estado del plan (compartido con la pantalla de Ahorro). */
+export const ESTADO_PLAN = {
   alcanzada: ['Alcanzada', 'ok'],
   a_tiempo: ['A tiempo', 'ok'],
   atrasada: ['Atrasada', 'mal'],
   sin_fecha: ['Sin fecha', 'sin_datos'],
 };
-
-function textoPlan(p) {
-  if (p.estado === 'alcanzada') return 'Ya tienes lo que necesitas para esta meta.';
-  const ritmo =
-    p.ritmo > 0
-      ? `Al ritmo de los últimos 3 meses (${formatear(p.ritmo)}/mes) llegas en ${etiquetaMes(p.fechaEstimada)}.`
-      : 'En los últimos 3 meses no le has abonado: a este ritmo no llegas.';
-  if (p.estado === 'sin_fecha') return `${ritmo} Ponle fecha objetivo para saber cuánto aportar al mes.`;
-  const necesario =
-    p.mesesRestantes === 0
-      ? `La fecha ya pasó; faltan ${formatear(p.restante)}.`
-      : `Necesitas ${formatear(p.aporteNecesario)}/mes durante ${plural(p.mesesRestantes, 'mes', 'meses')} (contando este).`;
-  return `${necesario} ${ritmo}`;
-}
 
 /** Tarjeta "Plan de metas": aporte necesario, fecha estimada y estado de cada meta. */
 export function seccionPlanMetas(planes) {
@@ -185,13 +167,13 @@ export function seccionPlanMetas(planes) {
       planes.map((p) =>
         h(
           'div',
-          { class: `salud-item salud-${ESTADO[p.estado][1]}` },
+          { class: `salud-item salud-${ESTADO_PLAN[p.estado][1]}` },
           h(
             'div',
             { class: 'fila-simple' },
             h('b', {}, p.nombre || 'Meta'),
             h('span', { class: 'salud-valor monto' }, `${formatear(p.actual)} de ${formatear(p.objetivo)}`),
-            h('span', { class: `salud-estado salud-${ESTADO[p.estado][1]}` }, ESTADO[p.estado][0]),
+            h('span', { class: `salud-estado salud-${ESTADO_PLAN[p.estado][1]}` }, ESTADO_PLAN[p.estado][0]),
           ),
           h(
             'div',

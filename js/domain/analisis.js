@@ -5,10 +5,11 @@
 
 import { aEntero, sumar } from './money.js';
 import { sumarMeses, ultimoDiaMes, diaDelMes, diasEntre } from './fechas.js';
-import { cuenta, estadisticasMes, saldoDeuda, TIPOS_GASTO } from './movimientos.js';
-import { detectarRecurrentes, patrimonio } from './presupuesto.js';
+import { cuenta, estadisticasMes, promedioCategoria, saldoDeuda, TIPOS_GASTO } from './movimientos.js';
+import { detectarRecurrentes } from './presupuesto.js';
+import { serieNetoMensual } from './patrimonio.js';
 import { normalizarComercio } from './categorias.js';
-import { diaEfectivoDelMes } from './fijos.js';
+import { diaEfectivoDelMes, estadoFijoEnMes } from './fijos.js';
 import { promediosMensuales } from './salud.js';
 import { saldoTarjeta, proximasFechas, pagoMinimoEstimado, cicloVigente } from './tarjetas.js';
 import { proyeccionCdt } from './deudas.js';
@@ -76,18 +77,10 @@ export function proyeccionCierre(datos, hoy) {
  */
 export function comparativoCategorias(transacciones, mes, meses = 3) {
   const actual = estadisticasMes(transacciones, mes);
-  const previos = [];
-  for (let k = 1; k <= 12 && previos.length < meses; k++) {
-    const s = estadisticasMes(transacciones, sumarMeses(mes, -k));
-    if (s.income > 0 || s.expense > 0) previos.push(s);
-  }
-  const categorias = new Set(Object.keys(actual.byCategory));
-  return [...categorias]
+  return Object.keys(actual.byCategory)
     .map((categoria) => {
       const valor = actual.byCategory[categoria] || 0;
-      const promedio = previos.length
-        ? Math.round(sumar(previos.map((s) => s.byCategory[categoria] || 0)) / previos.length)
-        : null;
+      const { promedio } = promedioCategoria(transacciones, categoria, mes, { meses });
       return {
         categoria,
         actual: valor,
@@ -149,19 +142,18 @@ export function proximosCompromisos(datos, hoy, horizonte = 30) {
     comerciosFijos.add(normalizarComercio(fijo.nombre));
     comerciosFijos.add(normalizarComercio(fijo.comercio));
     for (const mesCobro of mesesCobro) {
+      const estado = estadoFijoEnMes(tx, fijo, mesCobro);
+      if (estado.registrado || estado.descartado) continue;
       const fecha = diaEfectivoDelMes(mesCobro, fijo.diaMes);
-      if (fecha < hoy) continue;
-      const registrado = tx.some(
-        (t) => t.fijoId === fijo.id && t.estado !== 'descartado' && String(t.date).slice(0, 7) === mesCobro,
-      );
-      if (!registrado)
-        agregar({
-          tipo: 'fijo',
-          fecha,
-          titulo: fijo.nombre,
-          monto: aEntero(fijo.monto),
-          detalle: 'gasto fijo programado',
-        });
+      // Uno pendiente de revisión sigue siendo un pago por hacer, aunque su día ya haya pasado.
+      if (fecha < hoy && !estado.pendiente) continue;
+      agregar({
+        tipo: 'fijo',
+        fecha,
+        titulo: fijo.nombre,
+        monto: estado.pendiente ? aEntero(estado.pendiente.amount) : aEntero(fijo.monto),
+        detalle: estado.pendiente ? 'gasto fijo por confirmar' : 'gasto fijo programado',
+      });
     }
   }
   const cobrados = comerciosDelMes(tx, mes);
@@ -212,26 +204,17 @@ export function proximosCompromisos(datos, hoy, horizonte = 30) {
 }
 
 /**
- * Patrimonio neto al cierre de cada uno de los últimos meses (el actual, a la fecha).
- * Se reconstruye con los movimientos hasta cada corte. Es una aproximación: las deudas y tarjetas
- * se toman con su saldo inicial registrado, aunque se hayan creado después.
+ * Patrimonio neto al cierre de cada uno de los últimos meses (el actual, a la fecha `hoy` si se da).
+ * Delega en `serieNetoMensual` para que no haya dos reconstrucciones distintas del mismo número.
  * @returns {Array<{mes:string, neto:number, activos:number, pasivos:number}>}
  */
-export function patrimonioHistorico(datos, mesActual, meses = 6) {
-  const fechas = datos.transactions.map((t) => String(t.date).slice(0, 7)).filter((m) => m.length === 7);
-  if (!fechas.length) return [];
-  const primero = fechas.reduce((a, b) => (a < b ? a : b));
-  const salida = [];
-  for (let k = meses - 1; k >= 0; k--) {
-    const mes = sumarMeses(mesActual, -k);
-    if (mes < primero) continue;
-    const corte = diaDelMes(mes, 31);
-    const p = patrimonio({
-      ...datos,
-      transactions: datos.transactions.filter((t) => String(t.date) <= corte),
-      investments: (datos.investments || []).filter((i) => !i.startDate || i.startDate <= corte),
-    });
-    salida.push({ mes, neto: p.neto, activos: p.activos, pasivos: p.pasivos });
-  }
-  return salida;
+export function patrimonioHistorico(datos, mesActual, meses = 6, hoy) {
+  return serieNetoMensual(datos, mesActual, { maxMeses: meses, hoy }).map(
+    ({ mes, neto, activos, pasivos }) => ({
+      mes,
+      neto,
+      activos,
+      pasivos,
+    }),
+  );
 }

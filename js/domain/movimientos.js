@@ -9,6 +9,7 @@
  */
 
 import { aEntero } from './money.js';
+import { sumarMeses } from './fechas.js';
 
 export const TIPOS_GASTO = new Set(['expense', 'interes', 'cuota_manejo']);
 export const ESTADOS_QUE_NO_CUENTAN = new Set(['pendiente_revision', 'descartado']);
@@ -107,4 +108,24 @@ export function estadisticasMes(transacciones, mes) {
 export function textoTasaAhorro({ income, expense, savingsRate }) {
   if (income <= 0) return expense > 0 ? 'Sin ingresos' : '0 %';
   return savingsRate < -100 ? 'Déficit' : `${savingsRate} %`;
+}
+
+/**
+ * Promedio mensual del gasto en `categoria` antes de `mes`: los últimos `meses` meses cerrados que
+ * tienen datos (algún ingreso o gasto), buscando hasta 12 meses atrás. Un mes con datos en que la
+ * categoría no aparece cuenta como 0. Lo usan Análisis y la alerta de ritmo, para que digan lo mismo.
+ * @param {object[]} transacciones
+ * @param {string} categoria
+ * @param {string} mes `AAAA-MM`
+ * @param {{meses?:number}} [opciones]
+ * @returns {{promedio:number|null, meses:number}} `promedio` es null si no hay meses con datos.
+ */
+export function promedioCategoria(transacciones, categoria, mes, { meses = 3 } = {}) {
+  const valores = [];
+  for (let k = 1; k <= 12 && valores.length < meses; k++) {
+    const s = estadisticasMes(transacciones, sumarMeses(mes, -k));
+    if (s.income > 0 || s.expense > 0) valores.push(s.byCategory[categoria] || 0);
+  }
+  if (!valores.length) return { promedio: null, meses: 0 };
+  return { promedio: Math.round(valores.reduce((a, b) => a + b, 0) / valores.length), meses: valores.length };
 }

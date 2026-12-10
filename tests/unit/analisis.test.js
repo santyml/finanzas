@@ -230,7 +230,16 @@ test('compromisos: el fijo explícito sustituye al inferido por nombre o comerci
       ['fijo', '2026-11-15', fijo.monto],
       ['fijo', '2026-12-15', fijo.monto],
     ]);
-    datos.mov({ fijoId: fijo.id, date: '2026-11-01', estado: 'pendiente_revision' });
+    // Pendiente de revisión: todavía no está en los saldos, así que sigue siendo un pago por hacer
+    // (con el monto del movimiento generado).
+    datos.mov({ fijoId: fijo.id, date: '2026-11-01', amount: 1050000, estado: 'pendiente_revision' });
+    assert.deepEqual(cobros(), [
+      ['fijo', '2026-11-15', 1050000],
+      ['fijo', '2026-12-15', fijo.monto],
+    ]);
+    assert.equal(proximosCompromisos(datos, '2026-11-15', 30)[0].detalle, 'gasto fijo por confirmar');
+    // Ya confirmado: está en los saldos y no se vuelve a anunciar.
+    datos.transactions.at(-1).estado = 'confirmado';
     assert.deepEqual(cobros(), [['fijo', '2026-12-15', fijo.monto]]);
   }
 });

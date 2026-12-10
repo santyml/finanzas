@@ -19,7 +19,7 @@ import { sumarDias, sumarMeses, ultimoDiaMes, diaDelMes, diasEntre } from './fec
 import { cuenta, saldoDeuda, TIPOS_GASTO } from './movimientos.js';
 import { detectarRecurrentes } from './presupuesto.js';
 import { normalizarComercio } from './categorias.js';
-import { diaEfectivoDelMes } from './fijos.js';
+import { diaEfectivoDelMes, estadoFijoEnMes } from './fijos.js';
 import { liquidez } from './salud.js';
 import { saldoTarjeta, proximasFechas, pagoMinimoEstimado, cicloVigente } from './tarjetas.js';
 
@@ -90,15 +90,23 @@ export function detectarIngresosRecurrentes(transacciones, mesActual) {
 /**
  * Gasto variable promedio por día en los últimos 3 meses cerrados: todo gasto de caja menos los
  * fijos programados y los cobros recurrentes (esos se proyectan aparte, en su fecha), sin intereses
- * ni cargos a tarjeta.
+ * ni cargos a tarjeta. Con menos de 3 meses de historia se promedia desde el mes del primer
+ * movimiento: dividir entre 3 meses subestimaría el gasto de quien recién empieza.
  */
 export function gastoVariableDiario(transacciones, mesActual, excluir = new Set()) {
   let total = 0;
   let dias = 0;
-  // Siempre los 3 meses cerrados del calendario: un mes sin gastos cuenta 0 con todos sus días.
-  // Los intereses y los cargos a tarjeta ya están en la deuda de la tarjeta (se pagan en su fecha).
+  const mesesConDatos = transacciones
+    .filter((t) => cuenta(t))
+    .map((t) => String(t.date).slice(0, 7))
+    .filter((m) => /^\d{4}-\d{2}$/.test(m) && m < mesActual);
+  if (!mesesConDatos.length) return 0;
+  const primero = mesesConDatos.reduce((a, b) => (a < b ? a : b));
+  // Los 3 meses cerrados del calendario (o los que haya desde el primero): un mes sin gastos cuenta
+  // 0 con todos sus días. Los intereses y los cargos a tarjeta ya están en la deuda de la tarjeta.
   for (let k = 1; k <= 3; k++) {
     const mes = sumarMeses(mesActual, -k);
+    if (mes < primero) break;
     const delMes = transacciones.filter(
       (t) =>
         cuenta(t) &&
@@ -145,15 +153,16 @@ export function eventosProyeccion(datos, hoy, fin) {
     if (fijo.comercio) nombresFijos.add(normalizarComercio(fijo.comercio));
     if (fijo.tarjetaId) continue;
     for (const mes of meses) {
-      const registrado = tx.some(
-        (t) => t.fijoId === fijo.id && t.estado !== 'descartado' && String(t.date).slice(0, 7) === mes,
-      );
-      if (registrado || fijo.ultimoMesGenerado === mes) continue;
+      // Lo confirmado ya está en la liquidez; lo pendiente de revisión todavía no, así que se
+      // proyecta (hoy, si su día ya pasó) para que no desaparezca de la caja.
+      const estado = estadoFijoEnMes(tx, fijo, mes);
+      if (estado.registrado || estado.descartado) continue;
+      const fecha = diaEfectivoDelMes(mes, fijo.diaMes);
       agregar({
-        fecha: diaEfectivoDelMes(mes, fijo.diaMes),
+        fecha: estado.pendiente && fecha < hoy ? hoy : fecha,
         tipo: 'fijo',
         titulo: fijo.nombre,
-        monto: aEntero(fijo.monto),
+        monto: aEntero(estado.pendiente ? estado.pendiente.amount : fijo.monto),
         entra: fijo.tipo === 'income',
       });
     }

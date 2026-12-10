@@ -5,11 +5,14 @@ import { patrimonio } from '../domain/presupuesto.js';
 import { sumarMeses } from '../domain/fechas.js';
 import { formatear } from '../domain/money.js';
 
-/** Solo totales por categoría, variaciones y deuda agregada. */
-export function agregados(datos, mes) {
+/**
+ * Solo totales por categoría, variaciones y deuda agregada. Con `hoy`, el patrimonio es el de hoy
+ * (sin movimientos con fecha futura), igual que en Inicio.
+ */
+export function agregados(datos, mes, { hoy } = {}) {
   const actual = estadisticasMes(datos.transactions, mes);
   const anterior = estadisticasMes(datos.transactions, sumarMeses(mes, -1));
-  const p = patrimonio(datos);
+  const p = patrimonio(datos, hoy ? { corte: hoy } : undefined);
   const variacion = {};
   for (const c of new Set([...Object.keys(actual.byCategory), ...Object.keys(anterior.byCategory)])) {
     variacion[c] = (actual.byCategory[c] || 0) - (anterior.byCategory[c] || 0);
