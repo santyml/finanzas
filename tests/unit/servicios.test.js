@@ -880,3 +880,8 @@ test('Power BI: un retiro exporta su cuenta destino y el saldo del efectivo se p
   }, 20000);
   assert.equal(efectivo, saldoCuenta(d.accounts[1], d.transactions));
 });
+
+test('validarCopia rechaza prestamos que no son una lista (la pantalla de Amortizaciones fallaría)', () => {
+  assert.throws(() => validarCopia({ prestamos: { a: 1 } }), /prestamos/);
+  assert.doesNotThrow(() => validarCopia({ prestamos: [] }));
+});

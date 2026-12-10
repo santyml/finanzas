@@ -55,3 +55,22 @@ test('abono total liquida el préstamo en 0 cuotas y sin intereses restantes', (
   assert.equal(sim.reducirPlazo.cuotasNuevas, 0);
   assert.equal(sim.reducirCuota.cuotaNueva, 0);
 });
+
+test('sin abono, reducir plazo termina en las mismas cuotas restantes (el residuo de redondeo se absorbe)', () => {
+  for (const [montoInicial, plazoMeses, tasaMV, cuotasPagadas] of [
+    [25000000, 6, 0.5, 0],
+    [25000000, 6, 0.5, 3],
+    [25000000, 36, 1.4374, 9],
+    [3333333, 48, 2.1, 0],
+    [25000000, 48, 3, 9],
+    [7777777, 12, 0.5, 9],
+  ]) {
+    const s = simularAbonoCapital({ montoInicial, plazoMeses, tasaMV, cuotasPagadas });
+    assert.equal(
+      s.reducirPlazo.cuotasNuevas,
+      s.base.cuotasRestantes,
+      `${montoInicial}/${plazoMeses}/${tasaMV}/${cuotasPagadas}`,
+    );
+    assert.equal(s.reducirPlazo.interesesAhorrados, 0);
+  }
+});

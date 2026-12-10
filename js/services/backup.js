@@ -41,6 +41,7 @@ export function validarCopia(obj) {
     'presupuestos',
     'gastosFijos',
     'plantillas',
+    'prestamos',
     'log',
   ]) {
     if (obj[campo] !== undefined && !Array.isArray(obj[campo]))

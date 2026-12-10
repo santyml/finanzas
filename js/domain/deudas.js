@@ -248,6 +248,11 @@ export function simularAbonoCapital({
     const pago = Math.min(s1 + interes, base.cuotaMensual + extraMes);
     const cap = Math.max(0, pago - interes);
     s1 = Math.max(0, s1 - cap);
+    // Cuota e intereses se redondean al peso: el residuo (a lo sumo 1 peso por mes, capitalizado)
+    // lo absorbe la última cuota, como en la tabla base, en vez de generar una cuota extra de pocos pesos.
+    const k = base.cuotasPagadas + meses1;
+    const tolerancia = i > 0 ? Math.ceil((Math.pow(1 + i, k) - 1) / i) : k;
+    if (s1 <= tolerancia) s1 = 0;
     int1 += interes;
   }
 
