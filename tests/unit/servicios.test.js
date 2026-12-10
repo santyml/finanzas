@@ -969,3 +969,49 @@ test('deduplicación simétrica: un retiro importado del extracto no se duplica 
   };
   assert.equal(buscarDuplicado(pagoCorreo, 'gmail', [pagoExtracto]), pagoExtracto);
 });
+
+test('dividir: solo la primera parte concilia, y la compra a cuotas conserva el total del banco', () => {
+  let n = 0;
+  const datos = {
+    tarjetas: [{ id: 'visa', tasaEA: 28 }],
+    comprasDiferidas: [],
+    transactions: [
+      {
+        id: 'man',
+        type: 'expense',
+        amount: 600000,
+        date: '2026-12-01',
+        origen: 'manual',
+        estado: 'confirmado',
+      },
+      {
+        id: 'g',
+        type: 'expense',
+        amount: 600000,
+        date: '2026-12-01',
+        origen: 'gmail',
+        estado: 'pendiente_revision',
+        tarjetaId: 'visa',
+        esCuota: true,
+        cuotaInfo: { nCuotas: 6 },
+        conciliarCon: 'man',
+        referenciaBanco: 'R1',
+        fuentes: [{ fuente: 'gmail', rowId: 'r' }],
+      },
+    ],
+  };
+  const [primera, segunda] = dividir(
+    datos,
+    'g',
+    [
+      { amount: 400000, category: 'Hogar' },
+      { amount: 200000, category: 'Ropa' },
+    ],
+    () => `n${++n}`,
+  );
+  assert.equal(primera.conciliarCon, 'man');
+  assert.equal('conciliarCon' in segunda, false);
+  assert.equal(segunda.referenciaBanco, null);
+  registrarDiferida(datos, primera, () => `d${++n}`);
+  assert.equal(datos.comprasDiferidas[0].montoOriginal, 600000);
+});

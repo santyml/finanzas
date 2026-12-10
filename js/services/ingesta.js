@@ -255,7 +255,8 @@ export function registrarDiferida(
     id: nuevoId(),
     tarjetaId: tarjeta.id,
     movimientoId: mov.id,
-    montoOriginal: mov.amount,
+    // Dividido por categorías, la compra en el banco sigue siendo el total que informó.
+    montoOriginal: mov.montoIngerido ?? mov.amount,
     nCuotas: mov.cuotaInfo.nCuotas,
     cuotasPagadas,
     cuotasCausadas,
@@ -363,7 +364,11 @@ export function dividir(datos, id, partes, nuevoId) {
     fuentes: [],
     esCuota: false,
     cuotaInfo: null,
+    // Solo la primera parte se concilia con el registro manual o lleva la referencia del banco.
+    conciliarCon: undefined,
+    referenciaBanco: null,
   }));
+  for (const n of nuevos) delete n.conciliarCon;
   mov.montoIngerido = mov.montoIngerido ?? mov.amount;
   mov.amount = aEntero(partes[0].amount);
   mov.category = partes[0].category;
