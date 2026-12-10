@@ -28,13 +28,17 @@ const operaciones = [
 
 function identificar(texto) {
   if (
-    /\b(?:bancolombia|rechazad[ao]|declinad[ao]|denegad[ao]|pendiente|no (?:aprobada?|realizaste)|si (?:compraste|pagaste|recibiste))\b/i.test(
+    /\b(?:rechazad[ao]|declinad[ao]|denegad[ao]|pendiente|no (?:aprobada?|realizaste)|si (?:compraste|pagaste|recibiste))\b/i.test(
       texto,
     )
   )
     return null;
   const banco = bancos.find(([, patron]) => patron.test(texto))?.[0];
   if (!banco) return null;
+  // Un mensaje de Bancolombia lo lee su propio lector; "Transferiste a Bancolombia" desde Nequi no.
+  const posBanco = texto.search(bancos.find(([b]) => b === banco)[1]);
+  const posBancolombia = texto.search(/\bbancolombia\b/i);
+  if (posBancolombia >= 0 && posBancolombia < posBanco) return null;
   for (const [tipo, patron] of operaciones) {
     const accion = patron.exec(texto);
     if (!accion) continue;
@@ -46,7 +50,8 @@ function identificar(texto) {
 }
 
 function parsear(texto, recibidoEn) {
-  const n = normalizarTexto(texto);
+  // El pie de seguridad ("Si no realizaste esta compra, llama…") no cambia lo que pasó.
+  const n = normalizarTexto(texto).split(/\bsi no (?:realizaste|reconoces|hiciste|fuiste)\b/i)[0];
   const operacion = identificar(n);
   if (!operacion) return null;
   const { banco, detalle, importe } = operacion;
@@ -62,7 +67,13 @@ function parsear(texto, recibidoEn) {
   const destino = /^\s*(?:en|a|de|para)\s+(.+)/i.exec(luego) ?? /\ben\s+(.+)/i.exec(antes);
   const nombre = destino?.[1].split(/[.;,!?]|\s+(?:el \d|a las|con (?:tu|la)|en \d+ cuotas|saldo\b)/i)[0];
   const referencia = recibidoEn ?? new Date();
-  const fecha = interpretarFecha(/\b\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b/.exec(n)?.[0], referencia);
+  // AAAA-MM-DD primero; "3/12" sin año solo es fecha si va tras "el" (si no, suele ser una cuota).
+  const iso = /\b(\d{4})[/-](\d{1,2})[/-](\d{1,2})\b/.exec(n);
+  const textoFecha = iso
+    ? `${iso[3]}/${iso[2]}/${iso[1]}`
+    : (/\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b/.exec(n)?.[0] ??
+      /\bel\s+(\d{1,2}[/-]\d{1,2})\b(?![/-])/i.exec(n)?.[1]);
+  const fecha = interpretarFecha(textoFecha, referencia);
   const hora = interpretarHora(/\b\d{1,2}:\d{2}(?:\s*[ap]\.?m\.?)?/i.exec(n)?.[0]);
   const cuotas = /\b(\d+)\s+cuotas?\b/i.exec(n);
   return {

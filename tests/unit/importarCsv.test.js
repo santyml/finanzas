@@ -715,3 +715,19 @@ test('extracto de tarjeta en Pendientes: al confirmar la cuota 4/12 el plan arra
   confirmar(datos, mov.id, {}, { nuevoId: () => `d${++n}` });
   assert.equal(datos.comprasDiferidas[0].cuotasPagadas, 3);
 });
+
+test('otros bancos: fecha AAAA-MM-DD, pie de seguridad y destino Bancolombia', () => {
+  const a = parser.analizar(
+    'Nu: Compraste $50.000 en UBER el 2026-12-05 a las 14:30. Si no realizaste esta compra llama',
+    recibido,
+  );
+  assert.equal(a.fecha, '2026-12-05');
+  assert.equal(a.comercio, 'UBER');
+  const b = parser.analizar('Nequi: Transferiste $100.000 a Bancolombia el 05/12/2026', recibido);
+  assert.equal(b.tipo, 'transferencia_enviada');
+  assert.equal(b.fecha, '2026-12-05');
+  // "3/12" de una cuota no es una fecha.
+  const c = parser.analizar('Nu: Compraste $90.000 en TIENDA, cuota 3/12', recibido);
+  assert.equal(c.fecha, '2026-03-10');
+  assert.equal(parser.soporta('Bancolombia le informa: Nequi recibio $5.000'), false);
+});
