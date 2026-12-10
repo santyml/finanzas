@@ -1068,8 +1068,9 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
           return;
         }
       }
-      // Un extracto de tarjeta solo entra a una tarjeta: cargado a la cuenta, la bajaría con compras a crédito.
-      if (bancoTarjeta && !tarjetaId && !destinoTocado) {
+      // Un extracto de tarjeta solo entra a una tarjeta: cargado a la cuenta, la bajaría con compras a
+      // crédito. También si el usuario eligió una cuenta en «Destino» (decisión 22).
+      if (!extractoAdmiteDestino(analisisActual.archivos, { tarjetaId })) {
         analisisActual = null;
         zonaPreview.append(
           h(
@@ -1448,4 +1449,9 @@ export function idMensajePegado(texto, recibidoEn) {
   return conFecha
     ? `manual_${hashTexto(texto)}`
     : `manual_${hashTexto(texto)}_${String(recibidoEn).slice(0, 10)}`;
+}
+
+/** ¿Los extractos pueden entrar al destino elegido? Uno de tarjeta solo entra a una tarjeta. */
+export function extractoAdmiteDestino(archivos, { tarjetaId }) {
+  return !!tarjetaId || !(archivos ?? []).some((a) => a.banco?.tarjeta);
 }

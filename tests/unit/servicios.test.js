@@ -1727,3 +1727,14 @@ test('conciliar: un traslado a mano recibe el correo de la salida y el de la ent
   };
   assert.equal(buscarCandidatoManual(entra, [...datos.transactions, entra])?.id, 't');
 });
+
+test('importar: un extracto de tarjeta no entra a una cuenta aunque se elija en Destino', async () => {
+  const { extractoAdmiteDestino } = await import('../../js/ui/ingesta.js');
+  const archivos = [{ banco: { nombre: 'Bancolombia', tarjeta: true } }];
+  assert.equal(extractoAdmiteDestino(archivos, { tarjetaId: null }), false);
+  assert.equal(extractoAdmiteDestino(archivos, { tarjetaId: 'v' }), true);
+  assert.equal(
+    extractoAdmiteDestino([{ banco: { nombre: 'Bancolombia', tarjeta: false } }], { tarjetaId: null }),
+    true,
+  );
+});
