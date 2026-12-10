@@ -369,8 +369,8 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
   function barraLote(visibles, origenes) {
     const datos = ctx.datos();
     const listos = visibles.filter((t) => esListoParaLote(t, datos));
-    const gastos = visibles.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
-    const ingresos = visibles.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
+    const gastos = visibles.filter((t) => t.type === 'expense').reduce((s, t) => s + aEntero(t.amount), 0);
+    const ingresos = visibles.filter((t) => t.type === 'income').reduce((s, t) => s + aEntero(t.amount), 0);
     const opciones = [
       'Todos',
       ...['Correo', 'Gasto fijo', 'Extracto', 'Pegado', 'Atajo', 'A mano'].filter((o) =>

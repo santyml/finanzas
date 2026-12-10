@@ -2,9 +2,9 @@
  * Pantallas originales de la app: cuentas, bolsillos, metas, CDT, historial y reportes.
  * Las reglas de dinero viven en js/domain; las pantallas nuevas, en js/ui.
  */
-import { aEntero, formatear, formatearConSigno } from './domain/money.js';
+import { aEntero, formatear, formatearConSigno, sumar } from './domain/money.js';
 import { CATEGORIAS_GASTO, CATEGORIAS_INGRESO } from './domain/categorias.js';
-import { saldoCuenta, estadisticasMes, cuenta as esVigente, textoTasaAhorro, movimientosHasta } from './domain/movimientos.js';
+import { saldoCuenta, estadisticasMes, cuenta as esVigente, textoTasaAhorro, movimientosHasta, TIPOS_GASTO } from './domain/movimientos.js';
 import { patrimonio, saldoRecurso, saldoAntesDeEliminar } from './domain/presupuesto.js';
 import { saldoMeta, planesMetas, textoPlan } from './domain/patrimonio.js';
 import { proyeccionCdt } from './domain/deudas.js';
@@ -1018,7 +1018,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
 
   function historyRows(monthKey){
     const txs = historyTodoHistorial
-      ? data.transactions.filter(t=>!t.estado || t.estado==='confirmado')
+      ? data.transactions.filter(esVigente)
       : monthTransactions(monthKey);
     const rows = [];
     txs.forEach(t=>{
@@ -1115,9 +1115,11 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
       listEl.innerHTML = `<div class="empty">${delMes.length ? 'Nada coincide con lo que buscas.' : (historyTodoHistorial ? 'Sin movimientos registrados.' : 'Sin movimientos este mes.')}</div>`;
       return;
     }
-    const esGasto = t=>t.type==='expense' || t.type==='interes' || t.type==='cuota_manejo';
-    const entro = todas.filter(t=>t.type==='income').reduce((s,t)=>s+t.amount,0);
-    const salio = todas.filter(esGasto).reduce((s,t)=>s+t.amount,0);
+    // Las mismas reglas de "Este mes": solo lo vigente, gasto = TIPOS_GASTO, montos enteros.
+    const esGasto = t=>TIPOS_GASTO.has(t.type);
+    const vigentes = todas.filter(esVigente);
+    const entro = sumar(vigentes.filter(t=>t.type==='income').map(t=>aEntero(t.amount)));
+    const salio = sumar(vigentes.filter(t=>TIPOS_GASTO.has(t.type)).map(t=>aEntero(t.amount)));
     resumenEl.innerHTML = `${todas.length} movimiento${todas.length===1?'':'s'}` + (entro ? ` · entraron <span class="monto">${formatCOP(entro)}</span>` : '') + (salio ? ` · salieron <span class="monto">${formatCOP(salio)}</span>` : '');
 
     const hoy = hoyKey();
@@ -1126,7 +1128,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     // Neto por día en una sola pasada (antes era O(filas × días)) y sobre todas las filas
     // filtradas: un día partido entre páginas ya no muestra un neto parcial.
     const netoPorDia = new Map();
-    for(const x of todas) netoPorDia.set(x.date, (netoPorDia.get(x.date) ?? 0) + (x.type==='income' ? x.amount : esGasto(x) ? -x.amount : 0));
+    for(const x of vigentes) netoPorDia.set(x.date, (netoPorDia.get(x.date) ?? 0) + (x.type==='income' ? aEntero(x.amount) : esGasto(x) ? -aEntero(x.amount) : 0));
     let diaActual = null;
     listEl.innerHTML = rows.map(t=>{
       let cabecera = '';
@@ -1497,19 +1499,6 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     return html;
   }
 
-  async function requestAiAnalysis(report){
-    // Siempre desde los movimientos de hoy: el snapshot guardado puede haber quedado desactualizado.
-    const stats = monthStats(report.monthKey);
-    // Esta app corre sola (GitHub Pages), sin backend ni API key configurada,
-    // así que no intentamos llamar a la API de Anthropic directamente — eso
-    // solo funcionaría dentro del entorno de Claude.ai. En su lugar generamos
-    // de inmediato un análisis local (reglas simples) y dejamos disponible la
-    // opción de copiar un prompt para pedirle un análisis más completo a Claude.
-    report.aiHtml = buildLocalFallbackReport(report.monthKey, stats);
-    report.aiDate = hoyKey();
-    await saveData();
-  }
-
   function buildFullReportPrompt(report){ return promptReporte(agregados(data, report.monthKey, { hoy: hoyKey() })); }
 
   async function copyReportPrompt(monthKey){
@@ -1541,20 +1530,16 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     renderAll();
   }
 
-  async function generateReport(monthKey, withAi){
-    const stats = monthStats(monthKey);
+  // El reporte solo guarda el mes y la respuesta pegada de Claude: las cifras y el análisis local se
+  // calculan al mostrarlo, desde los movimientos de hoy (iguales al resto de la app).
+  async function generateReport(monthKey){
     let report = data.reports.find(r=>r.monthKey===monthKey);
     if(!report){
       report = { id:'r'+Date.now(), monthKey, generatedAt: hoyKey() };
       data.reports.unshift(report);
+      await saveData();
     }
-    Object.assign(report, stats);
-    await saveData();
     renderAll();
-    if(withAi){
-      await requestAiAnalysis(report);
-      renderAll();
-    }
     return report;
   }
 
@@ -1567,7 +1552,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     if(hasPrevData && !alreadyDone){
       data.settings.lastReportMonth = prevMonthKey;
       saveData();
-      generateReport(prevMonthKey, true).then(()=>{
+      generateReport(prevMonthKey).then(()=>{
         showToast(`Reporte de ${monthLabel(prevMonthKey)} generado`);
       });
       reportBanner.classList.add('show');
@@ -1580,7 +1565,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
   document.getElementById('genReportBtn').addEventListener('click', async (e)=>{
     const btn = e.target;
     btn.disabled = true; btn.textContent = 'Generando...';
-    await generateReport(hoyKey().slice(0,7), true);
+    await generateReport(hoyKey().slice(0,7));
     btn.disabled = false; btn.textContent = 'Generar reporte de este mes';
   });
 
@@ -1599,7 +1584,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
       const monthSafe = escapeAttr(r.monthKey);
       const analysisHtml = hasAi
         ? `<div class="ai-box"><div class="ai-meta">Análisis de Claude · ${escapeAttr(r.aiDate||'')}</div>${simpleMarkdown(r.aiText)}</div>`
-        : `<button type="button" class="btn-ghost report-gen-btn boton-ancho-mt" data-month="${monthSafe}">Generar análisis</button>`;
+        : `<div class="ai-box"><div class="ai-meta">Análisis local</div>${buildLocalFallbackReport(r.monthKey, st)}</div>`;
       return `<div class="report-card">
         <div class="report-top"><span class="name">${escapeAttr(monthLabel(r.monthKey))}</span><span class="rate">${escapeAttr(textoTasaAhorro(st))} ahorro</span></div>
         <div class="report-stats">
@@ -1616,14 +1601,6 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
         </div>
       </div>`;
     }).join('');
-    listEl.querySelectorAll('.report-gen-btn').forEach(btn=>{
-      btn.addEventListener('click', async ()=>{
-        btn.disabled = true; btn.textContent = 'Generando...';
-        const report = data.reports.find(r=>r.monthKey===btn.dataset.month);
-        await requestAiAnalysis(report);
-        renderAll();
-      });
-    });
     listEl.querySelectorAll('.report-copy-toggle').forEach(el=>{
       el.addEventListener('click', ()=>{
         const box = document.getElementById(`reportExtra-${el.dataset.month}`);
@@ -1790,7 +1767,8 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     data.investments.forEach(inv=>{
       if(inv.termMonths==null && inv.termDays!=null) inv.termMonths = Math.max(1, Math.round(inv.termDays/30));
     });
-    data.reports.forEach(r=>{ delete r.aiHtml; });
+    // Campos de versiones anteriores: el análisis local y las cifras se calculan al mostrar.
+    for(const r of data.reports) for(const k of ['aiHtml','income','expense','balance','savingsRate','byCategory']) delete r[k];
     if(data.settings?.pinHash || data.settings?.biometria?.credentialId){
       document.body.classList.add('bloqueado');
     }

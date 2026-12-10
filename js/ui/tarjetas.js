@@ -399,7 +399,10 @@ export function crearTarjetasUI(ctx) {
       { hoy: diaBogota(), nuevoId: () => ctx.uid('t') },
     );
     if (!propuestas.length) return null;
-    const total = propuestas.reduce((s, p) => s + p.movimientos.reduce((a, m) => a + m.amount, 0), 0);
+    const total = propuestas.reduce(
+      (s, p) => s + p.movimientos.reduce((a, m) => a + aEntero(m.amount), 0),
+      0,
+    );
     return h(
       'button',
       {

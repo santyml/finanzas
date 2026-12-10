@@ -3,7 +3,8 @@
  * detalle de pagos y unificación de categorías en lote.
  */
 
-import { categoriaDe } from '../domain/movimientos.js';
+import { categoriaDe, cuenta, TIPOS_GASTO } from '../domain/movimientos.js';
+import { aEntero } from '../domain/money.js';
 import { h, montar, monto, campo, selector, vacio, irA, encabezado, seguro } from './dom.js';
 import { icono } from './iconos.js';
 import { CATEGORIAS_GASTO, CATEGORIAS_INGRESO } from '../domain/categorias.js';
@@ -12,7 +13,7 @@ import { desglosePorEtiqueta } from '../domain/etiquetas.js';
 import { generarAlertas, descartar } from '../domain/alertas.js';
 
 const pl = (n, s, p) => `${n} ${Math.abs(n) === 1 ? s : p}`;
-const esGasto = (t) => t.type === 'expense' || t.type === 'interes' || t.type === 'cuota_manejo';
+const esGasto = (t) => TIPOS_GASTO.has(t.type);
 
 export function crearAnalisisUI(ctx) {
   let mesSeleccionado = diaBogota().slice(0, 7);
@@ -28,9 +29,7 @@ export function crearAnalisisUI(ctx) {
 
   function filtrarMovimientos(datos) {
     const confirmados = (datos.transactions ?? []).filter(
-      (t) =>
-        (!t.estado || t.estado === 'confirmado') &&
-        (todoElAnio || (t.date ?? '').startsWith(mesSeleccionado)),
+      (t) => cuenta(t) && (todoElAnio || (t.date ?? '').startsWith(mesSeleccionado)),
     );
     return confirmados.filter((t) => (clase === 'ingresos' ? t.type === 'income' : esGasto(t)));
   }
@@ -41,7 +40,7 @@ export function crearAnalisisUI(ctx) {
       const cat = categoriaDe(m);
       if (!grupos.has(cat)) grupos.set(cat, { nombre: cat, total: 0, movimientos: [] });
       const g = grupos.get(cat);
-      g.total += m.amount;
+      g.total += aEntero(m.amount);
       g.movimientos.push(m);
     }
     return [...grupos.values()].sort((a, b) => b.total - a.total || a.nombre.localeCompare(b.nombre));
