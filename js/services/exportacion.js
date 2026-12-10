@@ -4,6 +4,7 @@ import { tipoCanonico, cuenta } from '../domain/movimientos.js';
 import { aEntero } from '../domain/money.js';
 import { saldoTarjeta } from '../domain/tarjetas.js';
 import { saldoCuenta, saldoDeuda } from '../domain/movimientos.js';
+import { etiquetasDe } from '../domain/etiquetas.js';
 
 /** Escapa una celda; neutraliza fórmulas para que abrirla en Excel no ejecute nada. */
 export function celdaCsv(valor) {
@@ -38,6 +39,7 @@ export function tablasPowerBi(datos, hoy) {
     comercio: t.comercio ?? '',
     origen: t.origen ?? 'manual',
     es_cuota: t.esCuota ? 1 : 0,
+    etiquetas: etiquetasDe(t).join('; '),
   }));
   const fechas = tx
     .map((t) => t.date)

@@ -806,6 +806,20 @@ test('Power BI: tablas y CSV seguro', () => {
   assert.deepEqual(tablasPowerBi(base(), '2026-11-02').calendario, []);
 });
 
+test('tablasPowerBi: movimientos.csv incluye etiquetas', () => {
+  const d = base();
+  d.transactions.push({
+    id: 'e',
+    date: '2026-10-30',
+    type: 'expense',
+    amount: 10,
+    accountId: 'a',
+    etiquetas: ['viaje', 'Cartagena'],
+  });
+  const t = tablasPowerBi(d, '2026-11-02');
+  assert.equal(t.movimientos[0].etiquetas, 'viaje; Cartagena');
+});
+
 test('registro local: acotado y sin tokens', () => {
   const log = [];
   registrar(log, 'error', 'fallo https://x/exec?action=ack&token=abc123&ids=1');
