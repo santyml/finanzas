@@ -11,7 +11,7 @@ import { serieNetoMensual } from './patrimonio.js';
 import { normalizarComercio } from './categorias.js';
 import { diaEfectivoDelMes, estadoFijoEnMes } from './fijos.js';
 import { promediosMensuales } from './salud.js';
-import { saldoTarjeta, proximasFechas, pagoMinimoEstimado, cicloVigente } from './tarjetas.js';
+import { saldoTarjeta, pagoEsperadoCiclo } from './tarjetas.js';
 import { proyeccionCdt } from './deudas.js';
 
 /** Comercios (normalizados) con algún gasto en el mes. */
@@ -119,19 +119,15 @@ export function proximosCompromisos(datos, hoy, horizonte = 30) {
   };
 
   for (const t of (datos.tarjetas || []).filter((x) => x.estado !== 'cerrada')) {
-    const saldo = saldoTarjeta(t, tx);
-    if (saldo <= 0) continue;
-    const { limitePago } = proximasFechas(t, hoy);
-    const ciclo = cicloVigente(datos.ciclos || [], t.id, hoy);
-    const delCiclo = ciclo && ciclo.fechaLimitePago === limitePago;
-    if (delCiclo && ciclo.pagado) continue;
-    const minimo = delCiclo && aEntero(ciclo.pagoMinimo) > 0;
+    if (saldoTarjeta(t, tx) <= 0) continue;
+    const pago = pagoEsperadoCiclo(t, datos, hoy);
+    if (pago.monto <= 0) continue;
     agregar({
       tipo: 'tarjeta',
-      fecha: limitePago,
+      fecha: pago.limitePago,
       titulo: `Tarjeta ${t.alias}`,
-      monto: minimo ? aEntero(ciclo.pagoMinimo) : pagoMinimoEstimado(saldo, t.tasaEA || 0),
-      detalle: minimo ? 'pago mínimo del extracto' : 'pago mínimo estimado',
+      monto: pago.monto,
+      detalle: pago.fuente === 'extracto' ? 'pago mínimo del extracto' : 'pago esperado',
     });
   }
 

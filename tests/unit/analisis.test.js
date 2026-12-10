@@ -170,7 +170,7 @@ test('compromisos: tarjeta, recurrente pendiente, cuota de deuda y CDT, en orden
     ],
   );
   assert.equal(r[0].monto, 1000000);
-  assert.equal(r[2].detalle, 'pago mínimo estimado');
+  assert.equal(r[2].detalle, 'pago esperado');
   assert.equal(r[3].monto, 250000);
 });
 
