@@ -85,6 +85,7 @@ async function escribir(clave, valor) {
  * @returns {Promise<{datos:object|null, error:string|null, migro:boolean}>}
  */
 export async function cargar() {
+  revisionLocal = Number((await leer(CLAVE_REVISION)) ?? 0) || 0;
   const crudo = await leer(CLAVE_DATOS);
   if (!crudo) return { datos: migrar({}).datos, error: null, migro: false };
   let original;
@@ -104,8 +105,24 @@ export async function cargar() {
   }
 }
 
-/** Guarda el estado completo. */
-export const guardar = (datos) => escribir(CLAVE_DATOS, JSON.stringify(datos));
+const CLAVE_REVISION = `${CLAVE_DATOS}.revision`;
+/** Revisión que esta pestaña leyó o escribió por última vez. */
+let revisionLocal = null;
+
+/**
+ * Guarda el estado completo. Si otra pestaña guardó después de que esta cargó, no la pisa: el
+ * libro completo de esta pestaña borraría lo que se registró allá.
+ */
+export async function guardar(datos) {
+  const guardada = Number((await leer(CLAVE_REVISION)) ?? 0) || 0;
+  if (revisionLocal != null && guardada !== revisionLocal)
+    throw new Error(
+      'La app se guardó desde otra pestaña o ventana. Recarga esta para ver esos cambios; lo último que hiciste aquí no se guardó.',
+    );
+  await escribir(CLAVE_DATOS, JSON.stringify(datos));
+  revisionLocal = guardada + 1;
+  await escribir(CLAVE_REVISION, String(revisionLocal));
+}
 
 /** Tamaño aproximado de los datos en bytes. */
 export const tamanoDatos = (datos) => new Blob([JSON.stringify(datos)]).size;

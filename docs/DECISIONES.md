@@ -20,3 +20,4 @@ Decisiones tomadas sin consultar porque la respuesta no era obvia. En cada una s
 14. **Retiros y traslados en "Aceptar todos".** Un traslado sin cuenta de destino (o con origen igual al destino) queda en Pendientes. Antes se convertía en gasto e inflaba el gasto del mes. Una compra a crédito sin tarjeta identificada también queda pendiente.
 15. **Restaurar.** Un archivo sin ningún campo de respaldo (por ejemplo `{}`) se rechaza: reemplazaría el libro por uno vacío.
 16. **Metas sin "Abonos manuales".** Si la meta ya tiene dinero abonado, ese dinero sigue contando en su avance, como en el patrimonio. Desmarcar la opción no lo esconde: solo deja de pedir abonos propios.
+17. **Dos pestañas abiertas.** Si otra pestaña guardó después de que esta cargó, esta no guarda encima: avisa que hay que recargar. Lo último hecho en la pestaña vieja se pierde, pero no borra lo que se guardó en la otra.
