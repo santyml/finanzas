@@ -245,6 +245,29 @@ export function eventosProyeccion(datos, hoy, fin) {
       });
   }
 
+  // Un ingreso fijo (p. ej. "Salario") y la nómina que la app detecta en los movimientos son el
+  // mismo dinero: se proyecta una sola vez, como fijo. Se emparejan por nombre o por día (±3) y
+  // monto (±20 %); y el fijo de un mes en que esa nómina ya llegó no se vuelve a esperar.
+  const fijosIngreso = (datos.gastosFijos ?? []).filter((f) => f.activo !== false && f.tipo === 'income');
+  const ingresosDetectados = detectarIngresosRecurrentes(tx, mesActual).map((ing) => ({
+    ...ing,
+    fijo:
+      fijosIngreso.find(
+        (f) =>
+          [f.nombre, f.comercio].some((n) => n && normalizarComercio(n) === ing.fuente) ||
+          (Math.abs(Number(f.diaMes) - ing.dia) <= TOLERANCIA_DIAS &&
+            Math.abs(aEntero(f.monto) - ing.monto) <= aEntero(f.monto) * 0.2),
+      ) ?? null,
+  }));
+  const recibidoEn = (ing, fecha) =>
+    tx.some(
+      (t) =>
+        cuenta(t) &&
+        t.type === 'income' &&
+        claveIngreso(t) === ing.fuente &&
+        Math.abs(diasEntre(fecha, String(t.date).slice(0, 10))) <= TOLERANCIA_DIAS,
+    );
+
   // Fijos programados (los cargados a tarjeta se pagan con la tarjeta, no tocan la caja hoy).
   for (const fijo of datos.gastosFijos ?? []) {
     if (fijo.activo === false) continue;
@@ -255,6 +278,11 @@ export function eventosProyeccion(datos, hoy, fin) {
       const estado = estadoFijoEnMes(tx, fijo, mes);
       if (estado.registrado || estado.descartado) continue;
       const fecha = diaEfectivoDelMes(mes, fijo.diaMes);
+      if (
+        fijo.tipo === 'income' &&
+        ingresosDetectados.some((ing) => ing.fijo === fijo && recibidoEn(ing, fecha))
+      )
+        continue;
       const vencido = estado.pendiente && fecha < hoy;
       agregar({
         fecha: vencido ? hoy : fecha,
@@ -262,7 +290,12 @@ export function eventosProyeccion(datos, hoy, fin) {
         titulo: fijo.nombre,
         monto: aEntero(estado.pendiente ? estado.pendiente.amount : fijo.monto),
         entra: fijo.tipo === 'income',
-        detalle: estado.pendiente ? 'gasto fijo por confirmar' : 'gasto fijo programado',
+        detalle:
+          fijo.tipo === 'income'
+            ? 'ingreso fijo programado'
+            : estado.pendiente
+              ? 'gasto fijo por confirmar'
+              : 'gasto fijo programado',
         ...(vencido && { vencio: fecha }),
       });
     }
@@ -301,17 +334,11 @@ export function eventosProyeccion(datos, hoy, fin) {
   }
 
   // Ingresos recurrentes (nómina). Uno ya recibido cerca de su día no se vuelve a sumar ese mes.
-  for (const ing of detectarIngresosRecurrentes(tx, mesActual)) {
+  for (const ing of ingresosDetectados) {
+    if (ing.fijo) continue;
     for (const mes of meses) {
       const fecha = diaDelMes(mes, ing.dia);
-      const recibido = tx.some(
-        (t) =>
-          cuenta(t) &&
-          t.type === 'income' &&
-          claveIngreso(t) === ing.fuente &&
-          Math.abs(diasEntre(fecha, String(t.date).slice(0, 10))) <= TOLERANCIA_DIAS,
-      );
-      if (!recibido)
+      if (!recibidoEn(ing, fecha))
         agregar({
           fecha,
           tipo: 'ingreso',

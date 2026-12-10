@@ -334,11 +334,17 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     // Mover dinero entre cuentas propias no es ingreso ni gasto: no lleva categoría, comercio ni cuotas.
     const catCampo = document.getElementById('txCategoriaCampo');
     if(catCampo) catCampo.hidden = esTraslado;
-    document.getElementById('txCategory').hidden = esTraslado || (document.getElementById('txCategorySelect')?.value !== '' && document.getElementById('txCategorySelect')?.value !== VALOR_OTRA);
     document.getElementById('txDetalleFila').hidden = esTraslado;
     document.getElementById('txDestinoFila').hidden = !esTraslado;
     document.getElementById('txMethod').hidden = esTraslado;
+    // Primero se rellena el desplegable del tipo nuevo; si la categoría elegida no existe en él
+    // ("Salario" al pasar a Gasto), el texto oculto se limpia para no guardarla a escondidas.
+    const selAntes = document.getElementById('txCategorySelect')?.value;
     populateCategoryDatalist();
+    const selCat = document.getElementById('txCategorySelect');
+    const txCatIn = document.getElementById('txCategory');
+    if(selCat && selAntes && selAntes!==VALOR_OTRA && selCat.value==='') txCatIn.value = '';
+    txCatIn.hidden = esTraslado || (!!selCat && selCat.value !== '' && selCat.value !== VALOR_OTRA);
     populateAccountSelect();
   }
   document.getElementById('txCategorySelect')?.addEventListener('change', (e)=>{
@@ -747,7 +753,10 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     if(nCuotas>1) registrarDiferida(data, mov, ()=>uid('d'));
     await saveData();
     document.getElementById('txComercio').value=''; document.getElementById('txCuotas').value='';
+    // La categoría se reinicia en los dos controles: el desplegable es lo que el usuario ve.
     amountInput.value = ''; document.getElementById('txCategory').value = '';
+    const selCat = document.getElementById('txCategorySelect'); if(selCat) selCat.value = '';
+    document.getElementById('txCategory').hidden = false;
     document.getElementById('txMethod').value = ''; document.getElementById('txNote').value = '';
     showToast('Movimiento guardado');
     renderAll();

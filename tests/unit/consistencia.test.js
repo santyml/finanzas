@@ -448,3 +448,42 @@ test('borrar bolsillo, meta o CDT con dinero: saldoAntesDeEliminar lo impide has
   });
   assert.equal(saldoAntesDeEliminar(datos, 'pocket', 'p'), 0);
 });
+
+test('ingreso fijo "Salario" y la nómina detectada se proyectan una sola vez', () => {
+  const nomina = (mes) => ({
+    id: `n${mes}`,
+    type: 'income',
+    amount: 5000000,
+    date: `${mes}-30`,
+    comercio: 'PAGO DE NOMI EMPRESA',
+    accountId: 'a',
+    estado: 'confirmado',
+  });
+  const datos = {
+    accounts: [{ id: 'a', name: 'Banco', startBalance: 0 }],
+    transactions: ['2026-09', '2026-10', '2026-11'].map(nomina),
+    tarjetas: [],
+    deudas: [],
+    prestamos: [],
+    pockets: [],
+    goals: [],
+    investments: [],
+    comprasDiferidas: [],
+    gastosFijos: [
+      {
+        id: 'f',
+        nombre: 'Salario',
+        tipo: 'income',
+        monto: 5000000,
+        diaMes: 30,
+        accountId: 'a',
+        activo: true,
+      },
+    ],
+  };
+  const ingresos = eventosProyeccion(datos, '2026-12-10', '2027-01-31').filter((e) => e.entra);
+  assert.deepEqual(
+    ingresos.map((e) => e.fecha),
+    ['2026-12-30', '2027-01-30'],
+  );
+});
