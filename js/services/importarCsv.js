@@ -414,7 +414,15 @@ export function analizarExtractoCsv(
     throw new Error('El extracto requiere encabezados de fecha y valor, débito o crédito');
   const filas = [];
   let duplicados = 0;
-  for (const registro of registros) {
+  // Los movimientos internos (abono/retiro de bolsillo, meta o CDT) solo se reconocen en el CSV de
+  // la propia app, que trae `recurso`; en un extracto, "Abono" o "Retiro" se leen por su signo.
+  const tiposInternos = new Set(['transfer_in', 'transfer_out', 'withdraw_in', 'withdraw_out']);
+  for (const crudo of registros) {
+    // Excel no escribe las celdas vacías del final de una fila: se completan hasta el encabezado.
+    const registro =
+      crudo.length < encabezados.length
+        ? [...crudo, ...Array(encabezados.length - crudo.length).fill('')]
+        : crudo;
     const fecha = normalizarFechaCsv(registro[c.fecha], periodo);
     const { monto, columnaUnica } = montoFila(registro, c);
     if (!fecha || !monto || registro.length !== encabezados.length) continue;
@@ -422,8 +430,9 @@ export function analizarExtractoCsv(
     const cuotas = normalizarCuotas(registro[c.cuotas]);
     const abono = (invertir && columnaUnica ? -monto : monto) > 0;
     // Un abono en el extracto de una tarjeta es un pago a la tarjeta (baja la deuda), no un ingreso.
+    const tipoDeclarado = tiposExportados.get(registro[c.tipo]?.trim().toLowerCase());
     const type =
-      tiposExportados.get(registro[c.tipo]?.trim().toLowerCase()) ??
+      (tipoDeclarado && (!tiposInternos.has(tipoDeclarado) || c.recurso >= 0) ? tipoDeclarado : null) ??
       (abono ? (esTarjeta ? 'pago_tarjeta' : 'income') : 'expense');
     const fila = {
       fecha,
@@ -551,6 +560,13 @@ export function importarFilasCsv(
   { accountId: cuentaElegida = null, tarjetaId: tarjetaElegida = null, estado = 'confirmado', nuevoId },
 ) {
   const nuevos = [];
+  // Igual que en el análisis: un existente solo puede ser el duplicado de una fila.
+  const usados = new Set(
+    filas
+      .filter((f) => f.duplicadoDe != null && f.duplicado && !(f.forzar === true && f.seleccionada !== false))
+      .map((f) => datos.transactions.find((t) => t.id === f.duplicadoDe))
+      .filter(Boolean),
+  );
   for (const f of filas) {
     const { accountId, tarjetaId, extra } = destinoDeFila(f, datos, cuentaElegida, tarjetaElegida);
     const cuotas = camposCuotas(f);
@@ -576,7 +592,12 @@ export function importarFilasCsv(
     if (
       f.seleccionada === false ||
       (f.forzar !== true &&
-        (f.duplicado || buscarCoincidenciaExistente(f, datos.transactions, { accountId, tarjetaId })))
+        (f.duplicado ||
+          (() => {
+            const c = buscarCoincidenciaExistente(f, datos.transactions, { accountId, tarjetaId, usados });
+            if (c) usados.add(c.existente);
+            return c;
+          })()))
     )
       continue;
     // Un pago de tarjeta tiene dos lados: sin la cuenta de origen queda para que el usuario la elija.

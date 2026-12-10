@@ -647,3 +647,46 @@ test('ida y vuelta: cada fila vuelve a su cuenta, tarjeta, destino, bolsillo y d
   assert.deepEqual([por.ABONO.targetType, por.ABONO.targetId], ['pocket', 'p1']);
   assert.equal(por.CUOTA.deudaId, 'd1');
 });
+
+test('extracto: dos filas iguales con un solo registro previo importan una al confirmar', () => {
+  const datos = {
+    transactions: [
+      {
+        id: 'm',
+        type: 'expense',
+        amount: 15000,
+        date: '2026-12-05',
+        comercio: 'almuerzo',
+        accountId: 'a',
+        estado: 'confirmado',
+      },
+    ],
+    reglas: [],
+  };
+  const csv = 'Fecha,Descripción,Valor\n2026-12-05,RESTAURANTE,-15000\n2026-12-05,RESTAURANTE,-15000\n';
+  const r = analizarExtractoCsv(csv, datos, { accountId: 'a' });
+  let n = 0;
+  const imp = importarFilasCsv(r.filas, datos, { accountId: 'a', nuevoId: () => `n${++n}` });
+  assert.equal(imp.importados, 1);
+});
+
+test('extracto: "Abono" y "Retiro" en la columna Tipo de un banco se leen por el signo', () => {
+  const r = analizarExtractoCsv(
+    'Fecha,Tipo,Descripción,Valor\n2026-12-05,Abono,NOMINA,3000000\n2026-12-06,Retiro,CAJERO,-200000\n',
+    { reglas: [] },
+    { accountId: 'a' },
+  );
+  assert.deepEqual(
+    r.filas.map((f) => f.type),
+    ['income', 'expense'],
+  );
+});
+
+test('xlsx: una fila sin las celdas vacías del final no se pierde', () => {
+  const r = analizarExtractoCsv(
+    'Fecha,Descripción,Débito,Crédito\n2026-12-05,COMPRA,50000\n2026-12-06,PAGO,,90000\n',
+    { reglas: [] },
+    { accountId: 'a' },
+  );
+  assert.equal(r.filas.length, 2);
+});
