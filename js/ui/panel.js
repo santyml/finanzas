@@ -701,7 +701,7 @@ export function crearPanelUI(ctx, ingesta) {
                   ),
                 ),
               )
-            : h('p', { class: 'nota' }, 'Registra los ingresos del mes para comparar con la regla 50/30/20.')
+            : h('p', { class: 'nota' }, 'Sin ingresos: registra los ingresos del mes para comparar con la regla 50/30/20.')
           : null,
       ),
       h(

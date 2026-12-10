@@ -7,7 +7,7 @@ import {
   avanceConRitmo,
   regla503020,
 } from '../../js/domain/presupuesto.js';
-import { resumenMes, cambio } from '../../js/services/reportes.js';
+import { resumenMes, cambio, promptReporte } from '../../js/services/reportes.js';
 
 const gasto = (date, amount, category, extra = {}) => ({
   type: 'expense',
@@ -120,10 +120,10 @@ test('regla503020 clasifica gastos y calcula el ahorro', () => {
   assert.equal(a.monto, 500000);
   assert.equal(a.porcentaje, 13);
   assert.equal(a.cumple, false);
-  // Sin ingresos, porcentajes en 0; clasificación personalizada.
+  // Sin ingresos, porcentaje null; clasificación personalizada.
   const sin = regla503020([gasto('2026-11-02', 100, 'Vivienda')], '2026-11', { Vivienda: 'deseos' });
   assert.equal(sin.grupos[1].monto, 100);
-  assert.equal(sin.grupos[1].porcentaje, 0);
+  assert.equal(sin.grupos[1].porcentaje, null);
   assert.equal(sin.grupos[2].monto, -100);
 });
 
@@ -171,4 +171,59 @@ test('resumenMes: totales, top de categorías y cambios vs. mes anterior', () =>
   const vacio = resumenMes({ transactions: [] }, '2026-11');
   assert.equal(vacio.sinDatos, true);
   assert.deepEqual(vacio.topCategorias, []);
+});
+
+test('regla503020 sin ingresos: porcentaje null y cumple solo si el monto es 0', () => {
+  const r = regla503020([gasto('2026-11-03', 5000, 'Vivienda')], '2026-11');
+  const [nec, des] = r.grupos;
+  assert.equal(nec.porcentaje, null);
+  assert.equal(nec.cumple, false);
+  assert.equal(des.porcentaje, null);
+  assert.equal(des.cumple, true);
+});
+
+test('resumenMes: textoTasaAhorro para mes actual y anterior (sin ingresos / déficit)', () => {
+  const datos = {
+    transactions: [
+      gasto('2026-11-03', 5000, 'Vivienda'),
+      ingreso('2026-10-01', 1000),
+      gasto('2026-10-03', 4000, 'Vivienda'),
+    ],
+  };
+  const r = resumenMes(datos, '2026-11');
+  assert.equal(r.textoTasaAhorro, 'Sin ingresos');
+  assert.equal(r.textoTasaAhorroAnterior, 'Déficit');
+  assert.match(
+    promptReporte({
+      mes: '2026-11',
+      ingresos: 0,
+      gastos: 5000,
+      balance: -5000,
+      tasaAhorro: 0,
+      gastosPorCategoria: {},
+      variacionPorCategoria: {},
+    }),
+    /Tasa de ahorro: Sin ingresos/,
+  );
+});
+
+test('ritmoPresupuesto: límite 0 no dice que el mes no empieza', () => {
+  assert.equal(
+    ritmoPresupuesto({ gastado: 0, limite: 0 }, '2026-11', '2026-11-15').texto,
+    'Sin límite definido.',
+  );
+  assert.equal(ritmoPresupuesto({ gastado: 500, limite: 0 }, '2026-11', '2026-11-15').estado, 'encima');
+  assert.equal(
+    ritmoPresupuesto({ gastado: 0, limite: 0 }, '2026-12', '2026-11-15').texto,
+    'El mes aún no empieza.',
+  );
+  const r = ritmoPresupuesto({ gastado: 100, limite: 10 }, '2026-11', '2026-11-01');
+  assert.equal(r.esperado, 1);
+  assert.equal(r.estado, 'encima');
+});
+
+test('sugerirPresupuestos: un mes con solo traslados no cuenta como mes con datos', () => {
+  const tr = (date) => ({ type: 'transferencia', amount: 100, date, accountId: 'b', toAccountId: 'c' });
+  const tx = [gasto('2026-10-03', 100000, 'Ocio'), gasto('2026-09-03', 100000, 'Ocio'), tr('2026-08-03')];
+  assert.deepEqual(sugerirPresupuestos(tx, '2026-11'), []);
 });

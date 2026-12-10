@@ -140,7 +140,7 @@ export function sugerirPresupuestos(
   const meses = [];
   for (let i = 1; i <= maxMeses; i++) {
     const est = estadisticasMes(transacciones, sumarMeses(mes, -i));
-    if (est.count > 0) meses.push(est.byCategory);
+    if (est.expense > 0 || est.income > 0) meses.push(est.byCategory);
   }
   if (meses.length < minMeses) return [];
   const categorias = new Set(meses.flatMap((m) => Object.keys(m)));
@@ -163,9 +163,14 @@ export function ritmoPresupuesto({ gastado, limite }, mes, dia) {
   const total = ultimoDiaMes(mes);
   const hoyMes = String(dia).slice(0, 7);
   const dias = hoyMes > mes ? total : hoyMes < mes ? 0 : Number(String(dia).slice(8, 10));
-  const fraccion = dias / total;
-  const esperado = Math.round(aEntero(limite) * fraccion);
-  if (esperado <= 0) return { esperado: 0, desvio: 0, estado: 'sin-ritmo', texto: 'El mes aún no empieza.' };
+  if (dias === 0) return { esperado: 0, desvio: 0, estado: 'sin-ritmo', texto: 'El mes aún no empieza.' };
+  const tope = aEntero(limite);
+  if (tope <= 0) {
+    return aEntero(gastado) > 0
+      ? { esperado: 0, desvio: 0, estado: 'encima', texto: 'Excediste el límite (sin límite definido).' }
+      : { esperado: 0, desvio: 0, estado: 'sin-ritmo', texto: 'Sin límite definido.' };
+  }
+  const esperado = Math.max(1, Math.round(tope * (dias / total)));
   const desvio = Math.round(((aEntero(gastado) - esperado) / esperado) * 100);
   const estado = desvio > 5 ? 'encima' : desvio < -5 ? 'debajo' : 'al-ritmo';
   const texto =
@@ -212,9 +217,11 @@ export function regla503020(transacciones, mes, clasificacion = CLASIFICACION_50
     if (grupo in montos) montos[grupo] += valor;
   }
   const ahorro = income - montos.necesidades - montos.deseos;
-  const pct = (v) => (income > 0 ? Math.round((v / income) * 100) : 0);
   const grupo = (clave, nombre, objetivo, monto) => {
-    const porcentaje = pct(monto);
+    if (income <= 0) {
+      return { clave, nombre, objetivo, monto, porcentaje: null, ideal: 0, cumple: monto <= 0 };
+    }
+    const porcentaje = Math.round((monto / income) * 100);
     const cumple = clave === 'ahorro' ? porcentaje >= objetivo : porcentaje <= objetivo;
     return {
       clave,
