@@ -88,10 +88,18 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
 
   // Si los datos no se pudieron leer, no se guarda nada encima (ver init).
   let bloqueoGuardado = null;
+  // Mientras se guarda, un segundo toque en un botón se ignora: si no, un doble toque en Abonar o
+  // Registrar leería el mismo valor dos veces y guardaría el movimiento duplicado.
+  let guardando = false;
+  document.addEventListener('click', (e)=>{
+    if(guardando && e.target.closest?.('button')){ e.stopImmediatePropagation(); e.preventDefault(); }
+  }, true);
   async function saveData(){
     if(bloqueoGuardado) throw new Error(bloqueoGuardado);
     ajustarAlCargar(data);
-    await guardarDb(data);
+    guardando = true;
+    try { await guardarDb(data); }
+    finally { guardando = false; }
   }
 
   function descargar(nombre, contenido, tipo){
