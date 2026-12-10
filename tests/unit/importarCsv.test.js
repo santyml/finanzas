@@ -1125,3 +1125,48 @@ test('varios CSV propios: dos cargos iguales en cuentas distintas no se toman po
   );
   assert.equal(r.nuevos, 2);
 });
+
+test('columnas: entre "Valor cuota" y "Valor original", el monto es el original', () => {
+  const c = detectarColumnas(['Fecha', 'Descripción', 'Valor cuota', 'Valor original', 'Cuotas']);
+  assert.equal(c.monto, 3);
+});
+
+test('CSV propio: un traslado a un bolsillo que no existe aquí queda pendiente', async () => {
+  const { tablasPowerBi, archivosCsv } = await import('../../js/services/exportacion.js');
+  const original = {
+    accounts: [{ id: 'b' }],
+    pockets: [{ id: 'p' }],
+    tarjetas: [],
+    transactions: [
+      {
+        id: 'o',
+        type: 'transfer_out',
+        amount: 100000,
+        date: '2026-11-20',
+        accountId: 'b',
+        targetType: 'pocket',
+        targetId: 'p',
+        transferencia_id: 't',
+        estado: 'confirmado',
+      },
+      {
+        id: 'i',
+        type: 'transfer_in',
+        amount: 100000,
+        date: '2026-11-20',
+        targetType: 'pocket',
+        targetId: 'p',
+        transferencia_id: 't',
+        estado: 'confirmado',
+      },
+    ],
+  };
+  const csv = archivosCsv({ movimientos: tablasPowerBi(original, '2026-12-10').movimientos })[
+    'movimientos.csv'
+  ];
+  const destino = { accounts: [{ id: 'b' }], pockets: [], tarjetas: [], reglas: [], transactions: [] };
+  const r = analizarExtractoCsv(csv, destino, { accountId: 'b', invertirSigno: false });
+  let n = 0;
+  importarFilasCsv(r.filas, destino, { accountId: 'b', nuevoId: () => `n${++n}` });
+  assert.ok(destino.transactions.every((t) => t.estado === 'pendiente_revision'));
+});

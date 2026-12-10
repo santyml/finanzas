@@ -64,7 +64,12 @@ export function detectarColumnas(encabezados) {
   const resultado = Object.fromEntries(Object.keys(columnas).map((tipo) => [tipo, tipos.indexOf(tipo)]));
   // Con varias columnas de monto se prefiere la que no es cuota/original/pendiente.
   const montos = tipos.flatMap((tipo, i) => (tipo === 'monto' ? [i] : []));
-  if (montos.length > 1) resultado.monto = montos.find((i) => !ignorarMonto.test(claves[i])) ?? montos[0];
+  // Si solo hay de esas, "Valor original" es la compra; "Valor cuota" es solo una parte de ella.
+  if (montos.length > 1)
+    resultado.monto =
+      montos.find((i) => !ignorarMonto.test(claves[i])) ??
+      montos.find((i) => /\boriginal\b/.test(claves[i])) ??
+      montos[0];
   // Con varias columnas de descripción se prefiere descripción/concepto/detalle.
   const descripciones = tipos.flatMap((tipo, i) => (tipo === 'descripcion' ? [i] : []));
   if (descripciones.length > 1)
@@ -699,7 +704,9 @@ export function importarFilasCsv(
     const pagoSinOrigen =
       (['pago_tarjeta', 'avance'].includes(f.type) && (!accountId || !tarjetaId)) ||
       (f.type === 'transferencia' &&
-        (!accountId || !extra.cuentaDestinoId || accountId === extra.cuentaDestinoId));
+        (!accountId || !extra.cuentaDestinoId || accountId === extra.cuentaDestinoId)) ||
+      // Un abono o retiro de bolsillo, meta o CDT que no existe aquí: el otro lado no tendría dónde caer.
+      (TIPOS_TRASLADO.has(f.type) && !!f.destinoPropio?.recurso && !extra.targetType);
     const mov = {
       id: nuevoId(),
       date: f.fecha,
