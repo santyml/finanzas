@@ -1346,3 +1346,12 @@ test('registro rápido: tarjeta y cuenta nombradas cargan solo a la tarjeta; cuo
   );
   assert.equal(parsearEntradaRapida('tv 1200000 6 cuotas', datos, { hoy: '2026-12-10' }).ok, false);
 });
+
+test('revisar pendiente: ni ingreso a tarjeta ni cargo a tarjeta cerrada', async () => {
+  const { validarEdicionPendiente: v } = await import('../../js/ui/ingesta.js');
+  const cuentas = [{ id: 'a' }];
+  const tarjetas = [{ id: 'c' }, { id: 'z', estado: 'cerrada' }];
+  assert.match(v('income', 'tarjeta:c', '', '', cuentas, tarjetas), /ingreso/);
+  assert.match(v('expense', 'tarjeta:z', '', '', cuentas, tarjetas), /cerrada/);
+  assert.equal(v('expense', 'tarjeta:c', '', '', cuentas, tarjetas), '');
+});

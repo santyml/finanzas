@@ -92,7 +92,8 @@ export function validarEdicionPendiente(
 ) {
   if (!(Number(monto) > 0)) return 'El monto debe ser mayor que cero';
   const esCuenta = (id) => !!id && cuentas.some((a) => a.id === id);
-  const esTarjeta = (id) => !!id && tarjetas.some((c) => c.id === id);
+  // Una tarjeta cerrada ya no suma al pasivo: un cargo nuevo ahí no se vería en ningún saldo.
+  const esTarjeta = (id) => !!id && tarjetas.some((c) => c.id === id && c.estado !== 'cerrada');
   const medio = String(medioVal ?? '');
   const medioTarjeta = medio.startsWith('tarjeta:') ? medio.slice(8) : '';
   if (clase === 'transferencia') {
@@ -109,7 +110,8 @@ export function validarEdicionPendiente(
         : 'Elige la cuenta desde la que pagaste';
     return '';
   }
-  if (medioTarjeta && !esTarjeta(medioTarjeta)) return 'La tarjeta elegida ya no existe';
+  if (medioTarjeta && clase === 'income') return 'Un ingreso entra a una cuenta, no a una tarjeta';
+  if (medioTarjeta && !esTarjeta(medioTarjeta)) return 'La tarjeta elegida ya no existe o está cerrada';
   if (medio && !medioTarjeta && !esCuenta(medio)) return 'La cuenta elegida ya no existe';
   return '';
 }
@@ -594,7 +596,9 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
       [
         ['', 'Sin asociar'],
         ...datos.accounts.map((a) => [a.id, a.name]),
-        ...datos.tarjetas.map((c) => [`tarjeta:${c.id}`, `Tarjeta ${c.alias}`]),
+        ...datos.tarjetas
+          .filter((c) => c.estado !== 'cerrada')
+          .map((c) => [`tarjeta:${c.id}`, `Tarjeta ${c.alias}`]),
       ],
       medioDe(t),
     );
@@ -604,7 +608,10 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
       t.cuentaDestinoId ?? '',
     );
     const tarjetaPago = selector(
-      [['', 'Elige la tarjeta'], ...datos.tarjetas.map((c) => [c.id, c.alias])],
+      [
+        ['', 'Elige la tarjeta'],
+        ...datos.tarjetas.filter((c) => c.estado !== 'cerrada').map((c) => [c.id, c.alias]),
+      ],
       t.tarjetaId ?? '',
     );
     const zonaDividir = h('div', { class: 'formulario', hidden: true });
