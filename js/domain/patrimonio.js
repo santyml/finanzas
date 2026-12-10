@@ -317,7 +317,16 @@ export function cobrarCdt(datos, inv, { accountId, fecha, nuevoId }) {
       targetId: inv.id,
       transferencia_id: tr,
     },
-    { ...base, id: nuevoId(), type: 'withdraw_in', amount: sale, accountId, transferencia_id: tr },
+    // `cobroCdtId` también en la entrada: con el rendimiento, es el único abono que hace el banco.
+    {
+      ...base,
+      id: nuevoId(),
+      type: 'withdraw_in',
+      amount: sale,
+      accountId,
+      transferencia_id: tr,
+      cobroCdtId: tr,
+    },
   ];
   if (rendimientoNeto > 0)
     movs.push({
@@ -355,7 +364,7 @@ export function revisarCobrosCdt(datos) {
         (tr ? t.transferencia_id === tr : String(t.date) === String(inv.cobrado)),
     );
   const rendimientoDe = (tr, estado) => {
-    for (const t of tx) if (tr && t.cobroCdtId === tr) t.estado = estado;
+    for (const t of tx) if (tr && t.type === 'income' && t.cobroCdtId === tr) t.estado = estado;
   };
   for (const inv of datos.investments || []) {
     if (inv.cobrado) {

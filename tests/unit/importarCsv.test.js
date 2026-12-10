@@ -1177,3 +1177,25 @@ test('xlsx: una fecha con hora cerca de medianoche no se redondea al día siguie
   const csv = await xlsxACsv(crearZip([['xl/worksheets/sheet1.xml', xml]]));
   assert.equal(csv, '45291.99931,-45000');
 });
+
+test('extracto: el abono del cobro de un CDT (capital + rendimiento) ya está registrado', async () => {
+  const { cobrarCdt } = await import('../../js/domain/patrimonio.js');
+  const inv = {
+    id: 'c',
+    entity: 'Banco',
+    amount: 10000000,
+    rate: 10,
+    termMonths: 12,
+    startDate: '2025-12-01',
+  };
+  const datos = { accounts: [{ id: 'a' }], tarjetas: [], reglas: [], investments: [inv], transactions: [] };
+  let n = 0;
+  const movs = cobrarCdt(datos, inv, { accountId: 'a', fecha: '2026-12-02', nuevoId: () => `m${++n}` });
+  const total = movs.filter((t) => t.accountId === 'a').reduce((s, t) => s + t.amount, 0);
+  const r = analizarExtractoCsv(
+    `Fecha,Descripción,Valor\n2026-12-02,ABONO CANCELACION CDT,${total}\n`,
+    datos,
+    { accountId: 'a', invertirSigno: false },
+  );
+  assert.equal(r.filas[0].duplicado, true);
+});

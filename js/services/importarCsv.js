@@ -314,18 +314,23 @@ function montosOriginales(existentes) {
   }
   // Un abono a deuda (capital + interés, mismo `pagoId`) es un solo débito: lo representa el
   // capital (o el interés, si no hubo capital) con la suma de ambos.
+  // Igual el cobro de un CDT: capital (withdraw_in) + rendimiento (income) llegan en un abono.
+  const grupo = (t) => (t.pagoId ? `p:${t.pagoId}` : t.cobroCdtId ? `c:${t.cobroCdtId}` : null);
+  const esCabeza = (t) => t.type === 'pago_deuda' || t.type === 'withdraw_in';
   const pagos = new Map();
   for (const t of existentes) {
-    if (!t.pagoId || t.estado === 'descartado') continue;
-    const g = pagos.get(t.pagoId) ?? { cabeza: null, suma: 0 };
+    const clave = grupo(t);
+    if (!clave || t.estado === 'descartado') continue;
+    const g = pagos.get(clave) ?? { cabeza: null, suma: 0 };
     g.suma += Math.abs(t.amount);
-    if (!g.cabeza || (t.type === 'pago_deuda' && g.cabeza.type !== 'pago_deuda')) g.cabeza = t;
-    pagos.set(t.pagoId, g);
+    if (!g.cabeza || (esCabeza(t) && !esCabeza(g.cabeza))) g.cabeza = t;
+    pagos.set(clave, g);
   }
   return (t) => {
     if (t.divididoDe != null) return null;
-    if (t.pagoId && pagos.has(t.pagoId)) {
-      const g = pagos.get(t.pagoId);
+    const clave = grupo(t);
+    if (clave && pagos.has(clave)) {
+      const g = pagos.get(clave);
       return g.cabeza === t ? g.suma : null;
     }
     if (t.montoIngerido != null) return Math.abs(t.montoIngerido);

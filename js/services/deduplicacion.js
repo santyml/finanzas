@@ -147,6 +147,9 @@ export function tiposCompatibles(a, b) {
           o.tarjetaId != null &&
           t.tarjetaId === o.tarjetaId)
       );
+    // El cobro de un CDT entra a la cuenta: el extracto lo ve como un abono.
+    if (t.type === 'withdraw_in' && t.cobroCdtId)
+      return o.type === 'income' && o.accountId != null && t.accountId === o.accountId;
     // Un abono a deuda sale de la cuenta: el extracto lo ve como un débito más.
     if (t.type === 'pago_deuda')
       return o.type === 'expense' && o.accountId != null && t.accountId === o.accountId && !o.tarjetaId;
