@@ -169,3 +169,27 @@ export async function xlsxACsv(buffer) {
   const escapar = (valor) => (/[",\r\n]/.test(valor) ? `"${valor.replaceAll('"', '""')}"` : valor);
   return filas.map((fila) => fila.map(escapar).join(',')).join('\r\n');
 }
+
+/**
+ * Hojas, aparte de la que se importa, que tienen filas con datos. La importación lee una sola hoja:
+ * si hay otras, la pantalla lo avisa para que no se pierdan movimientos sin saberlo.
+ * @returns {Promise<string[]>} nombres de archivo internos de esas hojas
+ */
+export async function otrasHojasConDatos(buffer) {
+  const entradas = leerEntradasZip(buffer);
+  const hojas = Array.from(entradas.values()).filter(({ nombre }) =>
+    /^xl\/worksheets\/sheet[^/]*\.xml$/.test(nombre),
+  );
+  const principal = entradas.get('xl/worksheets/sheet1.xml') ?? hojas[0];
+  const cadenas = entradas.get('xl/sharedStrings.xml');
+  const sharedStrings = cadenas ? parsearSharedStrings(await leerXml(cadenas)) : [];
+  const conDatos = [];
+  for (const hoja of hojas) {
+    if (hoja === principal) continue;
+    const filas = parsearHojaXml(await leerXml(hoja), sharedStrings).filter((f) =>
+      f.some((c) => String(c).trim()),
+    );
+    if (filas.length >= 2) conDatos.push(hoja.nombre.replace(/^.*\//, '').replace(/\.xml$/, ''));
+  }
+  return conDatos;
+}

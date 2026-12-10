@@ -812,3 +812,29 @@ test('dos extractos solapados con un cargo ya registrado: ninguno lo trae como n
   );
   assert.equal(r.nuevos, 0);
 });
+
+test('XLSX con otra hoja con datos: se avisa cuál queda sin importar', async () => {
+  const { otrasHojasConDatos } = await import('../../js/services/importarXlsx.js');
+  const hoja = (filas) =>
+    `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${filas
+      .map((f) => `<row>${f.map((v) => `<c t="str"><v>${v}</v></c>`).join('')}</row>`)
+      .join('')}</sheetData></worksheet>`;
+  const zip = crearZip([
+    [
+      'xl/worksheets/sheet1.xml',
+      hoja([
+        ['Fecha', 'Valor'],
+        ['2026-12-01', '-1000'],
+      ]),
+    ],
+    [
+      'xl/worksheets/sheet2.xml',
+      hoja([
+        ['Fecha', 'Valor'],
+        ['2026-11-01', '-2000'],
+      ]),
+    ],
+    ['xl/worksheets/sheet3.xml', hoja([])],
+  ]);
+  assert.deepEqual(await otrasHojasConDatos(zip), ['sheet2']);
+});

@@ -31,7 +31,7 @@ import {
   sugerirTarjeta,
   decodificarTexto,
 } from '../services/importarCsv.js';
-import { esXlsx, xlsxACsv } from '../services/importarXlsx.js';
+import { esXlsx, otrasHojasConDatos, xlsxACsv } from '../services/importarXlsx.js';
 
 export const TIPOS_PARSER = [
   ['compra_debito', 'Compra con débito'],
@@ -1170,10 +1170,14 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
         if (f.size > MAX_CSV_BYTES)
           throw new Error(`${f.name} pesa más de 15 MB. Exporta un rango de fechas más corto.`);
         const buffer = await f.arrayBuffer();
-        const texto =
-          f.name.toLowerCase().endsWith('.xlsx') || esXlsx(buffer)
-            ? await xlsxACsv(buffer)
-            : decodificarTexto(buffer);
+        const xlsx = f.name.toLowerCase().endsWith('.xlsx') || esXlsx(buffer);
+        const texto = xlsx ? await xlsxACsv(buffer) : decodificarTexto(buffer);
+        // Solo se importa la primera hoja: si otras tienen datos, se avisa para no perderlos sin saberlo.
+        const otras = xlsx ? await otrasHojasConDatos(buffer) : [];
+        if (otras.length)
+          ctx.toast(
+            `${f.name}: solo se importa la primera hoja; ${otras.length} hoja(s) más tienen datos. Guárdalas como archivos aparte.`,
+          );
         leidos.push({ nombre: f.name, texto });
       }
       archivosCargados = leidos;
