@@ -36,7 +36,7 @@
   --warn: #b91c1c;
   --warn-dim: #fee2e2;
   --on-warn: #ffffff;
-  --amber: #8f5f00;
+  --amber: #835600;
   --amber-dim: #fcefd2;
   --info: #27272a;
   --info-dim: #e4e4e7;
@@ -370,7 +370,7 @@ textarea {
    input[type=…] y gana por orden, sin !important. .mes-compacto se conserva como alias. */
 :is(input, select, button):is(.control-compacto, .mes-compacto) {
   width: auto;
-  min-height: 40px;
+  min-height: 44px;
   padding: 6px 12px;
   font-size: var(--t-small);
   font-weight: 600;
@@ -530,7 +530,7 @@ button[aria-busy='true']::after {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 40px;
+  min-height: 44px;
   padding: 6px 12px;
   background: var(--surface-2);
   color: var(--text);
@@ -782,8 +782,8 @@ button[aria-busy='true']::after {
   font-size: 18px;
 }
 .modal-close {
-  min-height: 40px;
-  min-width: 40px;
+  min-height: 44px;
+  min-width: 44px;
   padding: 0;
   display: inline-grid;
   place-items: center;
@@ -941,9 +941,19 @@ button[aria-busy='true']::after {
   justify-content: space-between;
 }
 
+/* Sin movimiento: también los pseudo-elementos (* no los alcanza), el scroll suave y el
+   escalado al pulsar. */
 @media (prefers-reduced-motion: reduce) {
-  * {
+  html {
+    scroll-behavior: auto !important;
+  }
+  *,
+  *::before,
+  *::after {
     transition: none !important;
     animation: none !important;
+  }
+  button:active {
+    transform: none;
   }
 }

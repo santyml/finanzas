@@ -1,6 +1,6 @@
 /** Une las pantallas nuevas con la app: navegación, recursos, versión nueva y entrada rápida. */
 
-import { h, montar, snackbar } from './dom.js';
+import { h, montar, snackbar, desplazarA, enfocables, atraparTab } from './dom.js';
 import { icono } from './iconos.js';
 import { crearIngestaUI } from './ingesta.js';
 import { crearTarjetasUI } from './tarjetas.js';
@@ -255,38 +255,66 @@ export async function iniciarInterfaz(interfaz, ctx) {
   const menuBtn = document.getElementById('menuBtn');
   const menuDrawer = document.getElementById('menuDrawer');
   const menuBackdrop = document.getElementById('menuBackdrop');
-  const cerrarMenu = () => {
-    if (menuDrawer) menuDrawer.hidden = true;
+  // Menú lateral modal: foco atrapado mientras está abierto, Escape lo cierra y el foco vuelve
+  // al control que lo abrió (o a la sección elegida).
+  let focoPrevio = null;
+  const menuAbierto = () => !!menuDrawer && !menuDrawer.hidden;
+  const cerrarMenu = ({ devolverFoco = true } = {}) => {
+    if (!menuAbierto()) return;
+    menuDrawer.hidden = true;
     if (menuBackdrop) menuBackdrop.hidden = true;
     menuBtn?.setAttribute('aria-expanded', 'false');
+    menuBtn?.setAttribute('aria-label', 'Abrir menú');
+    document.body.classList.remove('con-modal');
+    if (devolverFoco) (focoPrevio?.isConnected ? focoPrevio : menuBtn)?.focus();
+    focoPrevio = null;
   };
   const abrirMenu = () => {
-    if (menuDrawer) menuDrawer.hidden = false;
+    if (!menuDrawer || menuAbierto()) return;
+    focoPrevio = typeof document.activeElement?.focus === 'function' ? document.activeElement : menuBtn;
+    menuDrawer.hidden = false;
     if (menuBackdrop) menuBackdrop.hidden = false;
     menuBtn?.setAttribute('aria-expanded', 'true');
+    menuBtn?.setAttribute('aria-label', 'Cerrar menú');
+    document.body.classList.add('con-modal');
+    (menuDrawer.querySelector('.menu-drawer-item') ?? enfocables(menuDrawer)[0])?.focus();
   };
   menuBtn?.replaceChildren(icono('mas'));
-  menuBtn?.addEventListener('click', () => (menuDrawer?.hidden ? abrirMenu() : cerrarMenu()));
+  menuBtn?.addEventListener('click', () => (menuAbierto() ? cerrarMenu() : abrirMenu()));
   document.getElementById('menuCloseBtn')?.replaceChildren(icono('cerrar'));
-  document.getElementById('menuCloseBtn')?.addEventListener('click', cerrarMenu);
-  menuBackdrop?.addEventListener('click', cerrarMenu);
+  document.getElementById('menuCloseBtn')?.addEventListener('click', () => cerrarMenu());
+  menuBackdrop?.addEventListener('click', () => cerrarMenu());
   menuDrawer?.addEventListener('click', (e) => {
     const item = e.target.closest('[data-menu-ir]');
     if (!item) return;
-    cerrarMenu();
     const destino = item.dataset.menuIr;
     const seccion = item.dataset.menuSeccion;
     if (destino === 'importar' || destino === 'analisis') {
+      cerrarMenu();
       nav.ir('movimientos');
       ingesta.abrirSubtab?.(destino);
       return;
     }
+    cerrarMenu({ devolverFoco: !seccion });
     nav.ir(destino);
     if (seccion)
-      setTimeout(() => document.getElementById(seccion)?.scrollIntoView({ behavior: 'smooth' }), 30);
+      setTimeout(() => {
+        const el = document.getElementById(seccion);
+        if (!el) return menuBtn?.focus();
+        desplazarA(el);
+        // El foco acompaña al lector de pantalla hasta la sección elegida.
+        if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
+        el.focus({ preventScroll: true });
+      }, 30);
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && menuDrawer && !menuDrawer.hidden) cerrarMenu();
+    if (!menuAbierto()) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      cerrarMenu();
+      return;
+    }
+    atraparTab(e, menuDrawer);
   });
   document.getElementById('editModalCloseBtn')?.replaceChildren(icono('cerrar'));
   document.getElementById('bloquearBtn')?.addEventListener('click', () => panel.bloquearAhora());
@@ -296,7 +324,7 @@ export async function iniciarInterfaz(interfaz, ctx) {
     document
       .querySelectorAll('#masIndice button')
       .forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
-    document.getElementById(btn.dataset.irSeccion)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    desplazarA(document.getElementById(btn.dataset.irSeccion));
   });
   // En segundo plano ocultamos montos si hay bloqueo activo para proteger la miniatura del sistema.
   document.addEventListener('visibilitychange', () => {

@@ -23,12 +23,12 @@
 <body>
 
 <div class="barra-superior">
-  <button type="button" class="menu-toggle" id="menuBtn" aria-label="Abrir menú" aria-expanded="false"></button>
+  <button type="button" class="menu-toggle" id="menuBtn" aria-label="Abrir menú" aria-expanded="false" aria-controls="menuDrawer" aria-haspopup="dialog"></button>
   <span class="barra-superior-marca">Finanzas</span>
 </div>
 
 <div class="menu-backdrop" id="menuBackdrop" hidden></div>
-<aside class="menu-drawer" id="menuDrawer" aria-label="Menú lateral" hidden>
+<aside class="menu-drawer" id="menuDrawer" role="dialog" aria-modal="true" aria-label="Menú lateral" hidden>
   <div class="menu-drawer-cab">
     <span class="menu-drawer-titulo">Menú</span>
     <button type="button" class="modal-close" id="menuCloseBtn" aria-label="Cerrar menú"></button>

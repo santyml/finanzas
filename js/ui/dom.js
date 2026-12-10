@@ -25,6 +25,50 @@ export function h(etiqueta, props = {}, ...hijos) {
   return el;
 }
 
+/** true si el sistema pide reducir el movimiento (accesibilidad vestibular). */
+export const menosMovimiento = () =>
+  typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+/** scrollIntoView que solo anima cuando el usuario no pidió reducir movimiento. */
+export function desplazarA(el, opciones = {}) {
+  el?.scrollIntoView({ block: 'start', ...opciones, behavior: menosMovimiento() ? 'auto' : 'smooth' });
+}
+
+const ENFOCABLES =
+  'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/** Elementos enfocables y visibles dentro de `contenedor`, en orden de tabulación del DOM. */
+export function enfocables(contenedor) {
+  return [...contenedor.querySelectorAll(ENFOCABLES)].filter((el) => !el.closest('[hidden]'));
+}
+
+/**
+ * Mantiene Tab / Shift+Tab dentro de `contenedor` (diálogos y menús modales).
+ * Devuelve true si gestionó la tecla.
+ */
+export function atraparTab(e, contenedor) {
+  if (e.key !== 'Tab') return false;
+  const lista = enfocables(contenedor);
+  if (!lista.length) {
+    e.preventDefault();
+    return true;
+  }
+  const primero = lista[0];
+  const ultimo = lista[lista.length - 1];
+  const activo = document.activeElement;
+  if (e.shiftKey && (activo === primero || !contenedor.contains(activo))) {
+    e.preventDefault();
+    ultimo.focus();
+    return true;
+  }
+  if (!e.shiftKey && (activo === ultimo || !contenedor.contains(activo))) {
+    e.preventDefault();
+    primero.focus();
+    return true;
+  }
+  return false;
+}
+
 function agregar(el, hijos) {
   for (const hijo of hijos.flat(Infinity)) {
     if (hijo == null || hijo === false) continue;
