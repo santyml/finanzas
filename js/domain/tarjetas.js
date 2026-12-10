@@ -131,6 +131,16 @@ export function estadoDiferida(compra, transacciones = []) {
   };
 }
 
+/**
+ * Cuotas marcadas como pagadas que todavía no se han facturado. Una versión anterior de la app
+ * avanzaba `cuotasPagadas` sola; si el usuario no las adelantó, la deuda se ve menor de lo que es.
+ * La app no puede distinguir un caso del otro: lo muestra para que el usuario decida.
+ */
+export function cuotasAdelantadas(compra, transacciones = []) {
+  const e = estadoDiferida(compra, transacciones);
+  return Math.max(0, e.cuotasPagadas - e.cuotasCausadas);
+}
+
 /** Pago mínimo estimado: porcentaje del saldo más intereses, con piso. */
 export function pagoMinimoEstimado(saldo, tasaEA, { porcentaje = 5, piso = 30000 } = {}) {
   const deuda = aEntero(saldo);

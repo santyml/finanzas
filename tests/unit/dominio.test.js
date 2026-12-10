@@ -617,3 +617,17 @@ test('mediana única: exacta por defecto y redondeada al peso con redondear', ()
   assert.equal(medianaAlertas([4, 1, 3, 2]), 2.5);
   assert.equal(medianaPresupuesto([4, 1, 3, 2]), 3);
 });
+
+test('C7: cuotas marcadas como pagadas que aún no se facturan se detectan', async () => {
+  const { cuotasAdelantadas } = await import('../../js/domain/tarjetas.js');
+  const compra = {
+    id: 'c',
+    montoOriginal: 1200000,
+    nCuotas: 12,
+    tasaEA: 0,
+    cuotasPagadas: 5,
+    cuotasCausadas: 2,
+  };
+  assert.equal(cuotasAdelantadas(compra, []), 3);
+  assert.equal(cuotasAdelantadas({ ...compra, cuotasPagadas: 2 }, []), 0);
+});

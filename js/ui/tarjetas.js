@@ -22,6 +22,7 @@ import {
   proximasFechas,
   alertasTarjeta,
   estadoDiferida,
+  cuotasAdelantadas,
   amortizacionDiferida,
   pagoEsperadoCiclo,
   minimoTarjeta,
@@ -443,6 +444,26 @@ export function crearTarjetasUI(ctx) {
               av.cuotaActual > 0
                 ? `Cuota ${av.cuotaActual} de ${av.nCuotas} según cortes. Interés del periodo ${formatear(av.interesPeriodo)}. Capital pendiente ${formatear(av.saldoCapital)}.`
                 : `Cuota 1 de ${av.nCuotas} se factura el ${fechaLegible(av.proximoCorte)}.`,
+            )
+          : null,
+        cuotasAdelantadas(c, tx) > 0
+          ? h(
+              'div',
+              { class: 'nota aviso' },
+              `Hay ${cuotasAdelantadas(c, tx)} cuota(s) marcadas como pagadas que aún no se facturan. Si no las adelantaste, ajústalas: tu deuda se ve menor de lo que es.`,
+              h(
+                'button',
+                {
+                  type: 'button',
+                  class: 'btn-mini',
+                  onclick: accion(async () => {
+                    c.cuotasPagadas = e.cuotasCausadas;
+                    await ctx.guardar();
+                    ctx.renderAll();
+                  }),
+                },
+                `Dejar ${e.cuotasCausadas} pagadas`,
+              ),
             )
           : null,
       ),
