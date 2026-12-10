@@ -1108,7 +1108,7 @@ export function crearPanelUI(ctx, ingesta) {
         'div',
         { class: 'card formulario' },
         h('button', { class: 'btn-accent', onclick: exportarMovimientosCsv }, 'Descargar movimientos CSV'),
-        h('button', { class: 'btn-ghost', onclick: exportarCsv }, 'Descargar CSV (6 archivos)'),
+        h('button', { class: 'btn-ghost', onclick: exportarCsv }, 'Descargar CSV (9 archivos)'),
         h('button', { class: 'btn-ghost', onclick: exportarJson }, 'Descargar JSON'),
       ),
       encabezado('Diagnóstico', `v${VERSION_APP}`),

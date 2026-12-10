@@ -1015,3 +1015,59 @@ test('dividir: solo la primera parte concilia, y la compra a cuotas conserva el 
   registrarDiferida(datos, primera, () => `d${++n}`);
   assert.equal(datos.comprasDiferidas[0].montoOriginal, 600000);
 });
+
+test('export Power BI: nota, referencia, recurso y deuda; bolsillos, metas, inversiones y préstamos al día', () => {
+  const datos = {
+    accounts: [{ id: 'a', name: 'Banco', startBalance: 1000000 }],
+    pockets: [{ id: 'p', name: 'Viajes', startBalance: 0 }],
+    goals: [{ id: 'g', name: 'Moto', target: 5000000 }],
+    investments: [
+      { id: 'i', entity: 'CDT X', amount: 2000000, rate: 11, startDate: '2026-06-01', termMonths: 12 },
+    ],
+    tarjetas: [],
+    deudas: [],
+    prestamos: [
+      { id: 'pr', nombre: 'Carro', montoInicial: 1200000, plazoMeses: 12, tasaMV: 0, cuotasPagadas: 2 },
+    ],
+    transactions: [
+      {
+        id: 't1',
+        type: 'transfer_in',
+        amount: 300000,
+        accountId: 'a',
+        targetType: 'pocket',
+        targetId: 'p',
+        date: '2026-12-01',
+        note: 'ahorro',
+        estado: 'confirmado',
+      },
+      {
+        id: 't2',
+        type: 'expense',
+        amount: 90000,
+        accountId: 'a',
+        date: '2026-12-02',
+        referenciaBanco: 'R77',
+        estado: 'confirmado',
+      },
+      { id: 't3', type: 'expense', amount: 50000, accountId: 'a', date: '2026-12-30', estado: 'confirmado' },
+    ],
+  };
+  const t = tablasPowerBi(datos, '2026-12-10');
+  const m = Object.fromEntries(t.movimientos.map((x) => [x.id, x]));
+  assert.equal(m.t1.nota, 'ahorro');
+  assert.equal(m.t1.recurso, 'pocket:p');
+  assert.equal(m.t2.referencia, 'R77');
+  assert.equal(t.bolsillos[0].saldo, 300000);
+  assert.equal(
+    t.cuentas[0].saldo,
+    saldoCuenta(datos.accounts[0], datos.transactions.slice(0, 2)),
+    'el gasto programado del 30 aún no cuenta',
+  );
+  assert.deepEqual(
+    t.deudas.map((d) => [d.tipo, d.saldo]),
+    [['prestamo', 1000000]],
+  );
+  assert.equal(t.inversiones[0].capital, 2000000);
+  assert.equal(t.metas[0].objetivo, 5000000);
+});

@@ -1,9 +1,11 @@
 /** Exportación plana para Power BI: hechos y dimensiones. Ver docs/EXPORT_POWERBI.md. */
 
-import { tipoCanonico, cuenta } from '../domain/movimientos.js';
+import { tipoCanonico, cuenta, saldoCuenta, movimientosHasta } from '../domain/movimientos.js';
 import { aEntero } from '../domain/money.js';
 import { saldoTarjeta } from '../domain/tarjetas.js';
-import { saldoCuenta, saldoDeuda } from '../domain/movimientos.js';
+import { deudasDelUsuario } from '../domain/deudas.js';
+import { saldoRecurso } from '../domain/presupuesto.js';
+import { saldoMeta } from '../domain/patrimonio.js';
 import { etiquetasDe } from '../domain/etiquetas.js';
 
 /** Escapa una celda; neutraliza fórmulas para que abrirla en Excel no ejecute nada. */
@@ -40,7 +42,14 @@ export function tablasPowerBi(datos, hoy) {
     origen: t.origen ?? 'manual',
     es_cuota: t.esCuota ? 1 : 0,
     etiquetas: etiquetasDe(t).join('; '),
+    nota: t.note ?? '',
+    referencia: t.referenciaBanco ?? '',
+    // Bolsillo, meta o CDT al que va o del que sale el dinero (`pocket:id`, `goal:id`, `investment:id`).
+    recurso: t.targetType && t.targetId ? `${t.targetType}:${t.targetId}` : '',
+    deuda_id: t.deudaId ?? '',
   }));
+  // Saldos al día de hoy, los mismos de la app: lo programado a futuro todavía no ocurrió.
+  const alDia = movimientosHasta(tx, hoy);
   const fechas = tx
     .map((t) => t.date)
     .filter(Boolean)
@@ -70,7 +79,7 @@ export function tablasPowerBi(datos, hoy) {
       id: a.id,
       nombre: a.name,
       tipo: a.tipo ?? a.type ?? '',
-      saldo: saldoCuenta(a, tx),
+      saldo: saldoCuenta(a, alDia),
     })),
     categorias: [...new Set(movimientos.map((m) => m.categoria).filter(Boolean))]
       .sort()
@@ -80,15 +89,39 @@ export function tablasPowerBi(datos, hoy) {
       alias: t.alias,
       banco: t.banco ?? '',
       cupo_total: aEntero(t.cupoTotal),
-      saldo: saldoTarjeta(t, tx),
+      saldo: saldoTarjeta(t, alDia),
       tasa_ea: t.tasaEA,
     })),
-    deudas: (datos.deudas || []).map((d) => ({
+    // Otras deudas y préstamos de Amortización: la misma lista del patrimonio.
+    deudas: deudasDelUsuario({ ...datos, transactions: alDia }).map((d) => ({
       id: d.id,
       nombre: d.nombre ?? '',
-      tipo: d.tipo,
-      saldo: saldoDeuda(d, tx),
+      tipo:
+        d.origen === 'prestamo' ? 'prestamo' : ((datos.deudas || []).find((x) => x.id === d.id)?.tipo ?? ''),
+      saldo: d.saldo,
+      cuota: d.cuota,
       tasa_ea: d.tasaEA,
+    })),
+    bolsillos: (datos.pockets || []).map((p) => ({
+      id: p.id,
+      nombre: p.name ?? '',
+      saldo: aEntero(p.startBalance) + saldoRecurso(alDia, 'pocket', p.id),
+    })),
+    metas: (datos.goals || []).map((g) => ({
+      id: g.id,
+      nombre: g.name ?? '',
+      objetivo: aEntero(g.target),
+      fecha_objetivo: g.targetDate ?? '',
+      saldo: saldoMeta(datos, g, hoy),
+    })),
+    inversiones: (datos.investments || []).map((i) => ({
+      id: i.id,
+      entidad: i.entity ?? '',
+      capital: aEntero(i.amount),
+      abonos: saldoRecurso(alDia, 'investment', i.id),
+      tasa_ea: i.rate ?? '',
+      inicio: i.startDate ?? '',
+      plazo_meses: i.termMonths ?? '',
     })),
     calendario,
   };
