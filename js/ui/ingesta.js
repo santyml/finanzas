@@ -706,10 +706,11 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
       zonaDividir.hidden = !zonaDividir.hidden;
       if (zonaDividir.hidden) return;
       const parte = entradaMonto({ placeholder: 'Monto de la segunda parte' });
+      // La segunda parte es del mismo tipo que el movimiento (un ingreso se divide en ingresos).
       const cat2 = crearSelectorCategoria({
-        tipo: 'expense',
-        valor: 'Otros',
-        personalizadas: categoriasUsadas('expense'),
+        tipo: tipoCatActual,
+        valor: tipoCatActual === 'income' ? 'Otros ingresos' : 'Otros',
+        personalizadas: categoriasUsadas(tipoCatActual),
         ariaLabel: 'Categoría de la segunda parte',
       });
       montar(
@@ -722,12 +723,23 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
             class: 'btn-ghost',
             onclick: accion(async () => {
               const b = aEntero(parte.value);
+              // El total es el monto que se ve en la fila (pudo corregirse antes de dividir).
+              const total = aEntero(montoIn.value) > 0 ? aEntero(montoIn.value) : t.amount;
+              if (!(b > 0 && b < total)) throw new Error('La segunda parte debe ser menor que el total');
+              if (total !== t.amount) {
+                // Igual que al confirmar: el monto del banco sigue sirviendo para reconocer el cobro.
+                if (t.fuentes?.length) t.montoIngerido ??= t.amount;
+                t.amount = total;
+              }
               dividir(
                 datos,
                 t.id,
                 [
-                  { amount: t.amount - b, category: catSelector.valor() || t.category },
-                  { amount: b, category: cat2.valor() || 'Otros' },
+                  { amount: total - b, category: catSelector.valor() || t.category },
+                  {
+                    amount: b,
+                    category: cat2.valor() || (tipoCatActual === 'income' ? 'Otros ingresos' : 'Otros'),
+                  },
                 ],
                 () => ctx.uid('m'),
               );
