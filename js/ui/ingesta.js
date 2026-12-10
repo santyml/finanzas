@@ -1098,55 +1098,64 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
       actualizarBoton();
 
       const limiteVista = 60;
+      const filaVista = (f) => {
+        const check = h('input', {
+          type: 'checkbox',
+          class: 'csv-fila-check',
+          checked: f.seleccionada !== false,
+          'aria-label': `Incluir ${f.descripcion || 'movimiento'} del ${f.fecha}`,
+          onchange: (ev) => {
+            f.seleccionada = ev.target.checked;
+            if (f.duplicado) f.forzar = ev.target.checked;
+            actualizarBoton();
+          },
+        });
+        return h(
+          'div',
+          { class: `csv-fila${f.duplicado ? ' csv-dup' : ''}` },
+          check,
+          h(
+            'div',
+            { class: 'csv-fila-info' },
+            h('div', { class: 'csv-fila-titulo' }, f.descripcion || 'Sin descripción'),
+            h(
+              'div',
+              { class: 'csv-fila-sub' },
+              `${f.fecha} · ${f.category || 'Sin categoría'}${f.referencia ? ` · Ref ${f.referencia}` : ''}`,
+              f.duplicado ? h('span', { class: 'csv-motivo' }, f.motivoDuplicado || 'Ya existe') : null,
+            ),
+          ),
+          monto(f.type === 'expense' ? -f.amount : f.amount),
+        );
+      };
       zonaPreview.append(
         h(
           'div',
           { class: 'csv-resumen' },
           `${pl(archivosCargados.length, 'archivo', 'archivos')} · ${pl(nuevos, 'nuevo', 'nuevos')}, ${duplicados} ya existían${omitidas ? `, ${pl(omitidas, 'fila omitida', 'filas omitidas')}` : ''}.${bancosDetectados ? ` Detectado: ${bancosDetectados}.` : ''}`,
         ),
-        filas.length
-          ? h(
-              'div',
-              { class: 'csv-lista' },
-              filas.slice(0, limiteVista).map((f) => {
-                const check = h('input', {
-                  type: 'checkbox',
-                  class: 'csv-fila-check',
-                  checked: f.seleccionada !== false,
-                  'aria-label': `Incluir ${f.descripcion || 'movimiento'} del ${f.fecha}`,
-                  onchange: (ev) => {
-                    f.seleccionada = ev.target.checked;
-                    if (f.duplicado) f.forzar = ev.target.checked;
-                    actualizarBoton();
-                  },
-                });
-                return h(
-                  'div',
-                  { class: `csv-fila${f.duplicado ? ' csv-dup' : ''}` },
-                  check,
-                  h(
-                    'div',
-                    { class: 'csv-fila-info' },
-                    h('div', { class: 'csv-fila-titulo' }, f.descripcion || 'Sin descripción'),
-                    h(
-                      'div',
-                      { class: 'csv-fila-sub' },
-                      `${f.fecha} · ${f.category || 'Sin categoría'}${f.referencia ? ` · Ref ${f.referencia}` : ''}`,
-                      f.duplicado
-                        ? h('span', { class: 'csv-motivo' }, f.motivoDuplicado || 'Ya existe')
-                        : null,
-                    ),
-                  ),
-                  monto(f.type === 'expense' ? -f.amount : f.amount),
-                );
-              }),
-            )
-          : null,
+        filas.length ? h('div', { class: 'csv-lista' }, filas.slice(0, limiteVista).map(filaVista)) : null,
         filas.length > limiteVista
           ? h(
               'p',
               { class: 'nota' },
               `Mostrando ${limiteVista} de ${filas.length} filas. Al importar se incluirán todas las seleccionadas.`,
+              ' ',
+              h(
+                'button',
+                {
+                  type: 'button',
+                  class: 'btn-mini',
+                  // Para poder quitar también filas de más abajo antes de importar.
+                  onclick: (ev) => {
+                    zonaPreview
+                      .querySelector('.csv-lista')
+                      ?.append(...filas.slice(limiteVista).map(filaVista));
+                    ev.target.closest('p')?.remove();
+                  },
+                },
+                'Ver todas',
+              ),
             )
           : null,
         filas.length ? botonImportar : null,
