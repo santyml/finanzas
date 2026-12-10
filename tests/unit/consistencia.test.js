@@ -411,5 +411,40 @@ test('préstamos de Amortización: el mismo saldo en patrimonio, simulador y flu
   );
   // Marcar la cuota del mes la saca del flujo de caja de este mes.
   prestamo.ultimaCuotaMes = '2026-12';
-  assert.equal(eventosProyeccion(datos, '2026-12-10', '2027-01-31').filter((ev) => ev.tipo === 'deuda').length, 1);
+  assert.equal(
+    eventosProyeccion(datos, '2026-12-10', '2027-01-31').filter((ev) => ev.tipo === 'deuda').length,
+    1,
+  );
+});
+
+test('borrar bolsillo, meta o CDT con dinero: saldoAntesDeEliminar lo impide hasta retirarlo', async () => {
+  const { saldoAntesDeEliminar } = await import('../../js/domain/presupuesto.js');
+  const datos = {
+    pockets: [{ id: 'p', startBalance: 100000 }],
+    goals: [{ id: 'g', contributions: [{ amount: 50000, date: '2026-10-01' }] }],
+    investments: [{ id: 'i', amount: 1000000 }],
+    transactions: [
+      {
+        id: 't1',
+        type: 'transfer_in',
+        amount: 200000,
+        targetType: 'pocket',
+        targetId: 'p',
+        date: '2026-11-01',
+      },
+      { id: 't2', type: 'transfer_in', amount: 80000, targetType: 'goal', targetId: 'g', date: '2026-12-20' },
+    ],
+  };
+  assert.equal(saldoAntesDeEliminar(datos, 'pocket', 'p'), 300000);
+  assert.equal(saldoAntesDeEliminar(datos, 'goal', 'g'), 130000, 'cuenta lo programado a futuro');
+  assert.equal(saldoAntesDeEliminar(datos, 'investment', 'i'), 0, 'el capital del CDT es declarado');
+  datos.transactions.push({
+    id: 't3',
+    type: 'withdraw_out',
+    amount: 300000,
+    targetType: 'pocket',
+    targetId: 'p',
+    date: '2026-12-01',
+  });
+  assert.equal(saldoAntesDeEliminar(datos, 'pocket', 'p'), 0);
 });

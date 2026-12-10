@@ -74,6 +74,24 @@ export function saldoRecurso(transacciones, tipo, id) {
 }
 
 /**
+ * Dinero que todavía está en un bolsillo, una meta o un CDT (abonos extra), contando lo programado
+ * a futuro. Si no es cero, borrar el recurso haría desaparecer ese dinero del patrimonio: primero
+ * hay que retirarlo a una cuenta. @returns {number}
+ */
+export function saldoAntesDeEliminar(datos, tipo, id) {
+  const tx = saldoRecurso(datos.transactions || [], tipo, id);
+  if (tipo === 'pocket') {
+    const p = (datos.pockets || []).find((x) => x.id === id);
+    return tx + aEntero(p?.startBalance);
+  }
+  if (tipo === 'goal') {
+    const g = (datos.goals || []).find((x) => x.id === id);
+    return tx + sumar((g?.contributions || []).map((c) => aEntero(c.amount)));
+  }
+  return tx;
+}
+
+/**
  * Los datos tal como estaban al cierre del día `corte` (`AAAA-MM-DD`): solo los movimientos hasta
  * ese día, los CDT abiertos hasta entonces y los abonos "legacy" de metas con fecha hasta ese día.
  * Es el único recorte que usan el patrimonio actual y su serie mensual, para que coincidan.

@@ -5,7 +5,7 @@
 import { aEntero, formatear, formatearConSigno } from './domain/money.js';
 import { CATEGORIAS_GASTO, CATEGORIAS_INGRESO } from './domain/categorias.js';
 import { saldoCuenta, estadisticasMes, cuenta as esVigente, textoTasaAhorro, movimientosHasta } from './domain/movimientos.js';
-import { patrimonio, saldoRecurso } from './domain/presupuesto.js';
+import { patrimonio, saldoRecurso, saldoAntesDeEliminar } from './domain/presupuesto.js';
 import { saldoMeta, planesMetas, textoPlan } from './domain/patrimonio.js';
 import { proyeccionCdt } from './domain/deudas.js';
 import { diaBogota, plural } from './domain/fechas.js';
@@ -237,6 +237,15 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
   function goalOwnFunds(g){
     const legacy = (g.contributions||[]).filter(c=>!c.date || String(c.date)<=hoyKey()).reduce((s,c)=>s+aEntero(c.amount),0);
     return legacy + targetBalanceRaw('goal', g.id);
+  }
+  // Borrar un recurso con dinero lo haría desaparecer del patrimonio: primero se retira a una cuenta.
+  function puedeEliminar(tipo, id){
+    const saldo = saldoAntesDeEliminar(data, tipo, id);
+    if(saldo === 0) return true;
+    const nombre = {pocket:'Este bolsillo', goal:'Esta meta', investment:'Este CDT'}[tipo];
+    const que = tipo === 'investment' ? 'abonos extra por' : '';
+    showToast(`${nombre} tiene ${que} ${formatCOP(saldo)}. Retíralo a una cuenta antes de eliminarlo.`.replace(/\s+/g,' '));
+    return false;
   }
   function investmentExtra(inv){ return targetBalanceRaw('investment', inv.id); }
   function investmentTotal(inv){ return aEntero(inv.amount) + investmentExtra(inv); }
@@ -862,6 +871,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
       listEl.querySelectorAll('.pocket-del-btn').forEach(btn=>{
         btn.addEventListener('click', async ()=>{
           const id = btn.closest('.pocket-row').dataset.pocket;
+          if(!puedeEliminar('pocket', id)) return;
           if(!await askConfirm('¿Eliminar este bolsillo?')) return;
           data.pockets = data.pockets.filter(p=>p.id!==id);
           data.goals.forEach(g=>{ if(g.pocketIds) g.pocketIds=g.pocketIds.filter(x=>x!==id); });
@@ -1302,7 +1312,8 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
         });
       }
       card.querySelector('.goal-del-btn').addEventListener('click', async ()=>{
-        if(!await askConfirm('¿Eliminar esta meta? Los abonos que le hiciste quedan en el historial.')) return;
+        if(!puedeEliminar('goal', id)) return;
+        if(!await askConfirm('¿Eliminar esta meta? Su historial de abonos y retiros se conserva.')) return;
         data.goals = data.goals.filter(g=>g.id!==id);
         await saveData(); renderAll();
       });
@@ -1411,6 +1422,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
         });
       }
       card.querySelector('.inv-del-btn').addEventListener('click', async ()=>{
+        if(!puedeEliminar('investment', id)) return;
         if(!await askConfirm('¿Eliminar este CDT? Deja de sumar a tu patrimonio.')) return;
         data.investments = data.investments.filter(i=>i.id!==id);
         data.goals.forEach(g=>{ if(g.investmentIds) g.investmentIds = g.investmentIds.filter(x=>x!==id); });
