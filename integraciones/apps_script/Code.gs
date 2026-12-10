@@ -584,7 +584,9 @@ function extraerTexto_(mensaje, banco) {
   if (!movimiento.test(plano) || !/(\$|COP)\s*\d/i.test(plano)) return '';
   const texto = recortarTexto_(plano);
   // El parser de la app identifica el banco por su nombre en el texto.
-  return new RegExp('\\b' + banco.nombre.split(' ')[0] + '\\b', 'i').test(texto)
+  // Con el nombre completo: "banco" solo no identifica al Banco de Bogotá.
+  const sinTildes = (x) => String(x).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  return sinTildes(texto).indexOf(sinTildes(banco.nombre)) >= 0
     ? texto
     : recortarTexto_(banco.nombre + ': ' + texto);
 }

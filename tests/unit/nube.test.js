@@ -384,6 +384,12 @@ test('Code.gs: igualConstante_, remitentes y bancos', () => {
   );
   assert.equal(s.ctx.extraerTexto_(correo('Nequi: Recibiste $50.000'), nequi), 'Nequi: Recibiste $50.000');
   assert.equal(s.ctx.extraerTexto_(correo('Conoce nuestras ofertas'), nequi), '');
+  // "banco" solo no es el Banco de Bogotá: se antepone el nombre completo.
+  const bogota = s.ctx.bancoDe_('x@bancodebogota.com.co');
+  assert.match(
+    s.ctx.extraerTexto_(correo('Nuestro banco le informa que compraste $75.000 en D1'), bogota),
+    /^Banco de Bogot/,
+  );
   assert.equal(
     s.ctx.extraerTexto_(correo('Hola. Bancolombia: Compraste $1.000 en X'), s.ctx.bancoDe_('bancolombia')),
     'Bancolombia: Compraste $1.000 en X',
