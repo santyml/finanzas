@@ -130,7 +130,7 @@ export function flujoCaja({
     // El mes en curso usa lo que ya se sabe de él (ingreso esperado, fijos cobrados y por venir).
     const ingresos = aEntero(k === 0 && primerMes ? primerMes.ingresos : ingresoMensual);
     const totalRecurrentes = sumar(
-      recurrentes.filter((r) => r.meses == null || k < r.meses).map((r) => r.monto),
+      recurrentes.filter((r) => (r.meses == null || k < r.meses) && k >= (r.desde ?? 0)).map((r) => r.monto),
     );
     const fijos = k === 0 && primerMes ? aEntero(primerMes.recurrentes) : totalRecurrentes;
     salida.push({
@@ -408,4 +408,41 @@ export function pagarCuotaPrestamo(datos, prestamo, { accountId = null, fecha, n
   prestamo.ultimaCuotaMes = String(fecha).slice(0, 7);
   (prestamo.fechasCuotas ??= []).push(fecha);
   return { cuota: fila.cuota, interes: fila.interes, capital: fila.capital };
+}
+
+/**
+ * Lo que una deuda (otra deuda o préstamo, de `deudasDelUsuario`) pide mes a mes, sin pasar de lo
+ * que se debe: `esteMes` es lo pagado en `mes` más lo que falta de la cuota (nunca más que el
+ * saldo); `recurrentes` son los meses siguientes, para `flujoCaja` (k = 1 es el mes siguiente). Con
+ * tasa, el saldo causa interés cada mes; la última cuota es solo lo que queda.
+ * @returns {{esteMes:number, recurrentes:Array<{monto:number, desde?:number, meses:number}>}}
+ */
+export function compromisosDeDeuda(d, mes) {
+  const pagado = aEntero(d.pagadoEn?.(mes) ?? 0);
+  const cuota = aEntero(d.cuota);
+  const saldo = Math.max(0, aEntero(d.saldo));
+  const falta = saldo > 0 && cuota > 0 ? Math.min(Math.max(0, cuota - pagado), saldo) : 0;
+  const esteMes = (saldo > 0 || pagado > 0) && cuota > 0 ? pagado + falta : 0;
+  const recurrentes = [];
+  if (cuota <= 0) return { esteMes, recurrentes };
+  if (d.cuotasRestantes != null) {
+    // Préstamo con tabla: sus cuotas restantes ya incluyen el interés; la de este mes, si falta, va arriba.
+    const futuras = Math.max(0, d.cuotasRestantes - (falta > 0 ? 1 : 0));
+    if (futuras) recurrentes.push({ monto: cuota, meses: 1 + futuras });
+    return { esteMes, recurrentes };
+  }
+  const i = tasaMensual(Number(d.tasaEA) || 0);
+  let resto = saldo - falta;
+  let k = 1;
+  let completos = 0;
+  for (; resto > 0 && k <= 600; k++) {
+    resto = Math.round(resto * (1 + i));
+    if (resto <= cuota) break;
+    resto -= cuota;
+    completos++;
+  }
+  if (completos) recurrentes.push({ monto: cuota, meses: 1 + completos });
+  if (resto > 0)
+    recurrentes.push({ monto: Math.min(resto, cuota), desde: 1 + completos, meses: 2 + completos });
+  return { esteMes, recurrentes };
 }

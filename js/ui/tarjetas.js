@@ -40,6 +40,7 @@ import {
   flujoCaja,
   pagarVsCdt,
   deudasDelUsuario,
+  compromisosDeDeuda,
   tablaAmortizacionPrestamo,
 } from '../domain/deudas.js';
 import {
@@ -842,27 +843,29 @@ export function crearTarjetasUI(ctx) {
     // Cobros fijos de la app y recurrentes detectados que no son ya un fijo (como en el flujo de caja de Inicio).
     const gastosFijos = (datos.gastosFijos ?? []).filter((f) => f.activo !== false && f.tipo !== 'income');
     const recurrentes = recurrentesSinFijo(datos, hoy);
-    if (!ingresoMensual && !recurrentes.length && !gastosFijos.length && !datos.comprasDiferidas.length)
+    const deudasHoy = deudasDelUsuario({
+      ...datos,
+      transactions: movimientosHasta(datos.transactions, diaBogota()),
+    }).filter((d) => d.cuota > 0 && (d.saldo > 0 || d.pagadoEn(hoy) > 0));
+    // Una deuda con cuota también es un compromiso del mes, aunque sea lo único registrado.
+    if (
+      !ingresoMensual &&
+      !recurrentes.length &&
+      !gastosFijos.length &&
+      !datos.comprasDiferidas.length &&
+      !deudasHoy.length
+    )
       return null;
     // Los mínimos de otras deudas son salidas fijas; los de tarjeta no se suman porque ya están en sus cuotas.
     const fijos = [
       ...gastosFijos.map((f) => ({ monto: aEntero(f.monto) })),
       ...recurrentes,
       // Cada deuda, solo hasta saldarse: el mes en curso va aparte (primerMes), de ahí el +1.
-      ...deudasDelUsuario({ ...datos, transactions: movimientosHasta(datos.transactions, diaBogota()) })
-        .filter((d) => d.saldo > 0 && d.cuota > 0)
-        .map((d) => ({
-          monto: d.cuota,
-          meses: 1 + (d.cuotasRestantes ?? Math.ceil(d.saldo / d.cuota)),
-        })),
+      ...deudasHoy.flatMap((d) => compromisosDeDeuda(d, hoy).recurrentes),
     ];
     // Este mes: el ingreso esperado y los fijos (cobrados + por venir), los mismos de "Puedes gastar
     // hoy" y del cierre estimado; cada fijo se cuenta una vez.
-    const deudasMes = sumar(
-      deudasDelUsuario({ ...datos, transactions: movimientosHasta(datos.transactions, diaBogota()) })
-        .filter((d) => d.saldo > 0 || d.pagadoEn(hoy) > 0)
-        .map((d) => d.cuota),
-    );
+    const deudasMes = sumar(deudasHoy.map((d) => compromisosDeDeuda(d, hoy).esteMes));
     const primerMes = {
       ingresos: ingresoEsperadoDelMes(datos.transactions, hoy),
       recurrentes: cobrosFijosDelMes(datos, diaBogota()).total + deudasMes,

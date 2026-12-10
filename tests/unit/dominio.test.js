@@ -947,3 +947,23 @@ test('tarjeta: el mínimo del extracto manda aunque su fecha límite no sea el d
   assert.equal(p.limitePago, '2026-12-21');
   assert.equal(p.fuente, 'extracto');
 });
+
+test('compromisos de una deuda: nunca piden más de lo que se debe', async () => {
+  const { compromisosDeDeuda, flujoCaja } = await import('../../js/domain/deudas.js');
+  const d = { saldo: 40000, cuota: 100000, tasaEA: 0, cuotasRestantes: null, pagadoEn: () => 0 };
+  const c = compromisosDeDeuda(d, '2026-12');
+  assert.equal(c.esteMes, 40000);
+  assert.deepEqual(c.recurrentes, []);
+  const d2 = { saldo: 250000, cuota: 100000, tasaEA: 0, cuotasRestantes: null, pagadoEn: () => 0 };
+  const c2 = compromisosDeDeuda(d2, '2026-12');
+  const filas = flujoCaja({
+    mesInicio: '2026-12',
+    meses: 4,
+    primerMes: { ingresos: 0, recurrentes: c2.esteMes },
+    recurrentes: c2.recurrentes,
+  });
+  assert.deepEqual(
+    filas.map((f) => f.recurrentes),
+    [100000, 100000, 50000, 0],
+  );
+});
