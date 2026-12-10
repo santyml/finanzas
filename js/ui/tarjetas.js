@@ -589,7 +589,7 @@ export function crearTarjetasUI(ctx) {
                     'button',
                     {
                       class: 'quitar',
-                      'aria-label': `Eliminar ${d.nombre}`,
+                      'aria-label': `Eliminar la deuda ${d.nombre}`,
                       onclick: accion(async () => {
                         if (!(await ctx.preguntar(`¿Eliminar la deuda ${d.nombre}?`))) return;
                         datos.deudas = datos.deudas.filter((x) => x.id !== d.id);
@@ -597,7 +597,7 @@ export function crearTarjetasUI(ctx) {
                         ctx.renderAll();
                       }),
                     },
-                    icono('cerrar'),
+                    icono('eliminar'),
                   ),
                 ),
                 pagado > 0

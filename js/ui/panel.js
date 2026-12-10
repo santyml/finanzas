@@ -13,10 +13,12 @@ import {
   irA,
   encabezado,
   seguro,
+  desplazarA,
 } from './dom.js';
 import { icono } from './iconos.js';
-import { aEntero, formatear } from '../domain/money.js';
+import { aEntero, formatear, formatearConSigno } from '../domain/money.js';
 import { diaBogota, ultimoDiaMes, plural, sumarMeses } from '../domain/fechas.js';
+import { abrirResumenMes, nombreMes } from './resumen.js';
 import {
   patrimonio,
   avanceConRitmo,
@@ -24,14 +26,11 @@ import {
   sugerirPresupuestos,
   regla503020,
 } from '../domain/presupuesto.js';
-import { abrirResumenMes, nombreMes } from './resumen.js';
-import { estadisticasMes, textoTasaAhorro } from '../domain/movimientos.js';
 import { indicadoresSalud, ritmoDelMes, puntajeSalud, metaAhorro } from '../domain/salud.js';
 import { proximosCompromisos, patrimonioHistorico } from '../domain/analisis.js';
-import { mapaCoberturaAnual } from '../domain/cobertura.js';
 import { proyectarFlujoCaja, avisoProyeccion, fechaLarga } from '../domain/proyeccion.js';
 import { serieNetoMensual, planesMetas } from '../domain/patrimonio.js';
-import { seccionEvolucion, seccionPlanMetas } from './patrimonio.js';
+import { bloqueEvolucion, seccionPlanMetas, resumenMetas } from './patrimonio.js';
 import { saldoTarjeta, utilizacion, alertasTarjeta, cicloVigente } from '../domain/tarjetas.js';
 import { tablasPowerBi, archivosCsv } from '../services/exportacion.js';
 import {
@@ -51,7 +50,7 @@ import { prepararRestauracion } from '../services/backup.js';
 import { tamanoDatos } from '../db.js';
 import { migrar, VERSION_ACTUAL } from '../services/migraciones.js';
 import { CATEGORIAS_GASTO } from '../domain/categorias.js';
-import { seccionReglas } from './reglas.js';
+import { crearSeccionReglas } from './reglas.js';
 
 export const VERSION_APP = '8.0.0';
 const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
@@ -88,25 +87,6 @@ function anillo(porcentaje, tamano = 76, grosor = 8) {
   );
 }
 
-/** Línea de tendencia mínima: sin ejes, solo la forma. Las cifras exactas van en el texto. */
-function chispa(valores) {
-  const ancho = 300;
-  const alto = 56;
-  const min = Math.min(...valores);
-  const rango = Math.max(...valores) - min || 1;
-  const x = (i) => 4 + (i / (valores.length - 1)) * (ancho - 8);
-  const y = (v) => 6 + (1 - (v - min) / rango) * (alto - 14);
-  const puntos = valores.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`);
-  const ultimo = valores.length - 1;
-  return s(
-    'svg',
-    { class: 'chispa', viewBox: `0 0 ${ancho} ${alto}`, preserveAspectRatio: 'none', 'aria-hidden': 'true' },
-    s('polygon', { class: 'area', points: `4,${alto} ${puntos.join(' ')} ${ancho - 4},${alto}` }),
-    s('polyline', { class: 'linea', points: puntos.join(' '), 'vector-effect': 'non-scaling-stroke' }),
-    s('circle', { class: 'punto', cx: x(ultimo).toFixed(1), cy: y(valores[ultimo]).toFixed(1), r: 3.5 }),
-  );
-}
-
 /** Saldo proyectado día a día: línea, raya en $0 si la cruza y punto en el día más bajo. */
 function graficoProyeccion(dias, minimo) {
   const ancho = 300;
@@ -122,7 +102,7 @@ function graficoProyeccion(dias, minimo) {
   return s(
     'svg',
     {
-      class: 'chispa proyeccion-grafico',
+      class: 'chispa flujo-caja-grafico',
       viewBox: `0 0 ${ancho} ${alto}`,
       preserveAspectRatio: 'none',
       role: 'img',
@@ -139,8 +119,8 @@ function graficoProyeccion(dias, minimo) {
   );
 }
 
-/** Tarjeta "Flujo de caja (90 días)" para Inicio; null si no hay nada que proyectar. */
-function tarjetaProyeccion(datos, dia) {
+/** Tarjeta "Flujo de caja (90 días)" para Inicio: gráfico y aviso; null si no hay nada que proyectar. */
+function tarjetaFlujoCaja(datos, dia) {
   const p = proyectarFlujoCaja(datos, dia, 90);
   if (!p.eventos.length && !p.gastoDiario) return null;
   const aviso = avisoProyeccion(p);
@@ -148,22 +128,9 @@ function tarjetaProyeccion(datos, dia) {
     encabezado('Flujo de caja', '90 días'),
     h(
       'div',
-      { class: 'card proyeccion' },
-      h(
-        'div',
-        { class: 'fila-simple' },
-        h('small', {}, 'Saldo hoy'),
-        h('b', { class: 'monto' }, formatear(p.saldoInicial)),
-        h('small', {}, 'En 90 días'),
-        h('b', { class: `monto${p.final < 0 ? ' negativo' : ''}` }, formatear(p.final)),
-      ),
+      { class: 'card flujo-caja' },
       graficoProyeccion(p.dias, p.minimo),
       h('div', { class: `chip ${aviso.nivel === 'urgente' ? 'chip-urgente' : 'chip-info'}` }, aviso.texto),
-      h(
-        'p',
-        { class: 'nota' },
-        `Incluye ${plural(p.eventos.length, 'pago o ingreso programado', 'pagos e ingresos programados')} y un gasto variable de ${formatear(p.gastoDiario)} al día (promedio de 3 meses).`,
-      ),
     ),
   ];
 }
@@ -176,12 +143,25 @@ export function crearPanelUI(ctx, ingesta) {
   let promesaBloqueo = null;
   let operacionNube = false;
 
+  // Estado de Presupuesto que sobrevive a renderAll: montos editados en las sugerencias, el
+  // formulario "Agregar presupuesto" abierto y lo que lleva escrito.
+  const estadoPresupuesto = { sugeridos: new Map(), agregarAbierto: false, categoria: '', limite: '' };
+  // Reglas aprendidas se arma una vez: así conserva su búsqueda y si está abierta.
+  let reglas = null;
+  /** Tras redibujar, devuelve el foco al primer elemento que exista (o a ninguno). */
+  const enfocar = (...selectores) => {
+    for (const sel of selectores) {
+      const el = typeof sel === 'string' ? document.querySelector(sel) : sel;
+      if (el?.isConnected) return el.focus();
+    }
+  };
+
   soportaBiometria().then((ok) => {
     biometriaDisponible = ok;
     if (document.getElementById('vistaAjustes')?.childElementCount) renderAjustes();
   });
 
-  /** Lo que importa hoy: cuánto puedes gastar, avisos y qué pagos vienen. */
+  /** Lo que importa hoy: estado vacío, cuánto puedes gastar, avisos y qué pagos vienen. */
   function renderHoy() {
     const datos = ctx.datos();
     const dia = hoy();
@@ -201,7 +181,6 @@ export function crearPanelUI(ctx, ingesta) {
     const porRevisar = ingesta.contarPendientes();
     const compromisos = proximosCompromisos(datos, dia, 30).slice(0, 6);
     const avanceMes = Math.round((Number(dia.slice(8, 10)) / ultimoDiaMes(mes)) * 100);
-    const flujo = tarjetaProyeccion(datos, dia);
 
     const tarjetaHoy =
       ritmo.base || efectivo.sinRastrear > 0 || urgentes.length || porRevisar
@@ -251,10 +230,7 @@ export function crearPanelUI(ctx, ingesta) {
             porRevisar
               ? h(
                   'button',
-                  {
-                    class: 'btn-ghost boton-ancho margen-arriba-chico',
-                    onclick: () => document.dispatchEvent(new CustomEvent('ir-a', { detail: 'movimientos' })),
-                  },
+                  { class: 'btn-ghost boton-ancho margen-arriba-chico', onclick: irA('movimientos') },
                   `Revisar ${plural(porRevisar, 'movimiento', 'movimientos')}`,
                 )
               : null,
@@ -272,50 +248,57 @@ export function crearPanelUI(ctx, ingesta) {
             vacio(
               'Aún no hay movimientos',
               'Importa un extracto de tu banco o registra tu primer gasto con el botón +.',
-              {
-                texto: 'Importar un extracto',
-                alHacer: irA('importar'),
-              },
+              { texto: 'Importar extractos', alHacer: irA('importar') },
             ),
           )
         : null,
-      tarjetaHoy,
-      compromisos.length ? encabezado('Próximos pagos', '30 días') : null,
+      tarjetaHoy ? [encabezado('Hoy'), tarjetaHoy] : null,
+    );
+    contenedor.hidden = !sinMovimientos && !tarjetaHoy;
+
+    const proximos = montar(
+      'vistaProximos',
       compromisos.length
-        ? h(
-            'div',
-            { class: 'card' },
-            compromisos.map((c) =>
-              h(
-                'div',
-                { class: `compromiso${c.dias != null && c.dias < 0 ? ' vencido' : ''}` },
+        ? [
+            encabezado('Próximos pagos', '30 días'),
+            h(
+              'div',
+              { class: 'card' },
+              compromisos.map((c) =>
                 h(
                   'div',
-                  { class: 'compromiso-fecha', 'aria-hidden': 'true' },
-                  h('b', {}, c.fecha ? String(Number(c.fecha.slice(8, 10))) : '·'),
-                  c.fecha ? MESES_CORTOS[Number(c.fecha.slice(5, 7)) - 1] : 'mes',
+                  { class: `compromiso${c.dias != null && c.dias < 0 ? ' vencido' : ''}` },
+                  h(
+                    'div',
+                    { class: 'compromiso-fecha', 'aria-hidden': 'true' },
+                    h('b', {}, c.fecha ? String(Number(c.fecha.slice(8, 10))) : '·'),
+                    c.fecha ? MESES_CORTOS[Number(c.fecha.slice(5, 7)) - 1] : 'mes',
+                  ),
+                  h(
+                    'div',
+                    {},
+                    h('div', { class: 'compromiso-titulo' }, c.titulo),
+                    h('div', { class: 'compromiso-detalle' }, `${c.detalle} · ${textoDias(c.dias)}`),
+                  ),
+                  montoFlujo(c.entra ? c.monto : -c.monto),
                 ),
-                h(
-                  'div',
-                  {},
-                  h('div', { class: 'compromiso-titulo' }, c.titulo),
-                  h('div', { class: 'compromiso-detalle' }, `${c.detalle} · ${textoDias(c.dias)}`),
-                ),
-                montoFlujo(c.entra ? c.monto : -c.monto),
               ),
             ),
-          )
+          ]
         : null,
-      flujo,
     );
-    contenedor.hidden = !sinMovimientos && !tarjetaHoy && !compromisos.length && !flujo;
+    proximos.hidden = !compromisos.length;
+    // "Este mes" en cero no dice nada: el estado vacío ya explica qué hacer.
+    const esteMes = document.getElementById('seccionEsteMes');
+    if (esteMes) esteMes.hidden = sinMovimientos;
   }
 
+  /** Flujo de caja, patrimonio con su evolución, metas en una línea y salud financiera. */
   function renderPanel() {
     const datos = ctx.datos();
+    const dia = hoy();
+    const mes = dia.slice(0, 7);
     const p = patrimonio(datos);
-    const mes = hoy().slice(0, 7);
-    const st = estadisticasMes(datos.transactions, mes);
     const tarjetas = datos.tarjetas.filter((t) => t.estado !== 'cerrada');
     const cupo = tarjetas.reduce((a, t) => a + aEntero(t.cupoTotal), 0);
     const usado = tarjetas.reduce((a, t) => a + Math.max(0, saldoTarjeta(t, datos.transactions)), 0);
@@ -347,12 +330,83 @@ export function crearPanelUI(ctx, ingesta) {
       valor > 0
         ? h('div', { class: 'desglose-fila pasivo' }, h('span', {}, nombre), montoFlujo(-valor))
         : null;
+    const planes = planesMetas(datos, dia);
+    const metas = resumenMetas(planes);
+    const verMetas = () => {
+      irA('ahorro')();
+      setTimeout(() => desplazarA(document.getElementById('seccionMetas')), 30);
+    };
 
-    const cobertura = mapaCoberturaAnual(datos, Number(mes.slice(0, 4)), hoy());
-    const etiquetaFuente = { correo: 'Correo', csv: 'Extracto', manual: 'Manual', fijo: 'Fijo' };
-
-    montar(
+    const contenedor = montar(
       'vistaPanel',
+      tarjetaFlujoCaja(datos, dia),
+      encabezado('Patrimonio', 'tienes − debes'),
+      h(
+        'div',
+        { class: 'card' },
+        h(
+          'div',
+          { class: 'patrimonio-neto' },
+          h('small', {}, 'Patrimonio neto'),
+          h('b', { class: 'monto' }, formatear(p.neto)),
+        ),
+        cambio != null
+          ? h(
+              'div',
+              { class: `patrimonio-cambio ${cambio > 0 ? 'sube' : cambio < 0 ? 'baja' : ''}` },
+              `${formatearConSigno(cambio)} frente al cierre de ${MESES_CORTOS[Number(previo.mes.slice(5, 7)) - 1]}`,
+            )
+          : null,
+        partes.length
+          ? h(
+              'div',
+              { class: 'composicion', role: 'img', 'aria-label': 'Composición de tus activos' },
+              partes.map(([k]) =>
+                h('span', {
+                  style: {
+                    background: COLOR_ACTIVO[k],
+                    'flex-grow': String(p.desglose[k]),
+                    'flex-basis': '0',
+                  },
+                }),
+              ),
+            )
+          : null,
+        partes.map(([k, nombre]) =>
+          h(
+            'div',
+            { class: 'desglose-fila' },
+            h('span', {}, h('span', { class: 'cat-dot', style: { background: COLOR_ACTIVO[k] } }), nombre),
+            monto(p.desglose[k]),
+          ),
+        ),
+        pasivo('Tarjetas de crédito', p.desglose.tarjetas),
+        pasivo('Otras deudas', p.desglose.otrasDeudas),
+        h(
+          'div',
+          { class: 'panel-kpis' },
+          kpi(formatear(p.activos), 'Activos'),
+          kpi(formatear(p.pasivos), 'Pasivos'),
+          cupo ? kpi(`${uso.porcentaje} %`, 'Uso de tarjetas', false) : null,
+        ),
+        bloqueEvolucion(serieNetoMensual(datos, mes, { maxMeses: 12 })),
+      ),
+      metas
+        ? [
+            encabezado('Metas'),
+            h(
+              'div',
+              { class: 'card metas-resumen' },
+              h('span', { class: `salud-estado salud-${metas.nivel}` }, metas.texto),
+              h(
+                'button',
+                { type: 'button', class: 'enlace', onclick: verMetas },
+                'Ver en Ahorro',
+                h('span', { 'aria-hidden': 'true' }, ' →'),
+              ),
+            ),
+          ]
+        : null,
       encabezado('Salud financiera'),
       h(
         'div',
@@ -404,108 +458,12 @@ export function crearPanelUI(ctx, ingesta) {
             ),
           ),
       ),
-      encabezado('Patrimonio', 'tienes − debes'),
-      h(
-        'div',
-        { class: 'card' },
-        h(
-          'div',
-          { class: 'patrimonio-neto' },
-          h('small', {}, 'Patrimonio neto'),
-          h('b', { class: 'monto' }, formatear(p.neto)),
-        ),
-        cambio != null
-          ? h(
-              'div',
-              { class: `patrimonio-cambio ${cambio > 0 ? 'sube' : cambio < 0 ? 'baja' : ''}` },
-              `${cambio >= 0 ? '+' : '−'}${formatear(Math.abs(cambio))} frente al cierre de ${MESES_CORTOS[Number(previo.mes.slice(5, 7)) - 1]}`,
-            )
-          : null,
-        historia.length >= 2 ? chispa(historia.map((x) => x.neto)) : null,
-        partes.length
-          ? h(
-              'div',
-              { class: 'composicion', role: 'img', 'aria-label': 'Composición de tus activos' },
-              partes.map(([k]) =>
-                h('span', {
-                  style: {
-                    background: COLOR_ACTIVO[k],
-                    'flex-grow': String(p.desglose[k]),
-                    'flex-basis': '0',
-                  },
-                }),
-              ),
-            )
-          : null,
-        partes.map(([k, nombre]) =>
-          h(
-            'div',
-            { class: 'desglose-fila' },
-            h('span', {}, h('span', { class: 'cat-dot', style: { background: COLOR_ACTIVO[k] } }), nombre),
-            monto(p.desglose[k]),
-          ),
-        ),
-        pasivo('Tarjetas de crédito', p.desglose.tarjetas),
-        pasivo('Otras deudas', p.desglose.otrasDeudas),
-        h(
-          'div',
-          { class: 'panel-kpis' },
-          kpi(formatear(p.activos), 'Activos'),
-          kpi(formatear(p.pasivos), 'Pasivos'),
-          kpi(formatear(st.balance), 'Flujo del mes'),
-          kpi(textoTasaAhorro(st), 'Ahorro del mes', false),
-          cupo ? kpi(`${uso.porcentaje} %`, 'Uso de tarjetas', false) : null,
-        ),
-      ),
-      seccionEvolucion(serieNetoMensual(datos, mes, { maxMeses: 12 })),
-      seccionPlanMetas(planesMetas(datos, hoy())),
-      encabezado(
-        `Historial ${mes.slice(0, 4)}`,
-        `${cobertura.mesesCubiertos}/${cobertura.mesesTranscurridos} meses`,
-      ),
-      h(
-        'div',
-        { class: 'card formulario' },
-        h(
-          'div',
-          { class: 'cobertura-grid', role: 'list', 'aria-label': `Cobertura mensual de ${mes.slice(0, 4)}` },
-          cobertura.meses.map((m) =>
-            h(
-              'div',
-              {
-                class: `cobertura-mes cobertura-mes--${m.estado}`,
-                role: 'listitem',
-                title: m.cantidad
-                  ? `${m.nombre}: ${plural(m.cantidad, 'movimiento', 'movimientos')} (${m.fuentes.map((f) => etiquetaFuente[f] ?? f).join(', ')})`
-                  : `${m.nombre}: ${m.estado === 'futuro' ? 'mes futuro' : 'sin movimientos'}`,
-              },
-              h('span', { class: 'cobertura-nombre' }, m.nombre),
-              h('span', { class: 'cobertura-cant' }, m.estado === 'futuro' ? '·' : String(m.cantidad)),
-            ),
-          ),
-        ),
-        cobertura.mesesVacios.length
-          ? h(
-              'p',
-              { class: 'nota' },
-              `Sin movimientos en: ${cobertura.mesesVacios.join(', ')}.${cobertura.huecos.length ? ` Hay ${plural(cobertura.huecos.length, 'tramo', 'tramos')} de más de 14 días sin registros.` : ''}`,
-            )
-          : h(
-              'p',
-              { class: 'nota' },
-              'Tienes movimientos registrados en todos los meses transcurridos del año.',
-            ),
-        h(
-          'button',
-          {
-            type: 'button',
-            class: 'btn-ghost ancho',
-            onclick: () => document.dispatchEvent(new CustomEvent('ir-a', { detail: 'importar' })),
-          },
-          'Importar extractos (XLSX / CSV)',
-        ),
-      ),
     );
+    // Sin movimientos, el estado vacío de arriba es lo único que importa en Inicio.
+    contenedor.hidden = !datos.transactions.length;
+    // El plan detallado de cada meta vive en Ahorro, junto a las metas.
+    const plan = document.getElementById('vistaPlanMetas');
+    if (plan) montar(plan, seccionPlanMetas(planes)).hidden = !planes.length;
   }
 
   function renderPresupuesto() {
@@ -528,7 +486,11 @@ export function crearPanelUI(ctx, ingesta) {
     // Cada sugerencia trae su campo editable: el usuario ajusta el monto antes de aceptarlo.
     const camposSugeridos = sugerencias.map((x) => ({
       x,
-      input: entradaMonto({ value: String(x.sugerido), 'aria-label': `Límite sugerido para ${x.categoria}` }),
+      input: entradaMonto({
+        value: estadoPresupuesto.sugeridos.get(x.categoria) ?? String(x.sugerido),
+        'aria-label': `Límite sugerido para ${x.categoria}`,
+        oninput: (e) => estadoPresupuesto.sugeridos.set(x.categoria, e.target.value),
+      }),
     }));
     const usarSugerencias = (lista) =>
       accion(async () => {
@@ -537,16 +499,25 @@ export function crearPanelUI(ctx, ingesta) {
           .filter(([, l]) => l > 0);
         if (!pares.length) throw new Error('Escribe un límite mayor a 0');
         await guardarLimites(pares);
+        for (const [c] of pares) estadoPresupuesto.sugeridos.delete(c);
+        enfocar('#vistaPresupuesto .sugerencia-presupuesto input', '#vistaPresupuesto summary');
       });
     const ver503020 = !!datos.settings?.vista503020;
     const regla = ver503020 ? regla503020(datos.transactions, mes) : null;
     const mesAnterior = sumarMeses(mes, -1);
     const categoria = h('input', {
       type: 'text',
+      id: 'presupuestoCategoria',
       list: 'expenseCategoryList',
       placeholder: CATEGORIAS_GASTO[0],
+      value: estadoPresupuesto.categoria,
+      oninput: (e) => (estadoPresupuesto.categoria = e.target.value),
     });
-    const limite = entradaMonto({ placeholder: 'Límite mensual' });
+    const limite = entradaMonto({
+      placeholder: 'Límite mensual',
+      value: estadoPresupuesto.limite,
+      oninput: (e) => (estadoPresupuesto.limite = e.target.value),
+    });
     const agregar = accion(async () => {
       const cat = categoria.value.trim();
       if (!cat || aEntero(limite.value) <= 0) throw new Error('Escribe categoría y límite');
@@ -555,18 +526,21 @@ export function crearPanelUI(ctx, ingesta) {
         { categoria: cat, limite: aEntero(limite.value) },
       ];
       await ctx.guardar();
+      estadoPresupuesto.categoria = '';
+      estadoPresupuesto.limite = '';
       ctx.renderAll();
+      enfocar('#presupuestoCategoria');
     });
     const clase = { ok: 'verde', alerta: 'ambar', excedido: 'rojo' };
     const texto = { ok: '', alerta: 'Llegaste al 80 %. ', excedido: 'Superaste el límite. ' };
     montar(
       'vistaPresupuesto',
-      encabezado('Presupuesto', 'mes actual'),
+      encabezado('Presupuestos', 'mes actual'),
       h(
         'div',
         { class: 'card' },
         avance.length
-          ? avance.map((a) =>
+          ? avance.map((a, i) =>
               h(
                 'div',
                 { class: 'presupuesto' },
@@ -578,14 +552,16 @@ export function crearPanelUI(ctx, ingesta) {
                     'button',
                     {
                       class: 'quitar',
-                      'aria-label': `Quitar presupuesto de ${a.categoria}`,
+                      'aria-label': `Eliminar presupuesto de ${a.categoria}`,
                       onclick: accion(async () => {
                         datos.presupuestos = datos.presupuestos.filter((x) => x.categoria !== a.categoria);
                         await ctx.guardar();
                         ctx.renderAll();
+                        const quedan = document.querySelectorAll('#vistaPresupuesto .quitar');
+                        enfocar(quedan[Math.min(i, quedan.length - 1)], '#vistaPresupuesto summary');
                       }),
                     },
-                    icono('cerrar'),
+                    icono('eliminar'),
                   ),
                 ),
                 h(
@@ -618,7 +594,11 @@ export function crearPanelUI(ctx, ingesta) {
           : vacio('Sin presupuestos', 'Define un límite por categoría y la app te avisa al 80 % y al 100 %.'),
         h(
           'details',
-          { class: 'detalle' },
+          {
+            class: 'detalle',
+            open: estadoPresupuesto.agregarAbierto,
+            ontoggle: (e) => (estadoPresupuesto.agregarAbierto = e.target.open),
+          },
           h('summary', {}, 'Agregar presupuesto'),
           h(
             'div',
@@ -664,11 +644,13 @@ export function crearPanelUI(ctx, ingesta) {
           h('span', {}, 'Ver regla 50/30/20'),
           h('input', {
             type: 'checkbox',
+            id: 'ver503020',
             checked: ver503020,
             onchange: accion(async (e) => {
               datos.settings.vista503020 = e.target.checked;
               await ctx.guardar();
               ctx.renderAll();
+              enfocar('#ver503020');
             }),
           }),
         ),
@@ -701,32 +683,25 @@ export function crearPanelUI(ctx, ingesta) {
                   ),
                 ),
               )
-            : h('p', { class: 'nota' }, 'Sin ingresos: registra los ingresos del mes para comparar con la regla 50/30/20.')
+            : h(
+                'p',
+                { class: 'nota' },
+                'Sin ingresos: registra los ingresos del mes para comparar con la regla 50/30/20.',
+              )
           : null,
       ),
+    );
+    montar(
+      'resumenMesBotones',
       h(
-        'div',
-        { class: 'card' },
-        h('h3', {}, 'Resumen del mes'),
-        h(
-          'p',
-          { class: 'nota' },
-          'Vista limpia para imprimir o guardar como PDF desde el diálogo de impresión.',
-        ),
-        h(
-          'div',
-          { class: 'resumen-botones' },
-          h(
-            'button',
-            { type: 'button', class: 'btn-ghost', onclick: () => abrirResumenMes(ctx.datos(), mes) },
-            `Este mes (${nombreMes(mes)})`,
-          ),
-          h(
-            'button',
-            { type: 'button', class: 'btn-ghost', onclick: () => abrirResumenMes(ctx.datos(), mesAnterior) },
-            `Mes anterior (${nombreMes(mesAnterior)})`,
-          ),
-        ),
+        'button',
+        { type: 'button', class: 'btn-ghost', onclick: () => abrirResumenMes(ctx.datos(), mes) },
+        `Este mes (${nombreMes(mes)})`,
+      ),
+      h(
+        'button',
+        { type: 'button', class: 'btn-ghost', onclick: () => abrirResumenMes(ctx.datos(), mesAnterior) },
+        `Mes anterior (${nombreMes(mesAnterior)})`,
       ),
     );
   }
@@ -764,9 +739,9 @@ export function crearPanelUI(ctx, ingesta) {
       ctx.renderAll();
     });
     const quitarPin = accion(async () => {
-      if (!(await ctx.preguntar('Para quitar el PIN primero debes verificar tu identidad. ¿Continuar?')))
+      if (!(await ctx.preguntar('Para eliminar el PIN primero debes verificar tu identidad. ¿Continuar?')))
         return;
-      await exigirPin({ forzar: true, titulo: 'Verifica para quitar el PIN' });
+      await exigirPin({ forzar: true, titulo: 'Verifica para eliminar el PIN' });
       delete s.pinHash;
       delete s.pinSal;
       delete s.pinIteraciones;
@@ -905,7 +880,7 @@ export function crearPanelUI(ctx, ingesta) {
     const vaciarMovimientos = accion(async () => {
       if (
         !(await ctx.preguntar(
-          '¿Borrar todos los movimientos, pendientes y reglas aprendidas para empezar de 0? Se conservan tus cuentas (en $0), tarjetas, URL del script, token y PIN.',
+          '¿Eliminar todos los movimientos, pendientes y reglas aprendidas para empezar de 0? Se conservan tus cuentas (en $0), tarjetas, URL del script, token y PIN.',
         ))
       )
         return;
@@ -985,9 +960,11 @@ export function crearPanelUI(ctx, ingesta) {
       : s.nube?.ultimoRespaldo
         ? `Última copia ${s.nube.ultimoRespaldo.slice(0, 10)}`
         : 'Lista para subir';
+    reglas ??= crearSeccionReglas(ctx, accion);
+    reglas.actualizar();
     montar(
       'vistaAjustes',
-      encabezado('Preferencias'),
+      encabezado('Ajustes'),
       h(
         'div',
         { class: 'card formulario' },
@@ -1085,7 +1062,7 @@ export function crearPanelUI(ctx, ingesta) {
             )
           : null,
         tienePin
-          ? h('button', { class: 'btn-ghost', onclick: quitarPin }, 'Quitar PIN')
+          ? h('button', { class: 'btn-ghost', onclick: quitarPin }, icono('eliminar'), 'Eliminar PIN')
           : h(
               'div',
               { class: 'formulario' },
@@ -1114,7 +1091,7 @@ export function crearPanelUI(ctx, ingesta) {
         campo('Guía inicial', uso),
       ),
       encabezado('Reglas aprendidas'),
-      seccionReglas(ctx, accion),
+      reglas.elemento,
       encabezado('Exportar'),
       h(
         'div',

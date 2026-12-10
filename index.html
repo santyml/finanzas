@@ -34,13 +34,13 @@
     <button type="button" class="modal-close" id="menuCloseBtn" aria-label="Cerrar menú"></button>
   </div>
   <nav class="menu-drawer-lista">
-    <button type="button" class="menu-drawer-item" data-menu-ir="analisis">Análisis por etiqueta</button>
-    <button type="button" class="menu-drawer-item" data-menu-ir="importar">Importar extractos (.xlsx / .csv)</button>
+    <button type="button" class="menu-drawer-item" data-menu-ir="analisis">Análisis por categoría</button>
+    <button type="button" class="menu-drawer-item" data-menu-ir="importar">Importar extractos</button>
     <hr class="menu-drawer-sep">
     <button type="button" class="menu-drawer-item" data-menu-ir="mas" data-menu-seccion="vistaPresupuesto">Presupuestos y cobros fijos</button>
-    <button type="button" class="menu-drawer-item" data-menu-ir="mas" data-menu-seccion="seccionCopias">Reportes, exportar y copias</button>
-    <button type="button" class="menu-drawer-item" data-menu-ir="mas" data-menu-seccion="vistaAjustes">Ingesta Gmail y Google Drive</button>
-    <button type="button" class="menu-drawer-item" data-menu-ir="mas" data-menu-seccion="vistaAjustes">Seguridad, tema y diagnóstico</button>
+    <button type="button" class="menu-drawer-item" data-menu-ir="mas" data-menu-seccion="seccionReportes">Reportes mensuales</button>
+    <button type="button" class="menu-drawer-item" data-menu-ir="mas" data-menu-seccion="seccionCopias">Recordatorios y copias</button>
+    <button type="button" class="menu-drawer-item" data-menu-ir="mas" data-menu-seccion="vistaAjustes">Ajustes</button>
   </nav>
 </aside>
 
@@ -75,7 +75,7 @@
 <header class="titulo-pagina" data-tab="movimientos"><h1>Movimientos</h1><p>Lo que entra, lo que sale y lo que falta por revisar.</p></header>
 <header class="titulo-pagina" data-tab="tarjetas"><h1>Deudas y amortización</h1><p>Tus créditos, abonos a capital, tarjetas y estrategia.</p></header>
 <header class="titulo-pagina" data-tab="ahorro"><h1>Cuentas y metas</h1><p>Tus saldos, bolsillos, metas e inversiones.</p></header>
-<header class="titulo-pagina" data-tab="mas"><h1>Ajustes y planeación</h1><p>Presupuesto, cobros fijos, copias y seguridad.</p></header>
+<header class="titulo-pagina" data-tab="mas"><h1>Ajustes y planeación</h1><p>Presupuestos, reportes, copias y ajustes.</p></header>
 
 <main id="principal">
 
@@ -152,10 +152,11 @@
     </div>
   </section>
 
+  <section data-tab="inicio" id="vistaHoy" aria-label="Hoy" aria-busy="true"><div class="card esqueleto" aria-hidden="true"><div class="esqueleto-linea corta"></div><div class="esqueleto-linea alta"></div><div class="esqueleto-linea media"></div></div></section>
   <div id="vistaOnboarding" data-tab="inicio"></div>
   <section data-tab="inicio" id="vistaRapido" aria-label="Entrada rápida"></section>
-  <section data-tab="inicio" id="vistaHoy" aria-label="Hoy" aria-busy="true"><div class="card esqueleto" aria-hidden="true"><div class="esqueleto-linea corta"></div><div class="esqueleto-linea alta"></div><div class="esqueleto-linea media"></div></div></section>
-  <section data-tab="inicio">
+  <section data-tab="inicio" id="vistaProximos" aria-label="Próximos pagos" hidden></section>
+  <section data-tab="inicio" id="seccionEsteMes">
     <div class="section-head">
       <h2>Este mes</h2>
       <span class="tag" id="summaryMonthLabel"></span>
@@ -177,7 +178,7 @@
       </div>
     </div>
   </section>
-  <section data-tab="inicio" id="vistaPanel" aria-label="Panel" aria-busy="true"><div class="card esqueleto" aria-hidden="true"><div class="esqueleto-linea corta"></div><div class="esqueleto-linea alta"></div><div class="esqueleto-linea media"></div></div></section>
+  <section data-tab="inicio" id="vistaPanel" aria-label="Patrimonio, metas y salud financiera" aria-busy="true"><div class="card esqueleto" aria-hidden="true"><div class="esqueleto-linea corta"></div><div class="esqueleto-linea alta"></div><div class="esqueleto-linea media"></div></div></section>
 
   <section data-tab="movimientos" id="vistaIngesta" aria-label="Ingesta" aria-busy="true"><div class="card esqueleto" aria-hidden="true"><div class="esqueleto-linea corta"></div><div class="esqueleto-linea alta"></div><div class="esqueleto-linea media"></div></div></section>
   <section data-tab="movimientos" id="seccionRegistrar">
@@ -254,7 +255,7 @@
     </div>
   </section>
 
-  <section data-tab="ahorro">
+  <section data-tab="ahorro" id="seccionMetas">
     <div class="section-head">
       <h2>Metas de ahorro</h2>
     </div>
@@ -280,6 +281,8 @@
       </div>
     </div>
   </section>
+
+  <section data-tab="ahorro" id="vistaPlanMetas" aria-label="Plan de metas" hidden></section>
 
   <section data-tab="ahorro">
     <div class="card">
@@ -308,14 +311,15 @@
   <section data-tab="ahorro" id="vistaLaddering" aria-label="Simulador de escalera de CDT"></section>
 
   <nav class="mas-indice filtros" data-tab="mas" id="masIndice" aria-label="Secciones de Más">
-    <button type="button" class="filtro" data-ir-seccion="vistaPresupuesto" aria-pressed="true">Planear</button>
-    <button type="button" class="filtro" data-ir-seccion="seccionCopias" aria-pressed="false">Datos y copias</button>
-    <button type="button" class="filtro" data-ir-seccion="vistaAjustes" aria-pressed="false">App y seguridad</button>
+    <button type="button" class="filtro" data-ir-seccion="vistaPresupuesto" aria-pressed="true">Presupuestos</button>
+    <button type="button" class="filtro" data-ir-seccion="seccionReportes" aria-pressed="false">Reportes mensuales</button>
+    <button type="button" class="filtro" data-ir-seccion="seccionCopias" aria-pressed="false">Recordatorios y copias</button>
+    <button type="button" class="filtro" data-ir-seccion="vistaAjustes" aria-pressed="false">Ajustes</button>
   </nav>
 
-  <section data-tab="mas" id="vistaPresupuesto" aria-label="Presupuesto"></section>
+  <section data-tab="mas" id="vistaPresupuesto" aria-label="Presupuestos"></section>
   <section data-tab="mas" id="vistaFijos" aria-label="Gastos fijos programados"></section>
-  <section data-tab="mas">
+  <section data-tab="mas" id="seccionReportes">
     <div class="section-head">
       <h2>Reportes mensuales</h2>
     </div>
@@ -323,6 +327,9 @@
       <p class="rest-note">Cada mes se genera un análisis local, sin conexión. Para algo más a fondo, copia un prompt listo para Claude.</p>
       <p class="nota">Informativo; no reemplaza asesoría financiera profesional.</p>
       <button class="btn-accent boton-ancho margen-arriba-chico margen-abajo-chico" id="genReportBtn">Generar reporte de este mes</button>
+      <h3 class="subtitulo">Resumen para imprimir</h3>
+      <p class="nota">Vista limpia para imprimir o guardar como PDF desde el diálogo de impresión.</p>
+      <div class="resumen-botones margen-arriba-chico margen-abajo-chico" id="resumenMesBotones"></div>
       <div id="reportsList"></div>
     </div>
   </section>
@@ -363,7 +370,7 @@
     </div>
   </section>
 
-  <section data-tab="mas" id="vistaAjustes" aria-label="Ingesta, seguridad y diagnóstico"></section>
+  <section data-tab="mas" id="vistaAjustes" aria-label="Ajustes"></section>
 </main>
 
 <nav class="nav-inferior" id="navInferior" aria-label="Secciones"></nav>

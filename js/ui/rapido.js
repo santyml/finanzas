@@ -2,7 +2,7 @@
 
 import { h, montar, campo, entradaMonto, selector, vacio, encabezado, seguro, desplazarA } from './dom.js';
 import { icono } from './iconos.js';
-import { aEntero, formatear } from '../domain/money.js';
+import { aEntero, formatear, formatearConSigno } from '../domain/money.js';
 import { diaBogota } from '../domain/fechas.js';
 import { saldoCuenta } from '../domain/movimientos.js';
 import { CATEGORIAS_GASTO, CATEGORIAS_INGRESO } from '../domain/categorias.js';
@@ -147,7 +147,7 @@ export function crearRapidoUI(ctx, recursos) {
         h(
           'b',
           { class: `monto ${r.type === 'income' ? 'income' : 'expense'}` },
-          `${r.type === 'income' ? '+' : '−'}${formatear(r.amount)}`,
+          formatearConSigno(r.type === 'income' ? r.amount : -r.amount),
         ),
         h(
           'button',
@@ -384,7 +384,7 @@ export function crearRapidoUI(ctx, recursos) {
     );
     montar(
       'vistaRapido',
-      encabezado('Registro rápido'),
+      encabezado('Entrada rápida'),
       h(
         'div',
         { class: 'card rapido-card' },
@@ -501,7 +501,7 @@ export function crearRapidoUI(ctx, recursos) {
           h(
             'span',
             { class: `amt monto ${esIngreso ? 'income' : 'expense'}` },
-            `${esIngreso ? '+' : '−'}${formatear(f.monto)}`,
+            formatearConSigno(esIngreso ? f.monto : -f.monto),
           ),
         ),
         h(

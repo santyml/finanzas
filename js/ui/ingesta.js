@@ -2,8 +2,10 @@
 
 import { h, montar, monto, campo, entradaMonto, selector, vacio, encabezado, seguro } from './dom.js';
 import { crearSelectorCategoria } from './categoriaSelector.js';
+import { icono } from './iconos.js';
 import { aEntero } from '../domain/money.js';
-import { isoBogota } from '../domain/fechas.js';
+import { isoBogota, diaBogota } from '../domain/fechas.js';
+import { bloqueCobertura } from './cobertura.js';
 import {
   procesarMensaje,
   confirmar,
@@ -755,7 +757,7 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
           { class: 'fp-secundarias' },
           h('button', { class: 'btn-ghost', onclick: abrirDividir }, 'Dividir'),
           h('button', { class: 'btn-ghost', onclick: descartarMov('No es mío') }, 'No es mío'),
-          h('button', { class: 'btn-ghost peligro', onclick: descartarMov() }, 'Descartar'),
+          h('button', { class: 'btn-ghost peligro', onclick: descartarMov() }, icono('cerrar'), 'Descartar'),
         ),
       ),
     );
@@ -1129,6 +1131,7 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
         ),
       ),
       zonaPreview,
+      bloqueCobertura(datos, diaBogota()),
     );
   }
 
@@ -1218,7 +1221,7 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
       ctx.renderAll();
     });
     const borrar = accion(async () => {
-      if (!(await ctx.preguntar('¿Borrar el token y apagar la ingesta? Tus movimientos se conservan.')))
+      if (!(await ctx.preguntar('¿Eliminar el token y apagar la ingesta? Tus movimientos se conservan.')))
         return;
       Object.assign(c, { token: '', activa: false });
       await ctx.guardar();
@@ -1237,13 +1240,13 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
         h('label', { class: 'campo-check' }, auto, 'Confirmar solo lo que tenga confianza alta'),
         campo('Nivel de confianza', umbral),
         h('label', { class: 'campo-check' }, conservar, 'Guardar el texto de los mensajes'),
-        campo('Borrar textos después de (días)', dias),
+        campo('Eliminar textos después de (días)', dias),
         h('button', { class: 'btn-accent', onclick: guardarYActivar }, 'Probar conexión y activar'),
         h(
           'div',
           { class: 'btn-row' },
           h('button', { class: 'btn-ghost', onclick: soloGuardar }, 'Guardar'),
-          h('button', { class: 'btn-ghost', onclick: borrar }, 'Borrar token'),
+          h('button', { class: 'btn-ghost', onclick: borrar }, icono('eliminar'), 'Eliminar token'),
         ),
       ),
     );

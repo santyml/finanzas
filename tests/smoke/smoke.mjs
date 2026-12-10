@@ -92,7 +92,7 @@ prueba('abre datos v4 sin pérdida y conserva un respaldo', async () => {
     }
   }, v4);
   await p.goto(BASE);
-  await p.waitForSelector('#vistaPanel .patrimonio-neto');
+  await p.waitForSelector('#vistaPanel .patrimonio-neto', { state: 'attached' });
   const d = await datos(p);
   assert.equal(d.schemaVersion, 4);
   assert.equal(d.transactions.length, 6);
@@ -223,13 +223,13 @@ prueba('tarjeta: compra a cuotas y pago no cuentan doble', async () => {
 prueba('pegado manual y registro funcionan sin conexión, y el SW sirve la app', async () => {
   const { pagina: p, contexto } = await nuevaPagina({ serviceWorkers: 'allow' });
   await p.goto(BASE);
-  await p.waitForSelector('#vistaPanel .patrimonio-neto');
+  await p.waitForSelector('#vistaPanel .patrimonio-neto', { state: 'attached' });
   await p.evaluate(() => navigator.serviceWorker.ready);
   await p.reload();
   await p.waitForFunction(() => navigator.serviceWorker.controller);
   await contexto.setOffline(true);
   await p.reload();
-  await p.waitForSelector('#vistaPanel .patrimonio-neto');
+  await p.waitForSelector('#vistaPanel .patrimonio-neto', { state: 'attached' });
   await tab(p, 'Movs');
   await p.locator('.subtab', { hasText: 'Importar' }).click();
   await p
@@ -291,7 +291,7 @@ prueba('montos de millones en 320, 360 y 390 px: sin desbordes ni cifras recorta
       json,
     );
     await p.reload();
-    await p.waitForSelector('#vistaPanel .patrimonio-neto');
+    await p.waitForSelector('#vistaPanel .patrimonio-neto', { state: 'attached' });
     for (const t of ['Inicio', 'Movs', 'Tarjetas', 'Ahorro', 'Análisis', 'Más']) {
       await tab(p, t);
       await p.evaluate(() => document.querySelectorAll('details').forEach((d) => (d.open = true)));
@@ -338,7 +338,7 @@ prueba(
         };
       }, instante);
       await p.goto(BASE);
-      await p.waitForSelector('#vistaPanel .patrimonio-neto');
+      await p.waitForSelector('#vistaPanel .patrimonio-neto', { state: 'attached' });
       const r = await p.evaluate(() => ({
         titular: document.getElementById('monthHeadline').textContent,
         historial: document.getElementById('historyMonth').value,
@@ -355,7 +355,7 @@ prueba(
 prueba('duplicar un movimiento del banco crea una copia manual que sí se concilia', async () => {
   const { pagina: p, contexto } = await nuevaPagina();
   await p.goto(BASE);
-  await p.waitForSelector('#vistaPanel .patrimonio-neto');
+  await p.waitForSelector('#vistaPanel .patrimonio-neto', { state: 'attached' });
   await tab(p, 'Ahorro');
   await p.click('#accFormToggle');
   await p.fill('#accName', 'Ahorros');
@@ -424,7 +424,7 @@ prueba(
       JSON.stringify(datosMal),
     );
     await p.reload();
-    await p.waitForSelector('#vistaPanel .patrimonio-neto');
+    await p.waitForSelector('#vistaPanel .patrimonio-neto', { state: 'attached' });
     for (const t of ['Inicio', 'Movs', 'Tarjetas', 'Ahorro', 'Análisis', 'Más']) {
       await tab(p, t);
       await p.evaluate(() => document.querySelectorAll('details').forEach((d) => (d.open = true)));
@@ -453,7 +453,7 @@ prueba('modo discreto oculta toda cifra de dinero y el bloqueo con PIN es opaco'
     JSON.stringify(d),
   );
   await p.reload();
-  await p.waitForSelector('#vistaPanel .patrimonio-neto');
+  await p.waitForSelector('#vistaPanel .patrimonio-neto', { state: 'attached' });
   for (const t of ['Inicio', 'Movs', 'Tarjetas', 'Ahorro', 'Análisis', 'Más']) {
     await tab(p, t);
     const fugas = await p.evaluate(() => {
@@ -489,7 +489,7 @@ prueba('modo discreto oculta toda cifra de dinero y el bloqueo con PIN es opaco'
 prueba('traslado entre cuentas, abono a una deuda y buscador del historial', async () => {
   const { pagina: p, contexto } = await nuevaPagina();
   await p.goto(BASE);
-  await p.waitForSelector('#vistaPanel .patrimonio-neto');
+  await p.waitForSelector('#vistaPanel .patrimonio-neto', { state: 'attached' });
   await tab(p, 'Ahorro');
   for (const [nombre, tipo, saldo] of [
     ['Ahorros', 'Ahorros', '1000000'],
@@ -546,7 +546,7 @@ prueba('traslado entre cuentas, abono a una deuda y buscador del historial', asy
   assert.equal(await p.textContent('#sumExpense'), '\u2212$20.000', 'solo el interés es gasto');
   assert.equal(await p.textContent('#headerTotalBalance'), '$700.000');
   assert.ok(
-    (await p.textContent('#vistaHoy')).includes('Próximos pagos') === false,
+    (await p.textContent('#vistaProximos')).includes('Próximos pagos') === false,
     'la cuota del mes ya se abonó',
   );
 

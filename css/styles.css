@@ -372,7 +372,7 @@ textarea {
   color: var(--text);
   font: inherit;
   font-size: 15px;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  transition: border-color var(--dur-rapida) ease, background-color var(--dur-rapida) ease;
 }
 input:focus-visible,
 select:focus-visible,

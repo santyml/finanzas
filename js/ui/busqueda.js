@@ -3,7 +3,7 @@
  * `/` y Ctrl/⌘+K. Busca movimientos y acciones; la lógica vive en js/domain/busqueda.js.
  */
 
-import { h, montar, monto } from './dom.js';
+import { h, montar, monto, montoFlujo, desplazarA } from './dom.js';
 import { icono } from './iconos.js';
 import { buscar } from '../domain/busqueda.js';
 import { diaBogota, fechaCorta, plural } from '../domain/fechas.js';
@@ -24,7 +24,7 @@ function escribiendo(el) {
 export function crearBusquedaUI(ctx, { ir, abrirRegistro, ingesta }) {
   const irSeccion = (pestana, seccion) => {
     ir(pestana);
-    setTimeout(() => document.getElementById(seccion)?.scrollIntoView({ behavior: 'smooth' }), 30);
+    setTimeout(() => desplazarA(document.getElementById(seccion)), 30);
   };
   const registrar = (tipo) => {
     abrirRegistro();
@@ -36,30 +36,35 @@ export function crearBusquedaUI(ctx, { ir, abrirRegistro, ingesta }) {
     ingesta.abrirSubtab?.(id);
   };
 
-  /** Acciones fijas más una de "Cuadrar saldo" por cada cuenta. */
+  /** Acciones fijas más una de "Cuadrar saldo" por cada cuenta. Cada una lleva su icono. */
   function acciones() {
+    const cuentas = ctx.datos().accounts ?? [];
     const base = [
       {
         id: 'gasto',
         titulo: 'Nuevo gasto',
+        icono: 'sumar',
         palabras: ['registrar', 'anotar', 'compra', 'pago'],
         ejecutar: () => registrar('expense'),
       },
       {
         id: 'ingreso',
         titulo: 'Nuevo ingreso',
+        icono: 'sumar',
         palabras: ['registrar', 'anotar', 'salario', 'sueldo'],
         ejecutar: () => registrar('income'),
       },
       {
         id: 'traslado',
         titulo: 'Nuevo traslado entre cuentas',
+        icono: 'traslado',
         palabras: ['transferencia', 'mover'],
         ejecutar: () => registrar('transfer'),
       },
       {
         id: 'rapido',
         titulo: 'Entrada rápida',
+        icono: 'rayo',
         palabras: ['registrar', 'una linea', 'dictar'],
         ejecutar: () => {
           ir('inicio');
@@ -68,62 +73,84 @@ export function crearBusquedaUI(ctx, { ir, abrirRegistro, ingesta }) {
       },
       {
         id: 'importar',
-        titulo: 'Importar extracto',
-        palabras: ['xlsx', 'csv', 'excel', 'banco', 'cargar'],
+        titulo: 'Importar extractos',
+        icono: 'movimientos',
+        palabras: ['xlsx', 'csv', 'excel', 'banco', 'cargar', 'alertas'],
         ejecutar: () => subtab('importar'),
       },
       {
         id: 'pendientes',
         titulo: 'Revisar pendientes',
+        icono: 'check',
         palabras: ['gmail', 'ingesta', 'bandeja', 'confirmar'],
         ejecutar: () => subtab('pendientes'),
       },
       {
         id: 'analisis',
-        titulo: 'Análisis por etiqueta',
-        palabras: ['categorias', 'reporte'],
+        titulo: 'Análisis por categoría',
+        icono: 'analisis',
+        palabras: ['categorias', 'etiquetas', 'gastos'],
         ejecutar: () => subtab('analisis'),
       },
       {
         id: 'cuadrar',
         titulo: 'Cuadrar saldo',
+        icono: 'billetera',
         palabras: ['ajustar', 'cuenta', 'conciliar'],
-        ejecutar: () => irSeccion('ahorro', 'accountsList'),
+        // Con una sola cuenta no hay nada que elegir: abre el cuadre directamente.
+        ejecutar: () =>
+          cuentas.length === 1
+            ? ctx.abrirEdicion?.('cuadre', cuentas[0].id)
+            : irSeccion('ahorro', 'accountsList'),
       },
       {
         id: 'cuentas',
         titulo: 'Ir a cuentas y metas',
+        icono: 'ahorro',
         palabras: ['bolsillos', 'ahorro', 'cdt'],
         ejecutar: () => ir('ahorro'),
       },
       {
         id: 'deudas',
         titulo: 'Ir a deudas y tarjetas',
+        icono: 'tarjeta',
         palabras: ['credito', 'amortizacion', 'cupo'],
         ejecutar: () => ir('tarjetas'),
       },
       {
         id: 'presupuesto',
         titulo: 'Presupuestos y cobros fijos',
+        icono: 'calendario',
         palabras: ['suscripciones', 'fijos'],
         ejecutar: () => irSeccion('mas', 'vistaPresupuesto'),
       },
       {
+        id: 'reportes',
+        titulo: 'Reportes mensuales',
+        icono: 'analisis',
+        palabras: ['resumen', 'informe', 'imprimir', 'pdf'],
+        ejecutar: () => irSeccion('mas', 'seccionReportes'),
+      },
+      {
         id: 'copias',
-        titulo: 'Exportar y copias de seguridad',
-        palabras: ['respaldo', 'backup', 'reportes'],
+        titulo: 'Recordatorios y copias',
+        icono: 'nube',
+        palabras: ['respaldo', 'backup', 'restaurar', 'recordatorio', 'notificaciones'],
         ejecutar: () => irSeccion('mas', 'seccionCopias'),
       },
       {
         id: 'ajustes',
-        titulo: 'Ajustes y seguridad',
-        palabras: ['pin', 'tema', 'drive'],
+        titulo: 'Ajustes',
+        icono: 'candado',
+        palabras: ['pin', 'tema', 'drive', 'seguridad', 'gmail', 'ingesta', 'reglas', 'exportar', 'csv'],
         ejecutar: () => irSeccion('mas', 'vistaAjustes'),
       },
     ];
-    const porCuenta = (ctx.datos().accounts ?? []).map((a) => ({
+    // Con una sola cuenta, la acción genérica ya abre su cuadre: no hace falta repetirla.
+    const porCuenta = (cuentas.length > 1 ? cuentas : []).map((a) => ({
       id: `cuadrar-${a.id}`,
       titulo: `Cuadrar saldo · ${a.name}`,
+      icono: 'billetera',
       palabras: ['ajustar', 'cuenta'],
       ejecutar: () => ctx.abrirEdicion?.('cuadre', a.id),
     }));
@@ -138,7 +165,7 @@ export function crearBusquedaUI(ctx, { ir, abrirRegistro, ingesta }) {
     autocomplete: 'off',
     spellcheck: 'false',
     role: 'combobox',
-    'aria-expanded': 'true',
+    'aria-expanded': 'false',
     'aria-controls': 'busquedaGlobalLista',
     'aria-autocomplete': 'list',
     'aria-label': 'Buscar movimientos y acciones',
@@ -210,8 +237,8 @@ export function crearBusquedaUI(ctx, { ir, abrirRegistro, ingesta }) {
     ]
       .filter(Boolean)
       .join(' · ');
-    const signo = t.type === 'income' ? '+' : ES_GASTO.has(t.type) ? '−' : '';
-    const clase = t.type === 'income' ? 'income' : ES_GASTO.has(t.type) ? 'expense' : 'neutral';
+    // Entra con +, sale con −; un traslado o un pago de tarjeta no es ninguno de los dos.
+    const valor = t.type === 'income' ? t.amount : ES_GASTO.has(t.type) ? -t.amount : null;
     return opcion(
       [
         h(
@@ -220,7 +247,11 @@ export function crearBusquedaUI(ctx, { ir, abrirRegistro, ingesta }) {
           h('span', { class: 'busqueda-op-titulo' }, titulo),
           h('span', { class: 'busqueda-op-sub' }, sub),
         ),
-        h('span', { class: `busqueda-op-monto ${clase}` }, signo, monto(t.amount)),
+        h(
+          'span',
+          { class: `busqueda-op-monto${valor == null ? ' neutral' : ''}` },
+          valor == null ? monto(t.amount) : montoFlujo(valor),
+        ),
       ],
       () => ctx.abrirEdicion?.('transaction', t.id),
     );
@@ -239,7 +270,15 @@ export function crearBusquedaUI(ctx, { ir, abrirRegistro, ingesta }) {
           h('div', { class: 'busqueda-grupo-titulo' }, 'Acciones'),
           r.acciones
             .slice(0, r.consulta.vacia ? 8 : 6)
-            .map((a) => opcion(h('span', { class: 'busqueda-op-titulo' }, a.titulo), a.ejecutar)),
+            .map((a) =>
+              opcion(
+                [
+                  h('span', { class: 'busqueda-op-icono' }, icono(a.icono)),
+                  h('span', { class: 'busqueda-op-titulo' }, a.titulo),
+                ],
+                a.ejecutar,
+              ),
+            ),
         ),
       );
     }
@@ -263,11 +302,12 @@ export function crearBusquedaUI(ctx, { ir, abrirRegistro, ingesta }) {
       montar(
         resumen,
         `${plural(r.total, 'resultado', 'resultados')}`,
-        m.gastos ? [' · gastos ', monto(m.gastos)] : null,
-        m.ingresos ? [' · ingresos ', monto(m.ingresos)] : null,
+        m.gastos ? [' · gastos ', montoFlujo(-m.gastos)] : null,
+        m.ingresos ? [' · ingresos ', montoFlujo(m.ingresos)] : null,
       );
     }
     montar(lista, grupos);
+    input.setAttribute('aria-expanded', String(opciones.length > 0));
     marcarActivo(0);
   }
 
@@ -286,6 +326,7 @@ export function crearBusquedaUI(ctx, { ir, abrirRegistro, ingesta }) {
   function cerrar({ devolverFoco = true } = {}) {
     if (!overlay.classList.contains('show')) return;
     overlay.classList.remove('show');
+    input.setAttribute('aria-expanded', 'false');
     if (!document.querySelector('.modal-overlay.show, #menuDrawer:not([hidden])')) {
       document.body.classList.remove('con-modal');
     }

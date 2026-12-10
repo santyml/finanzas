@@ -147,7 +147,7 @@
   font-size: var(--t-micro);
   font-weight: 600;
   line-height: 1.1;
-  transition: background-color 0.15s ease, color 0.15s ease;
+  transition: background-color var(--dur-rapida) ease, color var(--dur-rapida) ease;
 }
 .nav-btn svg {
   width: 22px;
@@ -1176,7 +1176,7 @@ div.chip-urgente {
   font-size: var(--t-small);
   font-weight: 600;
   white-space: nowrap;
-  transition: background-color 0.15s ease, color 0.15s ease;
+  transition: background-color var(--dur-rapida) ease, color var(--dur-rapida) ease;
 }
 .subtab[aria-selected='true'] {
   background: var(--surface);
@@ -1539,25 +1539,20 @@ div.chip-urgente {
 .chispa .punto {
   fill: var(--accent);
 }
-.proyeccion .fila-simple {
-  flex-wrap: wrap;
-  padding: 0;
-}
-.proyeccion b.negativo,
-.proyeccion-grafico .punto.negativo {
-  color: var(--warn);
+/* Flujo de caja a 90 días (Inicio): solo el gráfico y el aviso. */
+.flujo-caja-grafico .punto.negativo {
   fill: var(--warn);
 }
-.proyeccion-grafico {
+.flujo-caja-grafico {
   height: 72px;
 }
-.proyeccion-grafico .cero {
+.flujo-caja-grafico .cero {
   stroke: var(--border);
   stroke-width: 1;
   stroke-dasharray: 4 3;
   vector-effect: non-scaling-stroke;
 }
-.proyeccion div.chip-info {
+.flujo-caja div.chip-info {
   display: block;
   margin: 8px 0 0;
   padding: 10px 14px;
@@ -1756,10 +1751,16 @@ div.chip-urgente {
 #vistaPresupuesto > .card,
 #vistaAjustes > .card,
 #vistaPanel > .card,
-#vistaHoy > .card {
+#vistaHoy > .card,
+#vistaProximos > .card,
+#vistaPlanMetas > .card,
+#vistaLaddering > .card {
   margin-bottom: 28px;
 }
 #vistaHoy > .card:last-child,
+#vistaProximos > .card:last-child,
+#vistaPlanMetas > .card:last-child,
+#vistaLaddering > .card:last-child,
 #vistaPanel > .card:last-child,
 #vistaAjustes > .card:last-child,
 #vistaPresupuesto > .card:last-child,
@@ -1945,6 +1946,7 @@ body.discreto
     .patrimonio-neto b,
     .patrimonio-cambio,
     .proyeccion,
+    .flujo-caja .chip,
     .bar-sub,
     .historial-resumen,
     .chispa,
@@ -2119,7 +2121,7 @@ body.bloqueado > :not(#overlayPin) {
   font-size: var(--t-small);
   font-weight: 600;
   cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease;
+  transition: background-color var(--dur-rapida) ease, color var(--dur-rapida) ease;
 }
 @media (hover: hover) {
   .atajo-chip:hover {
@@ -2892,12 +2894,12 @@ body.bloqueado > :not(#overlayPin) {
     background-color: var(--surface-3);
   }
 }
-/* Patrimonio en el tiempo y plan de metas (Inicio). */
+/* Patrimonio en el tiempo (Inicio) y plan de metas (Ahorro). */
 .grafico-neto {
   display: block;
   width: 100%;
   height: auto;
-  margin: 4px 0 8px;
+  margin: var(--sp-1) 0 var(--sp-2);
 }
 .grafico-neto .eje {
   stroke: var(--border);
@@ -2929,8 +2931,8 @@ body.bloqueado > :not(#overlayPin) {
 }
 .meta-barra {
   height: 6px;
-  margin: 6px 0;
-  border-radius: 999px;
+  margin: var(--sp-2) 0;
+  border-radius: var(--radius-pill);
   background: var(--accent-dim);
   overflow: hidden;
 }
@@ -2960,10 +2962,10 @@ body.bloqueado > :not(#overlayPin) {
   .riel-buscar {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--sp-3);
     width: 100%;
     min-height: 44px;
-    padding: 8px 12px;
+    padding: var(--sp-2) var(--sp-3);
     border-radius: var(--radius-control);
     background: var(--surface);
     border: 1px solid var(--border);
@@ -2983,9 +2985,9 @@ body.bloqueado > :not(#overlayPin) {
   align-items: flex-start;
 }
 .busqueda-caja {
-  margin-top: max(12px, 8vh);
+  margin-top: max(var(--sp-3), 8vh);
   border-radius: var(--radius-hero);
-  padding: 14px;
+  padding: var(--sp-4);
   max-height: 80vh;
   display: flex;
   flex-direction: column;
@@ -2993,8 +2995,8 @@ body.bloqueado > :not(#overlayPin) {
 .busqueda-cab {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding-bottom: 10px;
+  gap: var(--sp-2);
+  padding-bottom: var(--sp-3);
   border-bottom: 1px solid var(--border);
 }
 .busqueda-cab svg {
@@ -3011,7 +3013,7 @@ body.bloqueado > :not(#overlayPin) {
   color: var(--text);
   font: inherit;
   font-size: 16px;
-  padding: 8px 2px;
+  padding: var(--sp-2) 2px;
 }
 .busqueda-input:focus {
   outline: none;
@@ -3022,19 +3024,19 @@ body.bloqueado > :not(#overlayPin) {
   color: var(--muted);
   border: 1px solid var(--border);
   border-radius: 6px;
-  padding: 1px 6px;
+  padding: 1px var(--sp-2);
 }
 .busqueda-resumen {
   font-size: 12px;
   color: var(--muted);
-  padding: 8px 2px;
+  padding: var(--sp-2) 2px;
 }
 .busqueda-lista {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 .busqueda-grupo + .busqueda-grupo {
-  margin-top: 8px;
+  margin-top: var(--sp-2);
 }
 .busqueda-grupo-titulo {
   font-size: 11px;
@@ -3042,14 +3044,14 @@ body.bloqueado > :not(#overlayPin) {
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--muted);
-  padding: 6px 4px;
+  padding: var(--sp-2) var(--sp-1);
 }
 .busqueda-op {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--sp-3);
   min-height: 44px;
-  padding: 8px 10px;
+  padding: var(--sp-2) var(--sp-3);
   border-radius: var(--radius-control);
   cursor: pointer;
 }
@@ -3093,8 +3095,8 @@ body.bloqueado > :not(#overlayPin) {
 }
 .sugerencia-presupuesto {
   flex-wrap: wrap;
-  gap: 8px;
-  padding: 6px 0;
+  gap: var(--sp-2);
+  padding: var(--sp-2) 0;
 }
 .sugerencia-presupuesto > span {
   flex: 1;
@@ -3106,7 +3108,7 @@ body.bloqueado > :not(#overlayPin) {
 .resumen-botones {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--sp-2);
 }
 .resumen-botones button {
   white-space: normal;
@@ -3118,15 +3120,15 @@ body.bloqueado > :not(#overlayPin) {
   inset: 0;
   z-index: 1000;
   overflow: auto;
-  padding: 16px;
+  padding: var(--sp-4);
   background: var(--bg);
   color: var(--text);
 }
 .resumen-acciones {
   display: flex;
-  gap: 8px;
+  gap: var(--sp-2);
   justify-content: flex-end;
-  margin: 0 auto 12px;
+  margin: 0 auto var(--sp-3);
   max-width: 720px;
 }
 .resumen-mes {
@@ -3135,24 +3137,24 @@ body.bloqueado > :not(#overlayPin) {
 }
 .resumen-mes h1 {
   font-size: 22px;
-  margin: 0 0 12px;
+  margin: 0 0 var(--sp-3);
 }
 .resumen-mes h2 {
   font-size: 16px;
-  margin: 20px 0 8px;
+  margin: var(--sp-5) 0 var(--sp-2);
 }
 .resumen-cifras {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 12px;
+  gap: var(--sp-3);
 }
 .resumen-cifra {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 10px 12px;
+  padding: var(--sp-3) var(--sp-3);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-inner);
 }
 .resumen-cifra-titulo {
   font-size: 13px;
@@ -3168,11 +3170,11 @@ body.bloqueado > :not(#overlayPin) {
 .resumen-tabla th,
 .resumen-tabla td {
   text-align: left;
-  padding: 6px 4px;
+  padding: var(--sp-2) var(--sp-1);
   border-bottom: 1px solid var(--border);
 }
 .resumen-pie {
-  margin-top: 24px;
+  margin-top: var(--sp-6);
 }
 
 @media print {
@@ -3204,10 +3206,10 @@ body.bloqueado > :not(#overlayPin) {
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 10px;
+  gap: var(--sp-3);
 }
 .alerta {
-  padding: 10px 12px;
+  padding: var(--sp-3) var(--sp-3);
   border-radius: var(--radius-inner);
   border-left: 4px solid var(--border-strong);
   background: var(--surface-2);
@@ -3224,7 +3226,7 @@ body.bloqueado > :not(#overlayPin) {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 6px 10px;
+  gap: var(--sp-2) var(--sp-3);
 }
 .alerta-severidad {
   font-size: var(--t-meta);
@@ -3238,10 +3240,10 @@ body.bloqueado > :not(#overlayPin) {
   color: var(--amber);
 }
 .alerta-texto {
-  margin: 6px 0 4px;
+  margin: var(--sp-2) 0 var(--sp-1);
 }
 .alerta-accion {
-  margin: 0 0 6px;
+  margin: 0 0 var(--sp-2);
 }
 
 /* Botones con texto largo que deben ajustarse en pantallas angostas. */
@@ -3250,4 +3252,31 @@ body.bloqueado > :not(#overlayPin) {
   max-width: 100%;
   height: auto;
   text-align: left;
+}
+
+/* Reglas aprendidas (Ajustes): lista sin viñetas; cada regla es un bloque. */
+.lista-reglas {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* Metas en Inicio: una línea con el estado y el enlace a Ahorro. */
+.metas-resumen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2) var(--sp-3);
+}
+
+/* Icono de cada acción en la búsqueda global. */
+.busqueda-op-icono {
+  display: inline-flex;
+  flex: none;
+  color: var(--muted);
+}
+.busqueda-op-icono svg {
+  width: 18px;
+  height: 18px;
 }

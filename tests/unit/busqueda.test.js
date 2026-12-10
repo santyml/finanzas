@@ -181,6 +181,48 @@ test('buscarMovimientos por monto aproximado, ordenado y con totales', () => {
   assert.equal(r.ingresos, 0);
 });
 
+test('busca por etiquetas libres, oculta descartados y no suma lo que no cuenta', () => {
+  const d = {
+    accounts: [],
+    transactions: [
+      {
+        id: 'a',
+        type: 'expense',
+        amount: 30000,
+        date: '2026-12-01',
+        comercio: 'Hotel',
+        etiquetas: ['viaje'],
+      },
+      {
+        id: 'b',
+        type: 'expense',
+        amount: 20000,
+        date: '2026-12-02',
+        comercio: 'Taxi',
+        etiquetas: ['viaje'],
+        estado: 'pendiente_revision',
+      },
+      {
+        id: 'c',
+        type: 'expense',
+        amount: 10000,
+        date: '2026-12-03',
+        comercio: 'Bus',
+        etiquetas: ['viaje'],
+        estado: 'descartado',
+      },
+    ],
+  };
+  const r = buscarMovimientos(d, interpretarConsulta('viaje', { hoy: HOY }));
+  assert.deepEqual(
+    r.items.map((t) => t.id),
+    ['b', 'a'],
+    'el descartado no aparece',
+  );
+  assert.equal(r.total, 2);
+  assert.equal(r.gastos, 30000, 'el pendiente aparece pero no suma');
+});
+
 test('buscarMovimientos por mes, cuenta y categoría combinados', () => {
   assert.deepEqual(
     buscarMovimientos(datos, interpretarConsulta('dic', { hoy: HOY })).items.map((t) => t.id),
