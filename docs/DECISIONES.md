@@ -25,3 +25,6 @@ Decisiones tomadas sin consultar porque la respuesta no era obvia. En cada una s
 19. **Pago visto en el extracto de la tarjeta.** Se une solo con un débito de la cuenta que también vino del banco. Si el débito se anotó a mano, la unión la decide el usuario en Conciliar.
 20. **Eliminar una deuda o préstamo saldado.** Si tuvo abonos, se archiva en vez de borrarse: desaparece de las listas de hoy pero sigue en el pasivo de los meses en que se debía, así el patrimonio histórico no cambia. Una deuda sin abonos (creada por error) sí se borra.
 21. **Cobrar un CDT.** No se cobra si tiene un aporte o retiro con fecha posterior al cobro. Ya cobrado, solo se le puede cambiar el nombre. Si se borra el retiro del cobro, el rendimiento también se anula; deshacer el borrado los devuelve.
+22. **Extracto de tarjeta sin tarjeta elegida.** No se importa a una cuenta: se pide la tarjeta (o crearla). Cargado a la cuenta, bajaría un saldo con compras a crédito.
+23. **Otra pestaña guardó.** La pestaña vieja deja de guardar hasta recargar, y lo avisa. Lo hecho en ella después del conflicto no se guarda.
+24. **Un cobro real y varios fijos del mismo comercio.** El cobro cubre solo el fijo de monto más parecido; los demás siguen esperándose.

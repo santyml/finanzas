@@ -292,6 +292,35 @@ La tercera ronda encontró casos de deduplicación, CDT, proyección y deudas. Q
   - Dividir una parte apunta al movimiento original.
   - El script de Gmail reconoce el Banco de Bogotá.
 
+### Cuarta ronda de auditoría
+- **Importación:**
+  - Un extracto de tarjeta exige una tarjeta de destino.
+  - Se pueden completar movimientos ya registrados sin filas nuevas.
+  - "Valor original" gana a "Valor cuota".
+  - Un traslado a un bolsillo que no existe queda pendiente.
+  - Varios CSV propios conservan el destino de cada fila.
+  - Las fechas de Excel con hora no se redondean.
+- **Correos y conciliación:**
+  - La regla de cuenta única no aplica si la cuenta es de otro banco.
+  - Una alerta pegada sin fecha otro día es otra compra.
+  - El abono a deuda (capital + interés, `pagoId`) se reconoce en el débito del extracto.
+  - Conciliar descarta también las partes confirmadas del correo dividido.
+  - El pago de tarjeta toma la cuenta del débito.
+  - Restaurar trae el plan de cuotas al unir con la copia.
+- **Fijos:**
+  - Un cobro real cubre un solo fijo.
+  - Las partes de un fijo dividido no se esconden entre sí.
+  - Confirmar en lote no cuenta a la vez el fijo y su cobro real.
+- **Registro rápido:**
+  - Los últimos 4 dígitos eligen la cuenta.
+  - "Un millón doscientos mil" se lee completo.
+  - Las cuotas sin tarjetas piden agregar la tarjeta.
+- **Préstamos y guardado:**
+  - Cancelar la edición rehace el formulario.
+  - Un préstamo con cuotas pagadas se bloquea o se archiva como las otras deudas.
+  - Un conflicto entre pestañas bloquea la pestaña vieja y todo error de guardado se muestra.
+  - Al volver a la app se ven los fijos nuevos.
+
 ### Validación con extractos reales
 La importación se probó en local con los extractos reales del usuario. Esos archivos y lo que se deriva de ellos no están en el repositorio ni en `tests/fixtures`. Resultados:
 - Cada archivo se lee sin errores, con el banco detectado y las fechas dentro del periodo.

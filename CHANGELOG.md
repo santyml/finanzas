@@ -61,6 +61,13 @@ Las funciones nuevas de la v8.1 (ver `docs/ESTADO_v8.1.md`) y una sola fuente pa
   - Compromisos de deudas sin pasar del saldo.
   - Deudas saldadas archivadas.
   - Restaurar sin duplicar contra el extracto.
+- **Cuarta ronda de auditoría:**
+  - Extractos de tarjeta solo a tarjetas.
+  - Abonos a deuda reconocidos en el extracto.
+  - Fijos uno a uno con su cobro.
+  - Préstamos archivados.
+  - Conflicto entre pestañas visible.
+  - Dictado de montos compuestos.
 - Decisiones de producto en `docs/DECISIONES.md`.
 
 ### Inicio responde "¿cuánto puedo gastar hoy?"
