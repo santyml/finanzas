@@ -23,7 +23,8 @@ import { normalizarComercio } from './categorias.js';
 import { diaEfectivoDelMes, estadoFijoEnMes, cobrosDelFijo } from './fijos.js';
 import { liquidez } from './salud.js';
 import { pagosEsperadosTarjeta } from './tarjetas.js';
-import { vencimientoCdt, deudasDelUsuario } from './deudas.js';
+import { deudasDelUsuario } from './deudas.js';
+import { valorAlVencimientoCdt } from './patrimonio.js';
 
 const MESES_LARGOS = [
   'enero',
@@ -391,8 +392,8 @@ export function eventosProyeccion(datos, hoy, fin) {
 
   // CDT que vencen: el capital y los rendimientos netos vuelven a la caja.
   for (const inv of datos.investments || []) {
-    if (!inv.startDate) continue;
-    const v = vencimientoCdt(inv);
+    if (!inv.startDate || inv.cobrado) continue;
+    const v = valorAlVencimientoCdt(datos, inv);
     agregar({
       fecha: v.fecha,
       tipo: 'cdt',

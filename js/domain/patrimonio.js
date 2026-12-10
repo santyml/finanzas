@@ -11,6 +11,7 @@ import { aEntero, sumar, formatear } from './money.js';
 import { sumarMeses, diaDelMes, plural } from './fechas.js';
 import { cuenta } from './movimientos.js';
 import { patrimonio, saldoRecurso, datosAlCorte } from './presupuesto.js';
+import { vencimientoCdt } from './deudas.js';
 
 const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 
@@ -243,4 +244,69 @@ export function textoPlan(p) {
       ? `La fecha ya pasó; faltan ${formatear(p.restante)}.`
       : `Necesitas ${formatear(p.aporteNecesario)}/mes durante ${plural(p.mesesRestantes, 'mes', 'meses')} (contando este).`;
   return `${necesario} ${ritmo}`;
+}
+
+/**
+ * Lo que devuelve un CDT al vencer: el neto de su capital (rendimiento menos retención) más los
+ * aportes adicionales, a valor nominal. Es la cifra única de Ahorro, Próximos pagos y el flujo.
+ * @returns {{fecha:string, neto:number, capital:number, aportes:number, rendimiento:number, retencion:number}}
+ */
+export function valorAlVencimientoCdt(datos, inv) {
+  const v = vencimientoCdt(inv);
+  const aportes = inv.cobrado ? 0 : saldoRecurso(datos.transactions || [], 'investment', inv.id);
+  return {
+    fecha: v.fecha,
+    neto: v.neto + aportes,
+    capital: aEntero(inv.amount),
+    aportes,
+    rendimiento: v.rendimiento,
+    retencion: v.retencion,
+  };
+}
+
+/**
+ * Cobra un CDT vencido en una cuenta: sale del CDT su capital más los aportes (traslado al
+ * patrimonio líquido, no es ingreso) y entra el rendimiento neto como ingreso del mes. El CDT queda
+ * en cero y marcado `cobrado`. Muta `datos`. @returns {object[]} movimientos creados
+ */
+export function cobrarCdt(datos, inv, { accountId, fecha, nuevoId }) {
+  if (inv.cobrado) throw new Error('Este CDT ya se cobró');
+  if (!(datos.accounts || []).some((a) => a.id === accountId))
+    throw new Error('Elige la cuenta donde entra el dinero');
+  const v = valorAlVencimientoCdt(datos, inv);
+  const sale = v.capital + v.aportes;
+  const rendimientoNeto = v.neto - sale;
+  const tr = nuevoId();
+  const base = {
+    date: fecha,
+    estado: 'confirmado',
+    origen: 'manual',
+    fuentes: [],
+    note: `Cobro CDT ${inv.entity ?? ''}`.trim(),
+  };
+  const movs = [
+    {
+      ...base,
+      id: nuevoId(),
+      type: 'withdraw_out',
+      amount: sale,
+      targetType: 'investment',
+      targetId: inv.id,
+      transferencia_id: tr,
+    },
+    { ...base, id: nuevoId(), type: 'withdraw_in', amount: sale, accountId, transferencia_id: tr },
+  ];
+  if (rendimientoNeto > 0)
+    movs.push({
+      ...base,
+      id: nuevoId(),
+      type: 'income',
+      amount: rendimientoNeto,
+      accountId,
+      category: 'Rendimientos',
+      comercio: `Rendimientos CDT ${inv.entity ?? ''}`.trim(),
+    });
+  datos.transactions.push(...movs);
+  inv.cobrado = fecha;
+  return movs;
 }

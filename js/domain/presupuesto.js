@@ -88,7 +88,9 @@ export function saldoAntesDeEliminar(datos, tipo, id) {
     const g = (datos.goals || []).find((x) => x.id === id);
     return tx + sumar((g?.contributions || []).map((c) => aEntero(c.amount)));
   }
-  return tx;
+  // Un CDT cobrado ya devolvió su capital (que es declarado, no un movimiento): queda en cero.
+  const inv = (datos.investments || []).find((x) => x.id === id);
+  return inv?.cobrado ? tx + aEntero(inv.amount) : tx;
 }
 
 /**

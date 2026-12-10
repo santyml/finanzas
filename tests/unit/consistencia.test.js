@@ -487,3 +487,37 @@ test('ingreso fijo "Salario" y la nómina detectada se proyectan una sola vez', 
     ['2026-12-30', '2027-01-30'],
   );
 });
+
+test('cobrar un CDT vencido: patrimonio sube solo el rendimiento neto y el CDT queda en cero', async () => {
+  const { cobrarCdt, valorAlVencimientoCdt } = await import('../../js/domain/patrimonio.js');
+  const { saldoAntesDeEliminar } = await import('../../js/domain/presupuesto.js');
+  const inv = {
+    id: 'i',
+    entity: 'Banco X',
+    amount: 10000000,
+    rate: 12,
+    startDate: '2025-12-01',
+    termMonths: 12,
+  };
+  const datos = {
+    accounts: [{ id: 'a', name: 'Banco', startBalance: 0 }],
+    transactions: [],
+    tarjetas: [],
+    deudas: [],
+    pockets: [],
+    goals: [],
+    investments: [inv],
+  };
+  const v = valorAlVencimientoCdt(datos, inv);
+  const antes = patrimonio(datos, { corte: '2026-12-10' }).neto;
+  let n = 0;
+  cobrarCdt(datos, inv, { accountId: 'a', fecha: '2026-12-10', nuevoId: () => `x${++n}` });
+  const despues = patrimonio(datos, { corte: '2026-12-10' });
+  assert.equal(despues.neto - antes, v.neto - inv.amount);
+  assert.equal(saldoAntesDeEliminar(datos, 'investment', 'i'), 0);
+  assert.equal(
+    eventosProyeccion(datos, '2026-12-10', '2027-03-31').some((e) => e.tipo === 'cdt'),
+    false,
+  );
+  assert.equal(estadisticasMes(datos.transactions, '2026-12').income, v.neto - inv.amount);
+});

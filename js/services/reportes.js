@@ -31,7 +31,7 @@ export function agregados(datos, mes, { hoy } = {}) {
     deudaTarjetas: p.desglose.tarjetas,
     otrasDeudas: p.desglose.otrasDeudas,
     metasActivas: datos.goals.length,
-    cdtActivos: datos.investments.length,
+    cdtActivos: datos.investments.filter((i) => !i.cobrado).length,
   };
 }
 

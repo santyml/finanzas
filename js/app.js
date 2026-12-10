@@ -6,7 +6,7 @@ import { aEntero, formatear, formatearConSigno, sumar } from './domain/money.js'
 import { CATEGORIAS_GASTO, CATEGORIAS_INGRESO } from './domain/categorias.js';
 import { saldoCuenta, estadisticasMes, cuenta as esVigente, textoTasaAhorro, movimientosHasta, TIPOS_GASTO } from './domain/movimientos.js';
 import { patrimonio, saldoRecurso, saldoAntesDeEliminar } from './domain/presupuesto.js';
-import { saldoMeta, planesMetas, textoPlan } from './domain/patrimonio.js';
+import { saldoMeta, planesMetas, textoPlan, valorAlVencimientoCdt, cobrarCdt } from './domain/patrimonio.js';
 import { proyeccionCdt } from './domain/deudas.js';
 import { diaBogota, plural } from './domain/fechas.js';
 import { sincronizarCiclos } from './domain/tarjetas.js';
@@ -1372,8 +1372,9 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     // valor nominal, sin capitalizar por separado — simplificación razonable
     // para un seguimiento personal.
     // Lo que llega a la cuenta es el neto: el banco retiene el 4 % del rendimiento.
-    const cdt = proyeccionCdt({ monto: inv.amount, tasaEA: inv.rate, dias: totalDays });
-    const projected = cdt.neto + investmentExtra(inv);
+    // La misma cifra de Próximos pagos y el flujo de caja (valorAlVencimientoCdt).
+    const cdt = valorAlVencimientoCdt(data, inv);
+    const projected = cdt.neto;
     const daysLeft = Math.ceil((maturity - new Date(hoyKey()+'T00:00:00'))/86400000);
     return { maturityKey: toKey(maturity), projected, daysLeft, rendimiento: cdt.rendimiento, retencion: cdt.retencion };
   }
@@ -1388,8 +1389,11 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
       const { maturityKey, projected, daysLeft, rendimiento, retencion } = investmentMaturity(inv);
       const matured = daysLeft <= 0;
       const soon = !matured && daysLeft<=7;
-      const statusCls = matured ? 'matured' : (soon ? 'soon' : 'active');
-      const statusTxt = matured ? 'Vencido' : (soon ? 'Vence pronto' : 'Activo');
+      const statusCls = inv.cobrado ? 'matured' : matured ? 'matured' : (soon ? 'soon' : 'active');
+      const statusTxt = inv.cobrado ? `Cobrado el ${inv.cobrado}` : matured ? 'Vencido' : (soon ? 'Vence pronto' : 'Activo');
+      const cobrar = matured && !inv.cobrado && data.accounts.length
+        ? `<div class="mini-transfer-row" data-inv-cobrar="${escapeAttr(inv.id)}"><select class="mini-acc-select" aria-label="Cuenta donde entra el dinero">${accountTransferOptions()}</select><button class="btn-accent inv-cobrar-btn">Cobrar ${formatCOP(projected)}</button></div>`
+        : '';
       const maturityFmt = fromKey(maturityKey).toLocaleDateString('es-CO', {day:'numeric', month:'short', year:'numeric'});
       const extra = investmentExtra(inv);
       return `<div class="inv-card" data-inv="${escapeAttr(inv.id)}">
@@ -1404,7 +1408,8 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
           <div>Retención (4 %)<b>−${formatCOP(retencion)}</b></div>
           <div class="celda-ancha destacado">Recibirás al vencimiento (neto)<b>${formatCOP(projected)}</b></div>
         </div>
-        ${data.accounts.length===0 ? '<div class="mini-hint">Crea una cuenta para poder aportar o retirar de este CDT.</div>' : `
+        ${cobrar}
+        ${inv.cobrado ? '' : data.accounts.length===0 ? '<div class="mini-hint">Crea una cuenta para poder aportar o retirar de este CDT.</div>' : `
         <details class="detalle"><summary>Aportar o retirar</summary>
         <div class="mini-transfer-row" data-inv-transfer="${escapeAttr(inv.id)}">
           <select class="mini-acc-select" aria-label="Cuenta de origen o destino">${accountTransferOptions()}</select>
@@ -1419,6 +1424,14 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
       const id = card.dataset.inv;
       card.querySelector('.inv-edit-btn').addEventListener('click', ()=>{
         openEditModal('investment', id);
+      });
+      const filaCobro = card.querySelector('[data-inv-cobrar]');
+      filaCobro?.querySelector('.inv-cobrar-btn').addEventListener('click', async ()=>{
+        const inv = data.investments.find(i=>i.id===id); if(!inv) return;
+        try{
+          cobrarCdt(data, inv, { accountId: filaCobro.querySelector('.mini-acc-select').value, fecha: hoyKey(), nuevoId: ()=>uid('t') });
+        }catch(err){ showToast(err.message); return; }
+        await saveData(); showToast('CDT cobrado: el capital volvió a tu cuenta y el rendimiento quedó como ingreso'); renderAll();
       });
       const row = card.querySelector('[data-inv-transfer]');
       if(row){
