@@ -816,3 +816,10 @@ test('amortización: un abono que salda el préstamo deja la cuota en cero', asy
   assert.equal(r.reducirPlazo.cuotaNueva, 0);
   assert.equal(r.reducirCuota.cuotaNueva, 0);
 });
+
+test('extracto: corte y límite propuestos son del mismo ciclo', async () => {
+  const { cortePorPagar } = await import('../../js/domain/tarjetas.js');
+  const r = cortePorPagar({ diaCorte: 15, diaLimitePago: 12 }, '2026-12-10');
+  assert.deepEqual(r, { corte: '2026-11-15', limitePago: '2026-12-12' });
+  assert.ok(r.limitePago >= r.corte);
+});

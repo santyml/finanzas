@@ -22,6 +22,7 @@ import {
   cupoDisponible,
   utilizacion,
   proximasFechas,
+  cortePorPagar,
   limiteDePago,
   alertasTarjeta,
   estadoDiferida,
@@ -240,8 +241,10 @@ export function crearTarjetasUI(ctx) {
   }
 
   function formExtracto(t) {
-    const fechaCorte = h('input', { type: 'date', value: proximasFechas(t).corte });
-    const limite = h('input', { type: 'date', value: proximasFechas(t).limitePago });
+    // El corte y el límite del mismo extracto (el que se paga en el próximo límite).
+    const porPagar = cortePorPagar(t);
+    const fechaCorte = h('input', { type: 'date', value: porPagar.corte });
+    const limite = h('input', { type: 'date', value: porPagar.limitePago });
     const total = entradaMonto({ placeholder: 'Pago total' });
     const minimo = entradaMonto({ placeholder: 'Pago mínimo' });
     const interes = entradaMonto({ placeholder: 'Intereses cobrados' });
