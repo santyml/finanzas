@@ -105,6 +105,8 @@ export function compararEstrategias(deudas, presupuesto, mesInicio) {
 /**
  * Compromisos por mes: cuotas diferidas y fijos por mes frente a un ingreso esperado. Las cuotas
  * que faltan parten de las ya facturadas (`cuotasCausadas`); sin ese dato, de `cuotasPagadas`.
+ * Una diferida con `desfase` (meses hasta que vence su próxima cuota) no paga antes; un recurrente
+ * con `meses` solo cuenta esos meses (una deuda, hasta saldarse).
  * @returns {Array<{mes:string, ingresos:number, cuotas:number, recurrentes:number, neto:number}>}
  */
 export function flujoCaja({
@@ -115,17 +117,21 @@ export function flujoCaja({
   diferidas = [],
   primerMes = null,
 }) {
-  const totalRecurrentes = sumar(recurrentes.map((r) => r.monto));
   const salida = [];
   for (let k = 0; k < meses; k++) {
     let cuotas = 0;
     for (const c of diferidas) {
       const { tabla } = amortizacion(c.montoOriginal, c.nCuotas, c.tasaEA);
-      const fila = tabla[(c.cuotasCausadas ?? c.cuotasPagadas ?? 0) + k];
+      const desfase = Math.max(0, Number(c.desfase) || 0);
+      if (k < desfase) continue;
+      const fila = tabla[(c.cuotasCausadas ?? c.cuotasPagadas ?? 0) + k - desfase];
       if (fila) cuotas += fila.cuota;
     }
     // El mes en curso usa lo que ya se sabe de él (ingreso esperado, fijos cobrados y por venir).
     const ingresos = aEntero(k === 0 && primerMes ? primerMes.ingresos : ingresoMensual);
+    const totalRecurrentes = sumar(
+      recurrentes.filter((r) => r.meses == null || k < r.meses).map((r) => r.monto),
+    );
     const fijos = k === 0 && primerMes ? aEntero(primerMes.recurrentes) : totalRecurrentes;
     salida.push({
       mes: sumarMeses(mesInicio, k),
@@ -313,7 +319,7 @@ export function vencimientoCdt(inv) {
  * registrados) y los préstamos de Amortización (bajan con "+1 cuota"). Es la única lista que usan
  * patrimonio, carga de deuda, simulador, flujo de caja, Próximos pagos y compromisos por mes.
  * @returns {Array<{id:string, nombre:string, origen:'deuda'|'prestamo', saldo:number, cuota:number,
- *   tasaEA:number, diaPago:number|null, cuotasRestantes:number|null, pagadaEn:(mes:string)=>boolean}>}
+ *   tasaEA:number, diaPago:number|null, cuotasRestantes:number|null, pagadoEn:(mes:string)=>number}>}
  */
 export function deudasDelUsuario(datos) {
   const tx = datos.transactions || [];
@@ -326,10 +332,18 @@ export function deudasDelUsuario(datos) {
     tasaEA: Number(d.tasaEA) || 0,
     diaPago: Number(d.diaPago) || null,
     cuotasRestantes: null,
-    pagadaEn: (mes) =>
-      tx.some(
-        (t) =>
-          t.type === 'pago_deuda' && t.deudaId === d.id && cuenta(t) && String(t.date).slice(0, 7) === mes,
+    // Lo abonado en el mes (capital e intereses): un abono parcial no cubre toda la cuota.
+    pagadoEn: (mes) =>
+      sumar(
+        tx
+          .filter(
+            (t) =>
+              ['pago_deuda', 'interes'].includes(t.type) &&
+              t.deudaId === d.id &&
+              cuenta(t) &&
+              String(t.date).slice(0, 7) === mes,
+          )
+          .map((t) => t.amount),
       ),
   }));
   const prestamos = (datos.prestamos || []).map((p) => {
@@ -343,7 +357,7 @@ export function deudasDelUsuario(datos) {
       tasaEA: Number(tasaMvAEa(Number(p.tasaMV) || 0).toFixed(2)),
       diaPago: Number(p.diaPago) || null,
       cuotasRestantes: e.cuotasRestantes,
-      pagadaEn: (mes) => p.ultimaCuotaMes === mes,
+      pagadoEn: (mes) => (p.ultimaCuotaMes === mes ? e.cuotaMensual : 0),
     };
   });
   return [...otras, ...prestamos];

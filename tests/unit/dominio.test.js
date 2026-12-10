@@ -718,7 +718,14 @@ test('extracto de tarjeta guardado dos veces: un solo ciclo y un solo interés; 
 
 test('extracto: un pago futuro no lo cubre todavía y un abono parcial baja lo que falta del mínimo', async () => {
   const { sincronizarCiclos, pagoEsperadoCiclo } = await import('../../js/domain/tarjetas.js');
-  const tarjeta = { id: 'c', alias: 'Visa', diaCorte: 25, diaLimitePago: 11, tasaEA: 30, saldoInicial: 900000 };
+  const tarjeta = {
+    id: 'c',
+    alias: 'Visa',
+    diaCorte: 25,
+    diaLimitePago: 11,
+    tasaEA: 30,
+    saldoInicial: 900000,
+  };
   const ciclo = {
     id: 'ci',
     tarjetaId: 'c',
@@ -762,4 +769,22 @@ test('extracto: un pago futuro no lo cubre todavía y un abono parcial baja lo q
   const e = pagoEsperadoCiclo(tarjeta, datos, '2026-12-10');
   assert.equal(e.fuente, 'extracto');
   assert.equal(e.monto, 60000);
+});
+
+test('compromisos por mes: una deuda casi saldada no se repite y una cuota que vence el mes siguiente no cae en este', async () => {
+  const { flujoCaja } = await import('../../js/domain/deudas.js');
+  const filas = flujoCaja({
+    mesInicio: '2027-01',
+    meses: 3,
+    recurrentes: [{ monto: 50000, meses: 2 }],
+    diferidas: [{ montoOriginal: 120000, nCuotas: 2, tasaEA: 0, cuotasCausadas: 0, desfase: 1 }],
+  });
+  assert.deepEqual(
+    filas.map((f) => f.recurrentes),
+    [50000, 50000, 0],
+  );
+  assert.deepEqual(
+    filas.map((f) => f.cuotas),
+    [0, 60000, 60000],
+  );
 });

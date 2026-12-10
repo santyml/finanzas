@@ -374,9 +374,11 @@ export function eventosProyeccion(datos, hoy, fin) {
     if (!(cuota > 0)) continue;
     for (const mes of meses) {
       if (pendiente <= 0 || restantes <= 0) break;
-      if (mes === mesActual && d.pagadaEn(mes)) continue;
+      // Este mes solo falta lo que no se ha abonado de la cuota.
+      const falta = mes === mesActual ? Math.max(0, cuota - d.pagadoEn(mes)) : cuota;
+      if (falta <= 0) continue;
       restantes--;
-      const pago = d.origen === 'prestamo' ? cuota : Math.min(cuota, pendiente);
+      const pago = d.origen === 'prestamo' ? falta : Math.min(falta, pendiente);
       agregar({
         fecha: diaDelMes(mes, Number(d.diaPago) || 31),
         tipo: 'deuda',

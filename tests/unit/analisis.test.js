@@ -202,7 +202,7 @@ test('compromisos: el extracto fija el mínimo, y lo ya pagado o cobrado desapar
     deudas: [{ id: 'de1', nombre: 'Libranza', saldo: 4000000, tasaEA: 18, pagoMinimo: 250000 }],
   });
   d.mov({ type: 'expense', amount: 1000000, date: '2026-11-05', comercio: 'ARRIENDO', category: 'Vivienda' });
-  d.mov({ type: 'pago_deuda', amount: 200000, date: '2026-11-06', deudaId: 'de1' });
+  d.mov({ type: 'pago_deuda', amount: 250000, date: '2026-11-06', deudaId: 'de1' });
   let r = proximosCompromisos(d, '2026-11-20');
   assert.deepEqual(
     r.map((x) => [x.tipo, x.fecha, x.monto]),
@@ -213,6 +213,13 @@ test('compromisos: el extracto fija el mínimo, y lo ya pagado o cobrado desapar
     ],
   );
   assert.equal(r[0].detalle, 'pago mínimo del extracto');
+  // Un abono parcial deja pendiente el resto de la cuota del mes.
+  d.transactions.at(-1).amount = 200000;
+  assert.deepEqual(
+    proximosCompromisos(d, '2026-11-20').find((x) => x.tipo === 'deuda')?.monto,
+    50000,
+  );
+  d.transactions.at(-1).amount = 250000;
   d.ciclos[0].pagado = true;
   r = proximosCompromisos(d, '2026-11-20');
   assert.deepEqual(
