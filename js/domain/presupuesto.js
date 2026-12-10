@@ -59,30 +59,57 @@ export function detectarRecurrentes(transacciones, mesActual) {
   return salida.sort((a, b) => b.monto - a.monto);
 }
 
-/** Saldo de un recurso (bolsillo, meta, CDT) a partir de sus abonos y retiros. */
+/**
+ * Saldo de un recurso (bolsillo, meta, CDT) a partir de sus abonos y retiros. Un abono pendiente de
+ * revisión o descartado no cuenta, igual que en los saldos de cuentas.
+ */
 export function saldoRecurso(transacciones, tipo, id) {
   return transacciones.reduce((s, t) => {
-    if (t.targetType !== tipo || t.targetId !== id) return s;
+    if (t.targetType !== tipo || t.targetId !== id || !cuenta(t)) return s;
     if (t.type === 'transfer_in') return s + aEntero(t.amount);
     if (t.type === 'withdraw_out') return s - aEntero(t.amount);
     return s;
   }, 0);
 }
 
-/** Activos, pasivos y patrimonio neto. */
-export function patrimonio(datos) {
+/**
+ * Los datos tal como estaban al cierre del día `corte` (`AAAA-MM-DD`): solo los movimientos hasta
+ * ese día, los CDT abiertos hasta entonces y los abonos "legacy" de metas con fecha hasta ese día.
+ * Es el único recorte que usan el patrimonio actual y su serie mensual, para que coincidan.
+ */
+export function datosAlCorte(datos, corte) {
+  const hasta = String(corte);
+  return {
+    ...datos,
+    transactions: datos.transactions.filter((t) => String(t.date) <= hasta),
+    investments: (datos.investments || []).filter((i) => !i.startDate || String(i.startDate) <= hasta),
+    goals: (datos.goals || []).map((g) => ({
+      ...g,
+      contributions: (g.contributions || []).filter((c) => !c.date || String(c.date) <= hasta),
+    })),
+  };
+}
+
+/**
+ * Activos, pasivos y patrimonio neto. Con `corte` (`AAAA-MM-DD`, normalmente hoy) se ignora lo que
+ * tenga fecha posterior: un movimiento programado a futuro todavía no es patrimonio.
+ * @param {object} datos
+ * @param {{corte?:string}} [opciones]
+ */
+export function patrimonio(datos, { corte } = {}) {
+  if (corte) datos = datosAlCorte(datos, corte);
   const tx = datos.transactions;
   const cuentas = sumar(datos.accounts.map((a) => saldoCuenta(a, tx)));
   const bolsillos = sumar(
-    datos.pockets.map((p) => aEntero(p.startBalance) + saldoRecurso(tx, 'pocket', p.id)),
+    (datos.pockets || []).map((p) => aEntero(p.startBalance) + saldoRecurso(tx, 'pocket', p.id)),
   );
   const metas = sumar(
-    datos.goals.map(
+    (datos.goals || []).map(
       (g) => sumar((g.contributions || []).map((c) => c.amount)) + saldoRecurso(tx, 'goal', g.id),
     ),
   );
   const inversiones = sumar(
-    datos.investments.map((i) => aEntero(i.amount) + saldoRecurso(tx, 'investment', i.id)),
+    (datos.investments || []).map((i) => aEntero(i.amount) + saldoRecurso(tx, 'investment', i.id)),
   );
   const tarjetas = sumar(
     (datos.tarjetas || []).filter((t) => t.estado !== 'cerrada').map((t) => Math.max(0, saldoTarjeta(t, tx))),
@@ -238,7 +265,8 @@ export function regla503020(transacciones, mes, clasificacion = CLASIFICACION_50
     grupos: [
       grupo('necesidades', 'Necesidades', 50, montos.necesidades),
       grupo('deseos', 'Deseos', 30, montos.deseos),
-      grupo('ahorro', 'Ahorro', 20, ahorro),
+      // No es la tasa de ahorro del mes: aquí lo enviado a "Pensión y ahorro" cuenta como ahorro.
+      grupo('ahorro', 'Ahorro e inversión (50/30/20)', 20, ahorro),
     ],
   };
 }

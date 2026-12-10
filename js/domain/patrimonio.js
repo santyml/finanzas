@@ -7,10 +7,17 @@
  * primer mes con datos (no guardamos cuándo se crearon). Los CDT cuentan desde su `startDate`.
  */
 
-import { aEntero, sumar } from './money.js';
-import { sumarMeses, diaDelMes } from './fechas.js';
+import { aEntero, sumar, formatear } from './money.js';
+import { sumarMeses, diaDelMes, plural } from './fechas.js';
 import { cuenta } from './movimientos.js';
 import { patrimonio, saldoRecurso } from './presupuesto.js';
+
+const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
+/** `2026-03` → `mar 26`. */
+export function etiquetaMes(mes) {
+  return `${MESES_CORTOS[Number(mes.slice(5, 7)) - 1]} ${mes.slice(2, 4)}`;
+}
 
 const MES_VALIDO = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -27,13 +34,15 @@ export function mesesEntre(a, b) {
 
 /**
  * Patrimonio neto al cierre de cada mes, desde el primer mes con movimientos hasta `mesActual`
- * (el actual, a la fecha), con la variación frente al mes anterior.
+ * (el actual, a la fecha), con la variación frente al mes anterior. Es la única serie histórica de
+ * la app: la tarjeta de Patrimonio toma de aquí su variación y su último punto.
  * @param {object} datos
  * @param {string} mesActual `AAAA-MM`
- * @param {{maxMeses?:number}} [opciones] limita la serie a los últimos `maxMeses` meses
+ * @param {{maxMeses?:number, hoy?:string}} [opciones] `maxMeses` limita la serie a los últimos
+ *   meses; con `hoy` (`AAAA-MM-DD`) el mes actual se corta en ese día, como `patrimonio(datos, {corte: hoy})`.
  * @returns {Array<{mes:string, neto:number, activos:number, pasivos:number, variacion:number|null, variacionPct:number|null}>}
  */
-export function serieNetoMensual(datos, mesActual, { maxMeses = 24 } = {}) {
+export function serieNetoMensual(datos, mesActual, { maxMeses = 24, hoy } = {}) {
   const meses = datos.transactions.map((t) => String(t.date).slice(0, 7)).filter((m) => MES_VALIDO.test(m));
   if (!meses.length) return [];
   let primero = meses.reduce((a, b) => (a < b ? a : b));
@@ -43,16 +52,9 @@ export function serieNetoMensual(datos, mesActual, { maxMeses = 24 } = {}) {
   const salida = [];
   let previo = null;
   for (let mes = primero; mes <= mesActual; mes = sumarMeses(mes, 1)) {
-    const corte = diaDelMes(mes, 31);
-    const p = patrimonio({
-      ...datos,
-      transactions: datos.transactions.filter((t) => String(t.date) <= corte),
-      investments: (datos.investments || []).filter((i) => !i.startDate || i.startDate <= corte),
-      goals: (datos.goals || []).map((g) => ({
-        ...g,
-        contributions: (g.contributions || []).filter((c) => !c.date || String(c.date) <= corte),
-      })),
-    });
+    const finMes = diaDelMes(mes, 31);
+    const corte = hoy && hoy < finMes ? hoy : finMes;
+    const p = patrimonio(datos, { corte });
     const variacion = previo ? p.neto - previo.neto : null;
     const variacionPct =
       previo && previo.neto !== 0 ? Math.round((variacion / Math.abs(previo.neto)) * 1000) / 10 : null;
@@ -60,6 +62,24 @@ export function serieNetoMensual(datos, mesActual, { maxMeses = 24 } = {}) {
     salida.push(previo);
   }
   return salida;
+}
+
+/**
+ * Lo que muestra la tarjeta de Patrimonio: el patrimonio a hoy (con su desglose) y la variación
+ * tomada de la serie (último punto − penúltimo), de modo que coincide con el gráfico de evolución.
+ * @param {string} hoy `AAAA-MM-DD`
+ * @returns {{actual:object, serie:Array<object>, variacion:number|null, mesPrevio:string|null}}
+ */
+export function resumenPatrimonio(datos, hoy, { maxMeses = 12 } = {}) {
+  const actual = patrimonio(datos, { corte: hoy });
+  const serie = serieNetoMensual(datos, hoy.slice(0, 7), { maxMeses, hoy });
+  const n = serie.length;
+  return {
+    actual,
+    serie,
+    variacion: n >= 2 ? serie[n - 1].neto - serie[n - 2].neto : null,
+    mesPrevio: n >= 2 ? serie[n - 2].mes : null,
+  };
 }
 
 /** Resumen de la serie: cambio total, mejor y peor mes. */
@@ -196,4 +216,23 @@ export function planesMetas(datos, hoy, meses = 3) {
       ...planMeta(meta, { actual, ritmo, hoy }),
     };
   });
+}
+
+/**
+ * Texto del plan de una meta (resultado de `planesMetas`). Es el mismo en Inicio y en Ahorro.
+ * @param {{estado:string, ritmo:number, fechaEstimada:string|null, mesesRestantes:number|null,
+ *   restante:number, aporteNecesario:number|null}} p
+ */
+export function textoPlan(p) {
+  if (p.estado === 'alcanzada') return 'Ya tienes lo que necesitas para esta meta.';
+  const ritmo =
+    p.ritmo > 0
+      ? `Al ritmo de los últimos 3 meses (${formatear(p.ritmo)}/mes) llegas en ${etiquetaMes(p.fechaEstimada)}.`
+      : 'En los últimos 3 meses no le has abonado: a este ritmo no llegas.';
+  if (p.estado === 'sin_fecha') return `${ritmo} Ponle fecha objetivo para saber cuánto aportar al mes.`;
+  const necesario =
+    p.mesesRestantes === 0
+      ? `La fecha ya pasó; faltan ${formatear(p.restante)}.`
+      : `Necesitas ${formatear(p.aporteNecesario)}/mes durante ${plural(p.mesesRestantes, 'mes', 'meses')} (contando este).`;
+  return `${necesario} ${ritmo}`;
 }

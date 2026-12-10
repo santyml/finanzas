@@ -13,7 +13,7 @@
 
 import { aEntero, formatear } from './money.js';
 import { sumarMeses, ultimoDiaMes, diasEntre, sumarDias } from './fechas.js';
-import { cuenta, TIPOS_GASTO } from './movimientos.js';
+import { cuenta, estadisticasMes, promedioCategoria, TIPOS_GASTO } from './movimientos.js';
 import { normalizarComercio } from './categorias.js';
 import { detectarRecurrentes } from './presupuesto.js';
 
@@ -213,7 +213,8 @@ export function subidasSuscripcion(
 
 /**
  * Categorías que, al ritmo actual, van a cerrar el mes por encima de su promedio mensual.
- * El promedio es el de los meses con gasto entre los `meses` anteriores (se exigen `minMeses`).
+ * El promedio es `promedioCategoria` (el mismo de Análisis: últimos `meses` meses cerrados con datos;
+ * se exigen `minMeses`) y el gasto del mes, el de `estadisticasMes`, igual que en Análisis.
  * La proyección separa los cobros recurrentes (ya llegaron, no se repiten) del gasto variable,
  * que se extiende al resto del mes con el ritmo diario. Antes del día `diaMinimo` no se alerta,
  * salvo que la categoría ya haya superado su promedio.
@@ -222,37 +223,27 @@ export function subidasSuscripcion(
 export function ritmoCategorias(
   transacciones,
   hoy,
-  { meses = 6, minMeses = 3, margen = 0.15, diaMinimo = 7, montoMinimo = 50000 } = {},
+  { meses = 3, minMeses = 3, margen = 0.15, diaMinimo = 7, montoMinimo = 50000 } = {},
 ) {
   const mes = hoy.slice(0, 7);
   const dia = Number(hoy.slice(8, 10));
   const diasMes = ultimoDiaMes(mes);
-  const desde = sumarMeses(mes, -meses);
   const recurrentes = new Set(detectarRecurrentes(transacciones, mes).map((r) => r.comercio));
-  const historia = new Map();
-  const actual = new Map();
+  const { byCategory } = estadisticasMes(transacciones, mes);
+  const fijos = new Map();
   for (const t of transacciones) {
-    if (!esGasto(t)) continue;
-    const m = mesDe(t);
+    if (!cuenta(t) || !TIPOS_GASTO.has(t.type) || mesDe(t) !== mes) continue;
+    if (!recurrentes.has(normalizarComercio(nombreComercio(t)))) continue;
     const cat = t.category || 'Otros';
-    const x = aEntero(t.amount);
-    if (m >= desde && m < mes) {
-      if (!historia.has(cat)) historia.set(cat, new Map());
-      const h = historia.get(cat);
-      h.set(m, (h.get(m) || 0) + x);
-    } else if (m === mes && String(t.date) <= hoy) {
-      if (!actual.has(cat)) actual.set(cat, { total: 0, fijo: 0 });
-      const a = actual.get(cat);
-      a.total += x;
-      if (recurrentes.has(normalizarComercio(nombreComercio(t)))) a.fijo += x;
-    }
+    fijos.set(cat, (fijos.get(cat) || 0) + aEntero(t.amount));
   }
+  const actual = new Map(
+    Object.entries(byCategory).map(([cat, total]) => [cat, { total, fijo: fijos.get(cat) || 0 }]),
+  );
   const salida = [];
   for (const [cat, a] of actual) {
-    const h = historia.get(cat);
-    if (!h || h.size < minMeses) continue;
-    const promedio = Math.round([...h.values()].reduce((s, v) => s + v, 0) / h.size);
-    if (promedio < montoMinimo) continue;
+    const { promedio, meses: usados } = promedioCategoria(transacciones, cat, mes, { meses });
+    if (usados < minMeses || promedio < montoMinimo) continue;
     const variable = a.total - a.fijo;
     const proyectado = a.total + Math.round((variable / dia) * (diasMes - dia));
     const yaSupero = a.total > promedio;

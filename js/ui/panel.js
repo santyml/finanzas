@@ -18,7 +18,6 @@ import { icono } from './iconos.js';
 import { aEntero, formatear } from '../domain/money.js';
 import { diaBogota, ultimoDiaMes, plural, sumarMeses } from '../domain/fechas.js';
 import {
-  patrimonio,
   avanceConRitmo,
   efectivoDelMes,
   sugerirPresupuestos,
@@ -27,10 +26,10 @@ import {
 import { abrirResumenMes, nombreMes } from './resumen.js';
 import { estadisticasMes, textoTasaAhorro } from '../domain/movimientos.js';
 import { indicadoresSalud, ritmoDelMes, puntajeSalud, metaAhorro } from '../domain/salud.js';
-import { proximosCompromisos, patrimonioHistorico } from '../domain/analisis.js';
+import { proximosCompromisos } from '../domain/analisis.js';
 import { mapaCoberturaAnual } from '../domain/cobertura.js';
 import { proyectarFlujoCaja, avisoProyeccion, fechaLarga } from '../domain/proyeccion.js';
-import { serieNetoMensual, planesMetas } from '../domain/patrimonio.js';
+import { resumenPatrimonio, planesMetas } from '../domain/patrimonio.js';
 import { seccionEvolucion, seccionPlanMetas } from './patrimonio.js';
 import { saldoTarjeta, utilizacion, alertasTarjeta, cicloVigente } from '../domain/tarjetas.js';
 import { tablasPowerBi, archivosCsv } from '../services/exportacion.js';
@@ -313,7 +312,9 @@ export function crearPanelUI(ctx, ingesta) {
 
   function renderPanel() {
     const datos = ctx.datos();
-    const p = patrimonio(datos);
+    // Patrimonio a hoy (sin lo programado a futuro) y variación tomada de la misma serie del gráfico.
+    const resumenPat = resumenPatrimonio(datos, hoy(), { maxMeses: 12 });
+    const p = resumenPat.actual;
     const mes = hoy().slice(0, 7);
     const st = estadisticasMes(datos.transactions, mes);
     const tarjetas = datos.tarjetas.filter((t) => t.estado !== 'cerrada');
@@ -334,9 +335,8 @@ export function crearPanelUI(ctx, ingesta) {
     const etiquetaEstado = { ok: 'Bien', alerta: 'Atención', mal: 'Actúa', sin_datos: 'Sin datos' };
     const claseNota = { Sólida: 'solida', Estable: 'estable', Frágil: 'fragil' };
 
-    const historia = patrimonioHistorico(datos, mes, 6);
-    const previo = historia.length >= 2 ? historia[historia.length - 2] : null;
-    const cambio = previo ? p.neto - previo.neto : null;
+    const historia = resumenPat.serie.slice(-6);
+    const cambio = resumenPat.variacion;
     const partes = [
       ['cuentas', 'Cuentas y efectivo'],
       ['bolsillos', 'Bolsillos'],
@@ -418,7 +418,7 @@ export function crearPanelUI(ctx, ingesta) {
           ? h(
               'div',
               { class: `patrimonio-cambio ${cambio > 0 ? 'sube' : cambio < 0 ? 'baja' : ''}` },
-              `${cambio >= 0 ? '+' : '−'}${formatear(Math.abs(cambio))} frente al cierre de ${MESES_CORTOS[Number(previo.mes.slice(5, 7)) - 1]}`,
+              `${cambio >= 0 ? '+' : '−'}${formatear(Math.abs(cambio))} frente al cierre de ${MESES_CORTOS[Number(resumenPat.mesPrevio.slice(5, 7)) - 1]}`,
             )
           : null,
         historia.length >= 2 ? chispa(historia.map((x) => x.neto)) : null,
@@ -457,7 +457,7 @@ export function crearPanelUI(ctx, ingesta) {
           cupo ? kpi(`${uso.porcentaje} %`, 'Uso de tarjetas', false) : null,
         ),
       ),
-      seccionEvolucion(serieNetoMensual(datos, mes, { maxMeses: 12 })),
+      seccionEvolucion(resumenPat.serie),
       seccionPlanMetas(planesMetas(datos, hoy())),
       encabezado(
         `Historial ${mes.slice(0, 4)}`,
@@ -699,6 +699,12 @@ export function crearPanelUI(ctx, ingesta) {
                     { class: 'nota presupuesto-cifras' },
                     h('span', { class: 'monto' }, `${formatear(g.monto)} de ${formatear(g.ideal)} ideal`),
                   ),
+                ),
+              ).concat(
+                h(
+                  'p',
+                  { class: 'nota' },
+                  `«Ahorro e inversión» es lo que queda del ingreso e incluye lo enviado a Pensión y ahorro; por eso puede diferir de tu tasa de ahorro del mes (${textoTasaAhorro(estadisticasMes(datos.transactions, mes))}).`,
                 ),
               )
             : h('p', { class: 'nota' }, 'Sin ingresos: registra los ingresos del mes para comparar con la regla 50/30/20.')

@@ -8,6 +8,7 @@
 
 import { aEntero } from './money.js';
 import { diaBogota, diaDelMes } from './fechas.js';
+import { cuenta } from './movimientos.js';
 
 const TIPOS = new Set(['expense', 'income']);
 
@@ -58,6 +59,23 @@ function yaRegistrado(datos, fijo, mes) {
   return (datos.transactions ?? []).some(
     (t) => t.fijoId === fijo.id && t.estado !== 'descartado' && String(t.date).slice(0, 7) === mes,
   );
+}
+
+/**
+ * Cómo está un fijo en `mes` para proyectar pagos: `registrado` si ya hay un movimiento confirmado
+ * (ese ya está en los saldos); `pendiente` es el movimiento en revisión, que aún NO está en los
+ * saldos y por eso sigue siendo un pago por hacer; `descartado` si ya se generó este mes
+ * (`ultimoMesGenerado`) y el usuario lo descartó o lo borró, sin otro movimiento que lo reemplace.
+ * @returns {{registrado:boolean, pendiente:object|null, descartado:boolean}}
+ */
+export function estadoFijoEnMes(transacciones, fijo, mes) {
+  const delMes = (transacciones ?? []).filter(
+    (t) => t.fijoId === fijo.id && String(t.date).slice(0, 7) === mes,
+  );
+  const registrado = delMes.some((t) => cuenta(t));
+  const pendiente = registrado ? null : (delMes.find((t) => t.estado === 'pendiente_revision') ?? null);
+  const descartado = !registrado && !pendiente && fijo.ultimoMesGenerado === mes;
+  return { registrado, pendiente, descartado };
 }
 
 /** Fijos activos del mes de `fechaHoy` que aún no se registran, con su fecha de cobro. */

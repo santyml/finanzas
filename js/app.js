@@ -5,7 +5,8 @@
 import { aEntero, formatear, formatearConSigno } from './domain/money.js';
 import { CATEGORIAS_GASTO, CATEGORIAS_INGRESO } from './domain/categorias.js';
 import { saldoCuenta, estadisticasMes, cuenta as esVigente, textoTasaAhorro } from './domain/movimientos.js';
-import { patrimonio } from './domain/presupuesto.js';
+import { patrimonio, saldoRecurso } from './domain/presupuesto.js';
+import { saldoMeta, planesMetas, textoPlan } from './domain/patrimonio.js';
 import { proyeccionCdt } from './domain/deudas.js';
 import { diaBogota, plural } from './domain/fechas.js';
 import { sincronizarCiclos } from './domain/tarjetas.js';
@@ -18,10 +19,11 @@ import { aprender } from './services/categorizacion.js';
 import { registrarDiferida, esTransferenciaPersona } from './services/ingesta.js';
 import { calcularCuadreCuenta } from './domain/cobertura.js';
 import { proyeccionCierre, comparativoCategorias } from './domain/analisis.js';
-import { metaAhorro } from './domain/salud.js';
+import { metaAhorro, liquidez } from './domain/salud.js';
 import { iniciarInterfaz } from './ui/principal.js';
 import { activarCombobox } from './ui/combobox.js';
 import { iconoHtml } from './ui/iconos.js';
+import { ESTADO_PLAN } from './ui/patrimonio.js';
 import { VALOR_OTRA } from './ui/categoriaSelector.js';
 import { h } from './ui/dom.js';
 import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, etiquetasDe, claveEtiqueta } from './domain/etiquetas.js';
@@ -225,19 +227,14 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     return true;
   }
 
-  function targetBalanceRaw(targetType, targetId){
-    return data.transactions.filter(t=>t.targetType===targetType && t.targetId===targetId).reduce((s,t)=>{
-      if(t.type==='transfer_in') return s + t.amount;
-      if(t.type==='withdraw_out') return s - t.amount;
-      return s;
-    }, 0);
-  }
+  // Mismas reglas que el dominio: un abono pendiente o descartado no suma, y los montos van en enteros.
+  function targetBalanceRaw(targetType, targetId){ return saldoRecurso(data.transactions, targetType, targetId); }
   function goalOwnFunds(g){
-    const legacy = (g.contributions||[]).reduce((s,c)=>s+c.amount,0);
+    const legacy = (g.contributions||[]).reduce((s,c)=>s+aEntero(c.amount),0);
     return legacy + targetBalanceRaw('goal', g.id);
   }
   function investmentExtra(inv){ return targetBalanceRaw('investment', inv.id); }
-  function investmentTotal(inv){ return (Number(inv.amount)||0) + investmentExtra(inv); }
+  function investmentTotal(inv){ return aEntero(inv.amount) + investmentExtra(inv); }
 
   function accountTransferOptions(){
     return data.accounts.map(a=>`<option value="${escapeAttr(a.id)}">${escapeAttr(a.name)}</option>`).join('');
@@ -662,7 +659,8 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     }
     const total = data.accounts.reduce((s,a)=>s+accountBalance(a),0);
     document.getElementById('accountsTotal').textContent = formatCOP(total);
-    document.getElementById('headerTotalBalance').textContent = formatCOP(total);
+    // "Disponible hoy" es la liquidez (cuentas, efectivo y bolsillos): el mismo "Saldo hoy" del flujo de caja.
+    document.getElementById('headerTotalBalance').textContent = formatCOP(liquidez(data));
   }
   document.getElementById('addAccBtn').addEventListener('click', async ()=>{
     const name = document.getElementById('accName').value.trim();
@@ -823,7 +821,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     checkAutoReport();
   }
 
-  function pocketBalance(pocket){ return (Number(pocket.startBalance)||0) + targetBalanceRaw('pocket', pocket.id); }
+  function pocketBalance(pocket){ return aEntero(pocket.startBalance) + targetBalanceRaw('pocket', pocket.id); }
 
   function renderPockets(){
     const listEl = document.getElementById('pocketsList');
@@ -1244,50 +1242,29 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     renderAll();
   });
 
-  function goalCurrent(goal){
-    let total = goal.includeContributions===false ? 0 : goalOwnFunds(goal);
-    total += (goal.pocketIds||[]).reduce((s,id)=>{ const p=data.pockets.find(x=>x.id===id); return s+(p?pocketBalance(p):0); },0);
-    total += (goal.investmentIds||[]).reduce((s,id)=>{ const i=data.investments.find(x=>x.id===id); return s+(i?investmentTotal(i):0); },0);
-    return total;
-  }
-
   function renderGoals(){
     const listEl = document.getElementById('goalsList');
     if(data.goals.length===0){
       listEl.innerHTML = '<div class="empty">Aún no tienes metas de ahorro.</div>';
       return;
     }
-    const capacity = avgMonthlyCapacity();
+    // El plan es el mismo de Inicio (planesMetas + textoPlan): mismos meses, ritmo y veredicto.
+    const planes = new Map(planesMetas(data, hoyKey()).map(p=>[p.id, p]));
+    const claseGoal = { ok:'ontrack', mal:'risk', sin_datos:'unknown' };
     listEl.innerHTML = data.goals.map(g=>{
-      const current = goalCurrent(g);
-      const pct = g.target>0 ? Math.min(100, Math.round((current/g.target)*100)) : 0;
-      const remaining = Math.max(0, g.target - current);
-      let dueStr = '', planHtml = '';
+      const plan = planes.get(g.id);
+      const current = plan.actual;
+      const pct = plan.porcentaje;
+      const [rotulo, claseEstado] = ESTADO_PLAN[plan.estado];
+      let dueStr = '';
       if(g.targetDate){
-        const days = Math.ceil((fromKey(g.targetDate) - new Date(hoyKey()+'T00:00:00'))/86400000);
-        dueStr = days>=0 ? `${days} días restantes` : 'vencida';
-        const monthsLeft = Math.max(1, days/30.44);
-        const monthlyNeeded = remaining>0 ? remaining/monthsLeft : 0;
-        if(remaining<=0){
-          planHtml = `<div class="goal-plan ontrack">✓ Meta alcanzada</div>`;
-        } else if(capacity===null){
-          planHtml = `<div class="goal-plan unknown">Necesitas ahorrar <b>${formatCOP(monthlyNeeded)}</b>/mes. Aún no hay suficiente historial para evaluar tu capacidad.</div>`;
-        } else if(capacity <= 0){
-          planHtml = `<div class="goal-plan risk">Necesitas ahorrar <b>${formatCOP(monthlyNeeded)}</b>/mes, pero en promedio no estás generando excedente. Revisa tus gastos.</div>`;
-        } else if(monthlyNeeded <= capacity*0.9){
-          planHtml = `<div class="goal-plan ontrack">Vas bien: necesitas ${formatCOP(monthlyNeeded)}/mes y tu capacidad promedio es ${formatCOP(capacity)}/mes.</div>`;
-        } else if(monthlyNeeded <= capacity*1.2){
-          planHtml = `<div class="goal-plan tight">Ajustado: necesitas ${formatCOP(monthlyNeeded)}/mes, cerca de tu capacidad promedio (${formatCOP(capacity)}/mes).</div>`;
-        } else {
-          planHtml = `<div class="goal-plan risk">En riesgo: necesitas ${formatCOP(monthlyNeeded)}/mes pero tu capacidad promedio es ${formatCOP(capacity)}/mes.</div>`;
-        }
-      } else {
-        planHtml = `<div class="goal-plan unknown">Agrega una fecha objetivo para calcular cuánto ahorrar al mes.</div>`;
+        dueStr = plan.mesesRestantes>0 ? `${plural(plan.mesesRestantes, 'mes', 'meses')} restantes` : 'vencida';
       }
+      const planHtml = `<div class="goal-plan ${claseGoal[claseEstado]}"><b>${escapeAttr(rotulo)}.</b> ${escapeAttr(textoPlan(plan))}</div>`;
       return `<div class="goal-card" data-goal="${escapeAttr(g.id)}">
         <div class="goal-top"><span class="name">${escapeAttr(g.name)}</span><span class="due">${dueStr}</span></div>
         <div class="goal-progress-track"><div class="goal-progress-fill" data-pct="${pct}"></div></div>
-        <div class="goal-nums"><span><b>${formatCOP(current)}</b> de ${formatCOP(g.target)}</span><span>${pct}%</span></div>
+        <div class="goal-nums"><span><b>${formatCOP(current)}</b> de ${formatCOP(plan.objetivo)}</span><span>${pct}%</span></div>
         ${planHtml}
         <div class="goal-sources-summary">Fuentes: ${escapeAttr(selectedGoalSources(g))}</div>
         ${data.accounts.length===0 ? '<div class="mini-hint">Crea una cuenta para poder abonar a esta meta.</div>' : `
@@ -1491,14 +1468,14 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     const totalBalance = data.accounts.reduce((s,a)=>s+accountBalance(a),0);
     const topCat = Object.entries(stats.byCategory).sort((a,b)=>b[1]-a[1])[0];
     let html = '<h3>Diagnóstico del mes</h3>';
-    html += `<p>En ${monthLabel(monthKey)} tuviste ingresos de <b>${formatCOP(stats.income)}</b> y gastos de <b>${formatCOP(stats.expense)}</b>, con un balance de <b>${formatCOP(stats.balance)}</b> (tasa de ahorro del ${stats.savingsRate}%).</p>`;
+    html += `<p>En ${monthLabel(monthKey)} tuviste ingresos de <b>${formatCOP(stats.income)}</b> y gastos de <b>${formatCOP(stats.expense)}</b>, con un balance de <b>${formatCOP(stats.balance)}</b> (tasa de ahorro: ${textoTasaAhorro(stats)}).</p>`;
     if(topCat) html += `<p>Tu categoría de mayor gasto fue <b>${escapeAttr(topCat[0])}</b> con ${formatCOP(topCat[1])}.</p>`;
     html += '<h3>Recomendaciones</h3><ul>';
     if(stats.savingsRate < 10) html += '<li>Tu tasa de ahorro está baja; intenta apartar al menos un 10-20% de tus ingresos apenas los recibas.</li>';
     else html += '<li>Buena tasa de ahorro este mes — mantenla si puedes.</li>';
     if(topCat) html += `<li>Revisa si hay margen para recortar gasto en <b>${escapeAttr(topCat[0])}</b>.</li>`;
     if(capacity!==null) html += `<li>Con tu capacidad de ahorro promedio (${formatCOP(capacity)}/mes) puedes ajustar el aporte mensual a tus metas.</li>`;
-    const deuda = patrimonio(data).pasivos;
+    const deuda = patrimonio(data, { corte: hoyKey() }).pasivos;
     if(deuda>0) html += `<li>Tienes deudas por <b>${formatCOP(deuda)}</b>. Compara en Tarjetas el costo de pagar solo el mínimo.</li>`;
     if(totalBalance<=0) html += '<li>Tu saldo consolidado está en cero o negativo; prioriza cubrir gastos esenciales antes de nuevos compromisos.</li>';
     html += '</ul><p class="nota-pequena">Análisis generado localmente en tu dispositivo (sin IA) — no reemplaza asesoría financiera profesional.</p>';
@@ -1506,7 +1483,8 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
   }
 
   async function requestAiAnalysis(report){
-    const stats = { income: report.income, expense: report.expense, balance: report.balance, savingsRate: report.savingsRate, byCategory: report.byCategory };
+    // Siempre desde los movimientos de hoy: el snapshot guardado puede haber quedado desactualizado.
+    const stats = monthStats(report.monthKey);
     // Esta app corre sola (GitHub Pages), sin backend ni API key configurada,
     // así que no intentamos llamar a la API de Anthropic directamente — eso
     // solo funcionaría dentro del entorno de Claude.ai. En su lugar generamos
@@ -1517,7 +1495,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     await saveData();
   }
 
-  function buildFullReportPrompt(report){ return promptReporte(agregados(data, report.monthKey)); }
+  function buildFullReportPrompt(report){ return promptReporte(agregados(data, report.monthKey, { hoy: hoyKey() })); }
 
   async function copyReportPrompt(monthKey){
     const report = data.reports.find(r=>r.monthKey===monthKey);
@@ -1599,17 +1577,20 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     }
     const sorted = data.reports.slice().sort((a,b)=>b.monthKey.localeCompare(a.monthKey));
     listEl.innerHTML = sorted.map(r=>{
+      // Las cifras se recalculan al mostrar (no se usa el snapshot): si se editó un movimiento del
+      // mes, el reporte dice lo mismo que el resto de la app.
+      const st = monthStats(r.monthKey);
       const hasAi = !!r.aiText;
       const monthSafe = escapeAttr(r.monthKey);
       const analysisHtml = hasAi
         ? `<div class="ai-box"><div class="ai-meta">Análisis de Claude · ${escapeAttr(r.aiDate||'')}</div>${simpleMarkdown(r.aiText)}</div>`
         : `<button type="button" class="btn-ghost report-gen-btn boton-ancho-mt" data-month="${monthSafe}">Generar análisis</button>`;
       return `<div class="report-card">
-        <div class="report-top"><span class="name">${escapeAttr(monthLabel(r.monthKey))}</span><span class="rate">${escapeAttr(r.savingsRate)}% ahorro</span></div>
+        <div class="report-top"><span class="name">${escapeAttr(monthLabel(r.monthKey))}</span><span class="rate">${escapeAttr(textoTasaAhorro(st))} ahorro</span></div>
         <div class="report-stats">
-          <div class="stat"><div class="v color-ingreso">${formatCOP(r.income)}</div><div class="l">Ingresos</div></div>
-          <div class="stat"><div class="v color-gasto">${formatCOP(r.expense)}</div><div class="l">Gastos</div></div>
-          <div class="stat"><div class="v">${formatCOP(r.balance)}</div><div class="l">Balance</div></div>
+          <div class="stat"><div class="v color-ingreso">${formatCOP(st.income)}</div><div class="l">Ingresos</div></div>
+          <div class="stat"><div class="v color-gasto">${formatCOP(st.expense)}</div><div class="l">Gastos</div></div>
+          <div class="stat"><div class="v">${formatCOP(st.balance)}</div><div class="l">Balance</div></div>
         </div>
         ${analysisHtml}
         <div class="extra-toggle-row espacio-arriba"><button type="button" class="enlace report-copy-toggle" data-month="${monthSafe}">${hasAi ? `${iconoHtml('recargar')}Pedir análisis nuevo con Claude` : `${iconoHtml('chispa')}Pedir análisis más completo con Claude`}</button></div>
