@@ -330,6 +330,7 @@ export function buscarCoincidenciaExistente(fila, existentes, { accountId, tarje
     // Un movimiento del banco que el usuario descartó o eliminó sigue siendo el ancla de su cargo:
     // la fila sale como ya vista (se puede forzar), no vuelve a entrar sola.
     (t) =>
+      t.origen !== 'causacion' &&
       (t.estado !== 'descartado' || t.fuentes?.length > 0) &&
       montoOriginal(t) === fila.amount &&
       !usados?.has(t),
@@ -442,7 +443,7 @@ export function analizarExtractoCsv(
     const tipoDeclarado = tiposExportados.get(registro[c.tipo]?.trim().toLowerCase());
     const type =
       (tipoDeclarado && (!tiposInternos.has(tipoDeclarado) || c.recurso >= 0) ? tipoDeclarado : null) ??
-      (abono ? (esTarjeta ? 'pago_tarjeta' : 'income') : 'expense');
+      (abono ? (esTarjeta ? 'pago_tarjeta' : 'income') : esTarjeta ? cargoDeTarjeta(descripcion) : 'expense');
     const fila = {
       fecha,
       descripcion,
@@ -569,6 +570,21 @@ function planDeCuotas(datos, mov, cuotaActual, nuevoId) {
  * Destino de una fila del CSV que exporta la app: su cuenta, tarjeta, destino, bolsillo/meta/CDT y
  * deuda, si existen en estos datos. Si no (otro dispositivo), manda el destino elegido al importar.
  */
+/**
+ * Tipo de un cargo en el extracto de una tarjeta según su descripción: los intereses y la cuota de
+ * manejo los cobra el banco (y cubren el interés que la app estimó); un avance es dinero recibido.
+ */
+function cargoDeTarjeta(descripcion) {
+  const d = String(descripcion ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  if (/\bintereses?\b/.test(d) && !/\bcompra\b/.test(d)) return 'interes';
+  if (/\bcuota de manejo\b/.test(d)) return 'cuota_manejo';
+  if (/\bavances?\b/.test(d)) return 'avance';
+  return 'expense';
+}
+
 const TIPOS_TRASLADO = new Set(['transfer_in', 'transfer_out', 'withdraw_in', 'withdraw_out']);
 
 function destinoDeFila(f, datos, accountId, tarjetaId) {

@@ -1029,3 +1029,36 @@ test('ida y vuelta: una compra a cuotas ya pagada no revive con una cuota pendie
   importarFilasCsv(r.filas, destino, { tarjetaId: 'c', nuevoId: () => `n${++n}` });
   assert.equal(destino.comprasDiferidas[0].cuotasPagadas, 3);
 });
+
+test('extracto de tarjeta: los intereses entran como interés y cubren el estimado, sin sumarse', async () => {
+  const { cubrirInteresesEstimados } = await import('../../js/domain/causacion.js');
+  const datos = {
+    accounts: [],
+    tarjetas: [{ id: 'tc', estado: 'activa' }],
+    reglas: [],
+    transactions: [
+      {
+        id: 'est',
+        type: 'interes',
+        origen: 'causacion',
+        amount: 28000,
+        date: '2026-12-05',
+        tarjetaId: 'tc',
+        estado: 'confirmado',
+      },
+    ],
+  };
+  const csv =
+    'Fecha,Descripción,Valor\n2026-12-05,INTERESES CORRIENTES,-28000\n2026-12-06,CUOTA DE MANEJO,-35000\n';
+  const r = analizarExtractoCsv(csv, datos, { tarjetaId: 'tc', invertirSigno: false });
+  assert.deepEqual(
+    r.filas.map((f) => [f.type, f.duplicado]),
+    [
+      ['interes', false],
+      ['cuota_manejo', false],
+    ],
+  );
+  importarFilasCsv(r.filas, datos, { tarjetaId: 'tc', nuevoId: () => 'n' + datos.transactions.length });
+  cubrirInteresesEstimados(datos);
+  assert.ok(datos.transactions.find((t) => t.id === 'est').cubiertoPor);
+});
