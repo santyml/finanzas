@@ -309,6 +309,14 @@ export function parsearEntradaRapida(texto, datos = {}, { diccionario = {}, hoy 
   let accountId = extraerCuenta(tokens, cuentas);
   let tarjetaId = type === 'expense' ? extraerTarjeta(tokens, activas) : null;
   if (!tarjetaId && cuotas != null && type === 'expense' && activas.length === 1) tarjetaId = activas[0].id;
+  // Cuotas sin saber en qué tarjeta: cargarlas a una cuenta perdería el plan. Mejor preguntar.
+  if (!tarjetaId && cuotas != null && cuotas > 1 && type === 'expense' && activas.length > 1)
+    return {
+      ok: false,
+      error: `¿En qué tarjeta? Escribe su nombre (${activas.map((t) => t.alias).join(', ')}).`,
+    };
+  // Con tarjeta, la cuenta no se toca: el gasto sube la deuda, no baja el banco.
+  if (tarjetaId) accountId = null;
   const cuentaDetectada = Boolean(accountId || tarjetaId);
 
   // "efectivo" sin cuenta de efectivo creada: la palabra no es parte del comercio.

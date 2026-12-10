@@ -1327,3 +1327,22 @@ test('enseñar a la app: una regla aprendida de un correo de Nequi reconoce ese 
   const r = con.analizar(texto, { fuente: 'gmail' });
   assert.equal(r?.monto, 23500);
 });
+
+test('registro rápido: tarjeta y cuenta nombradas cargan solo a la tarjeta; cuotas sin tarjeta clara se preguntan', async () => {
+  const { parsearEntradaRapida } = await import('../../js/services/rapido.js');
+  const datos = {
+    accounts: [{ id: 'a', name: 'Bancolombia' }],
+    tarjetas: [
+      { id: 'v', alias: 'Visa' },
+      { id: 'm', alias: 'Master' },
+    ],
+    reglas: [],
+  };
+  const r = parsearEntradaRapida('mercado 250000 bancolombia visa', datos, { hoy: '2026-12-10' });
+  assert.equal(r.ok, true);
+  assert.deepEqual(
+    [r.accountId ?? r.movimiento?.accountId ?? null, r.tarjetaId ?? r.movimiento?.tarjetaId],
+    [null, 'v'],
+  );
+  assert.equal(parsearEntradaRapida('tv 1200000 6 cuotas', datos, { hoy: '2026-12-10' }).ok, false);
+});
