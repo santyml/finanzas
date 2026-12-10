@@ -1,6 +1,9 @@
 /** Conciliación: vincula un movimiento ingerido con uno que el usuario ya registró a mano. */
 
 import { diasEntre } from '../domain/fechas.js';
+import { completarDesdeFuente } from './deduplicacion.js';
+// Ciclo seguro: solo se usan declaraciones de función, en tiempo de ejecución.
+import { registrarDiferida } from './ingesta.js';
 
 /**
  * Busca un movimiento manual sin vincular, del mismo tipo y monto, a ±1 día.
@@ -31,13 +34,27 @@ export function paresPorConciliar(transacciones) {
     .filter((par) => par.manual);
 }
 
-/** Vincula: el registro manual conserva sus datos y gana las fuentes; el ingerido desaparece. */
-export function vincular(datos, ingeridoId) {
+/**
+ * Vincula: el registro manual conserva sus datos y gana las fuentes y los datos que le faltaban
+ * (hora, cuotas, referencia…); el ingerido desaparece. Con `nuevoId`, si el resultado es una
+ * compra a cuotas confirmada en tarjeta, crea su plan (sin duplicarlo).
+ */
+export function vincular(datos, ingeridoId, { nuevoId } = {}) {
   const ingerido = datos.transactions.find((t) => t.id === ingeridoId);
   const manual = ingerido && datos.transactions.find((t) => t.id === ingerido.conciliarCon);
   if (!ingerido || !manual) throw new Error('No hay un movimiento manual para vincular');
-  manual.fuentes = [...(manual.fuentes || []), ...ingerido.fuentes];
-  manual.comercio = manual.comercio || ingerido.comercio;
+  completarDesdeFuente(manual, ingerido);
+  // El plan creado para el ingerido pasa al manual; si no había, se crea.
+  for (const c of datos.comprasDiferidas ?? [])
+    if (c.movimientoId === ingerido.id) c.movimientoId = manual.id;
+  if (
+    nuevoId &&
+    manual.esCuota &&
+    manual.tarjetaId &&
+    manual.estado === 'confirmado' &&
+    manual.type === 'expense'
+  )
+    registrarDiferida(datos, manual, nuevoId);
   for (const item of datos.ingesta) {
     if (item.movimientoId === ingerido.id) item.movimientoId = manual.id;
   }

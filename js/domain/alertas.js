@@ -110,6 +110,8 @@ export function cobrosDuplicados(transacciones, hoy, { dias = 3, ventana = 30 } 
   for (const t of transacciones) {
     const fecha = String(t.date).slice(0, 10);
     if (!esGasto(t) || fecha < desde || fecha > hoy) continue;
+    // Los intereses causados por cuotas se repiten por diseño: no son cobros dobles.
+    if (t.causacionId || t.origen === 'causacion') continue;
     const comercio = normalizarComercio(nombreComercio(t));
     if (!comercio) continue;
     const clave = `${comercio}|${aEntero(t.amount)}`;
@@ -127,6 +129,8 @@ export function cobrosDuplicados(transacciones, hoy, { dias = 3, ventana = 30 } 
       const b = lista[i];
       const separacion = diasEntre(String(a.date).slice(0, 10), String(b.date).slice(0, 10));
       if (separacion > dias) continue;
+      // Las partes de una misma división son un solo cobro del banco.
+      if ((a.divididoDe ?? a.id) === (b.divididoDe ?? b.id)) continue;
       const x = aEntero(b.amount);
       const cuando =
         separacion === 0

@@ -18,7 +18,12 @@ import { paresPorConciliar, vincular, mantenerSeparados } from '../services/conc
 import { crearCliente, sincronizar, urlValida } from '../services/sync.js';
 import { registrar } from '../services/registro.js';
 import { crearRegistro } from '../parsers/registry.js';
-import { analizarVariosCsv, importarFilasCsv, plantillaCsvMovimientos } from '../services/importarCsv.js';
+import {
+  analizarVariosCsv,
+  importarFilasCsv,
+  plantillaCsvMovimientos,
+  sugerirTarjeta,
+} from '../services/importarCsv.js';
 import { esXlsx, xlsxACsv } from '../services/importarXlsx.js';
 
 export const TIPOS_PARSER = [
@@ -794,7 +799,7 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
               {
                 class: 'btn-accent',
                 onclick: accion(async () => {
-                  vincular(ctx.datos(), ingerido.id);
+                  vincular(ctx.datos(), ingerido.id, { nuevoId: () => ctx.uid('m') });
                   await ctx.guardar();
                   ctx.renderAll();
                 }),
@@ -934,6 +939,12 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
     const zonaPreview = h('div', { class: 'formulario' });
     let analisisActual = null;
     let archivosCargados = [];
+    // Mientras el usuario no toque la casilla, el signo lo decide el importador según el banco
+    // detectado o el destino (tarjeta); la casilla solo refleja esa decisión.
+    let invertirTocado = false;
+    // El destino se sugiere una sola vez por carga de archivos; luego manda el usuario.
+    let destinoSugerido = false;
+    let destinoTocado = false;
 
     const leerDestino = () => {
       const v = medioCsv.value;
@@ -946,19 +957,33 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
     const pintarPreview = () => {
       zonaPreview.replaceChildren();
       if (!archivosCargados.length) return;
+      const { accountId, tarjetaId } = leerDestino();
       try {
-        const { accountId, tarjetaId } = leerDestino();
         analisisActual = analizarVariosCsv(archivosCargados, ctx.datos(), {
           accountId,
           tarjetaId,
           diccionario: recursos.comercios,
-          invertirSigno: invertir.checked,
+          invertirSigno: invertirTocado ? invertir.checked : undefined,
         });
       } catch (err) {
         analisisActual = null;
         zonaPreview.append(h('p', { class: 'nota', role: 'alert' }, err.message));
         return;
       }
+      const bancoTarjeta = analisisActual.archivos.find((a) => a.banco?.tarjeta)?.banco ?? null;
+      if (bancoTarjeta && !tarjetaId && !destinoSugerido && !destinoTocado) {
+        destinoSugerido = true;
+        const sugerida = sugerirTarjeta(ctx.datos().tarjetas, bancoTarjeta);
+        if (sugerida) {
+          // Un extracto de tarjeta importado a una cuenta entraría con los signos y saldos mal.
+          medioCsv.value = `t:${sugerida.id}`;
+          pintarPreview();
+          return;
+        }
+      }
+      // Sin tocar la casilla, refleja lo que decidió el importador para cada archivo.
+      if (!invertirTocado)
+        invertir.checked = analisisActual.archivos.some((a) => (a.banco ? a.banco.tarjeta : !!tarjetaId));
       const { nuevos, duplicados, omitidas, filas } = analisisActual;
       const bancosDetectados = [
         ...new Set(analisisActual.archivos.flatMap((a) => (a.banco ? [a.banco.nombre] : []))),
@@ -1052,10 +1077,13 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
     };
 
     medioCsv.onchange = () => {
-      if (medioCsv.value.startsWith('t:')) invertir.checked = true;
+      destinoTocado = true;
       pintarPreview();
     };
-    invertir.onchange = pintarPreview;
+    invertir.onchange = () => {
+      invertirTocado = true;
+      pintarPreview();
+    };
     archivoCsv.onchange = accion(async (e) => {
       const seleccionados = Array.from(e.target.files ?? []);
       e.target.value = '';
@@ -1072,6 +1100,7 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
         leidos.push({ nombre: f.name, texto });
       }
       archivosCargados = leidos;
+      destinoSugerido = false;
       pintarPreview();
     });
 

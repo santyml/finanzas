@@ -12,7 +12,8 @@ import {
 } from '../../js/services/importarCsv.js';
 
 // Fixtures 100 % sintéticos (comercios y montos inventados), no son extractos reales.
-const fixture = (nombre) => readFileSync(new URL(`../fixtures/bancos-sinteticos/${nombre}`, import.meta.url), 'utf8');
+const fixture = (nombre) =>
+  readFileSync(new URL(`../fixtures/bancos-sinteticos/${nombre}`, import.meta.url), 'utf8');
 const resumen = (r) => r.filas.map((f) => [f.fecha, f.descripcion, f.amount, f.type, f.cuotas ?? null]);
 
 test('Nu: tarjeta detectada, signo invertido, cuotas y montos con $', () => {
@@ -21,12 +22,15 @@ test('Nu: tarjeta detectada, signo invertido, cuotas y montos con $', () => {
   assert.deepEqual(resumen(r), [
     ['2026-11-05', 'TIENDA EJEMPLO UNO', 120000, 'expense', '1/3'],
     ['2026-11-12', 'CAFE SINTETICO', 15500, 'expense', '1'],
-    ['2026-11-20', 'Pago recibido gracias', 135500, 'income', null],
+    ['2026-11-20', 'Pago recibido gracias', 135500, 'pago_tarjeta', null],
   ]);
   assert.equal(r.filas[0].nota, 'Cuotas: 1/3');
   assert.equal(r.filas[1].nota, '');
   // El usuario puede forzar el signo explícitamente.
-  assert.equal(analizarExtractoCsv(fixture('nu.csv'), {}, { invertirSigno: false }).filas[0].type, 'income');
+  assert.equal(
+    analizarExtractoCsv(fixture('nu.csv'), {}, { invertirSigno: false }).filas[0].type,
+    'pago_tarjeta',
+  );
 });
 
 test('Davivienda: débito/crédito separados, "$ -" como cero y saldo ignorado', () => {
@@ -44,7 +48,7 @@ test('Falabella: prefiere "Valor" sobre "Valor cuota" y fechas con mes en texto'
   assert.equal(r.banco.id, 'falabella');
   assert.deepEqual(resumen(r), [
     ['2026-12-02', 'ALMACEN FICTICIO', 600000, 'expense', '6'],
-    ['2026-12-15', 'ABONO', 200000, 'income', null],
+    ['2026-12-15', 'ABONO', 200000, 'pago_tarjeta', null],
   ]);
 });
 

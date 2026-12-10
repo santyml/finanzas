@@ -6,7 +6,7 @@
  * diferentes.
  */
 
-import { instanteBogota } from '../domain/fechas.js';
+import { diasEntre, instanteBogota } from '../domain/fechas.js';
 import { normalizarComercio } from '../domain/categorias.js';
 
 const VENTANA_MS = 10 * 60 * 1000;
@@ -38,6 +38,45 @@ export function comerciosParecidos(a, b) {
   return 1 - distancia(x, y) / Math.max(x.length, y.length) >= 0.8;
 }
 
+/**
+ * Fechas compatibles cuando falta la hora: ±1 día (el banco puede registrar al día siguiente lo
+ * que el correo avisó cerca de la medianoche), o ±3 días si ambos comercios existen y se parecen.
+ * Es la misma tolerancia que usa el importador de extractos.
+ */
+export function fechasCercanas(fechaA, fechaB, comercioA, comercioB) {
+  const dias = Math.abs(diasEntre(String(fechaA).slice(0, 10), String(fechaB).slice(0, 10)));
+  if (!Number.isFinite(dias)) return false;
+  return (
+    dias <= 1 ||
+    (dias <= 3 &&
+      !!String(comercioA ?? '').trim() &&
+      !!String(comercioB ?? '').trim() &&
+      comerciosParecidos(comercioA, comercioB))
+  );
+}
+
+/**
+ * Completa un movimiento existente con los datos que trae otra fuente del mismo evento (correo,
+ * extracto o registro ingerido al conciliar). Nunca pisa lo que ya tiene; agrega las fuentes
+ * que falten.
+ * @returns {object} el existente
+ */
+export function completarDesdeFuente(existente, nuevo) {
+  for (const campo of ['hora', 'ultimos4', 'tipoMensaje', 'referenciaBanco', 'cuotaInfo']) {
+    if (nuevo[campo] != null) existente[campo] ??= nuevo[campo];
+  }
+  if (nuevo.esCuota && !existente.esCuota) existente.esCuota = true;
+  if (!existente.comercio && nuevo.comercio) existente.comercio = nuevo.comercio;
+  existente.fuentes ??= [];
+  for (const f of nuevo.fuentes ?? []) {
+    const repetida = existente.fuentes.some(
+      (e) => e.fuente === f.fuente && (e.rowId ?? e.hash) === (f.rowId ?? f.hash),
+    );
+    if (!repetida) existente.fuentes.push(f);
+  }
+  return existente;
+}
+
 /** ¿Son el mismo movimiento bancario? Ver reglas al inicio del archivo. */
 export function esMismoMovimiento(a, b) {
   if (a.referenciaBanco && b.referenciaBanco) return a.referenciaBanco === b.referenciaBanco;
@@ -46,8 +85,11 @@ export function esMismoMovimiento(a, b) {
   if (a.ultimos4 && b.ultimos4 && a.ultimos4 !== b.ultimos4) return false;
   const ta = instanteBogota(a.date, a.hora);
   const tb = instanteBogota(b.date, b.hora);
-  // Sin hora en alguno de los dos, basta con el mismo día.
-  const cerca = a.hora && b.hora ? Math.abs(ta - tb) <= VENTANA_MS : a.date === b.date;
+  // Sin hora en alguno de los dos, la misma tolerancia de fechas que el importador de extractos.
+  const cerca =
+    a.hora && b.hora
+      ? Math.abs(ta - tb) <= VENTANA_MS
+      : fechasCercanas(a.date, b.date, a.comercio, b.comercio);
   return cerca && comerciosParecidos(a.comercio, b.comercio);
 }
 
