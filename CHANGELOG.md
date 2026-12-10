@@ -40,6 +40,18 @@ Las funciones nuevas de la v8.1 (ver `docs/ESTADO_v8.1.md`) y una sola fuente pa
   - Las validaciones dicen qué falta.
   - "Revisar" abre Pendientes.
 - **Inicio:** el titular habla del cierre estimado, igual que la proyección del mes.
+- **Segunda ronda de auditoría:**
+  - Extractos solapados no se importan dos veces.
+  - Lotes mixtos de tarjeta y cuenta se piden por separado.
+  - Aviso de hojas extra en XLSX.
+  - `traslado_id` en el CSV.
+  - Dos pestañas no se pisan.
+  - Doble toque y guardado fallido no duplican.
+  - El registro rápido no confunde los últimos 4 dígitos con el monto.
+  - Los atajos conservan las cuotas.
+  - Fijos por medio de pago.
+  - Validaciones de extracto, tasas y cierre de tarjeta.
+  - Restaurar trae las cuentas de lo sincronizado.
 - Decisiones de producto en `docs/DECISIONES.md`.
 
 ### Inicio responde "¿cuánto puedo gastar hoy?"

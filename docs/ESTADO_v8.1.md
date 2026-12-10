@@ -221,6 +221,42 @@ Se hicieron tres auditorías de solo lectura (pantallas y cifras, flujos de dato
   - "Aceptar todos" deja en Pendientes los pagos de tarjeta sin cuenta.
 - **Inicio:** el titular habla del cierre estimado, la misma cifra que la proyección del mes.
 
+### Segunda ronda de auditoría
+Una nueva ronda con modelos externos, sobre una copia del código sin datos reales, encontró otros casos. Quedaron arreglados con su prueba:
+- **Importación y correos:**
+  - Dos extractos que se solapan reconocen cada uno el cargo ya registrado.
+  - La misma referencia con otro monto es otro movimiento.
+  - Un correo sobre un cargo del extracto que el usuario descartó sigue descartado.
+  - Un lote que mezcla extractos de tarjeta y de cuenta se pide por separado.
+  - Un XLSX con más hojas con datos avisa cuáles no se importan.
+  - La vista previa deja ver y elegir todas las filas.
+  - El CSV exportado lleva `traslado_id`, y al reimportarlo las dos partes del traslado siguen unidas.
+- **Respaldos y almacenamiento:**
+  - Restaurar rechaza un archivo que no es un respaldo.
+  - Restaurar trae la cuenta o tarjeta de los movimientos sincronizados que conserva.
+  - Un CDT cobrado vuelve a "por cobrar" si se borra su retiro.
+  - Dos pestañas abiertas no se pisan.
+  - Un doble toque mientras se guarda no registra dos veces.
+- **Registro rápido, atajos y fijos:**
+  - Los últimos 4 dígitos de una tarjeta no se leen como monto.
+  - "Efectivo" sin cuenta de efectivo no baja el banco.
+  - Un guardado fallido no deja el gasto duplicado.
+  - Los atajos conservan las cuotas.
+  - Un cobro fijo solo se da por pagado con un movimiento del mismo medio de pago.
+  - Editar o reanudar un fijo genera su pendiente del mes.
+- **Pendientes:**
+  - "Aceptar todos" deja en Pendientes los traslados sin destino y las compras a crédito sin tarjeta.
+  - Revisar un abono a deuda no lo convierte en gasto.
+  - Dividir un ingreso lo divide en ingresos.
+- **Tarjetas, deudas y metas:**
+  - Cambiar un gasto de tarjeta mueve su plan de cuotas.
+  - Un extracto sin pago mínimo no se guarda.
+  - No se cierra una tarjeta con saldo a favor.
+  - Un préstamo sin tasa no se toma como 0 %.
+  - Cancelar la edición de un préstamo no lo sobrescribe.
+  - Una meta sin "abonos manuales" sigue contando el dinero que ya se le abonó.
+  - Renombrar una cuenta actualiza su alias.
+
 ### Validación con extractos reales
 La importación se probó en local con los extractos reales del usuario. Esos archivos y lo que se deriva de ellos no están en el repositorio ni en `tests/fixtures`. Resultados:
 - Cada archivo se lee sin errores, con el banco detectado y las fechas dentro del periodo.
