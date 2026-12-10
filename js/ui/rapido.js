@@ -10,6 +10,7 @@ import { recurrentesSinFijo } from '../domain/proyeccion.js';
 import {
   validarGastoFijo,
   generarPendientesFijos,
+  actualizarPendienteDelFijo,
   proximosFijosDelMes,
   validarPlantilla,
   movimientoDesdePlantilla,
@@ -466,8 +467,11 @@ export function crearRapidoUI(ctx, recursos) {
           accountId: v.startsWith('c:') ? v.slice(2) : null,
           tarjetaId: v.startsWith('t:') ? v.slice(2) : null,
         });
-        if (actual) Object.assign(actual, fijo);
-        else {
+        // El cobro de este mes que aún espera confirmación sigue al fijo editado.
+        if (actual) {
+          Object.assign(actual, fijo);
+          actualizarPendienteDelFijo(ctx.datos(), actual, hoy().slice(0, 7));
+        } else {
           ctx.datos().gastosFijos ??= [];
           ctx.datos().gastosFijos.push(fijo);
         }

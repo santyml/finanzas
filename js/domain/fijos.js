@@ -200,6 +200,29 @@ export function generarPendientesFijos(datos, fechaHoy, nuevoId) {
   return { generados, cantidad: generados.length };
 }
 
+/**
+ * Al editar un fijo, su cobro de `mes` que aún espera confirmación toma los datos nuevos (monto,
+ * tipo, categoría, nombre y medio; la fecha se queda). Lo ya confirmado no se toca. Muta `datos`.
+ * @returns {number} cuántos pendientes se actualizaron
+ */
+export function actualizarPendienteDelFijo(datos, fijo, mes) {
+  let n = 0;
+  for (const t of datos.transactions ?? []) {
+    if (t.fijoId !== fijo.id || t.origen !== 'fijo' || t.estado !== 'pendiente_revision') continue;
+    if (String(t.date).slice(0, 7) !== mes) continue;
+    Object.assign(t, {
+      type: fijo.tipo ?? 'expense',
+      amount: aEntero(fijo.monto),
+      category: fijo.categoria,
+      comercio: fijo.comercio || fijo.nombre,
+      accountId: fijo.accountId ?? null,
+      tarjetaId: fijo.tarjetaId ?? null,
+    });
+    n++;
+  }
+  return n;
+}
+
 /** Valida y normaliza una plantilla de 1 toque (monto 0 = se pregunta al usarla). */
 export function validarPlantilla(p) {
   const nombre = String(p?.nombre ?? '').trim();

@@ -1283,3 +1283,41 @@ test('CDT cobrado: sus tres movimientos se reconocen como parte del cobro', asyn
   for (const m of datos.transactions) assert.equal(esDelCobroDeCdt(datos, m), true, m.type);
   assert.equal(esDelCobroDeCdt(datos, { id: 'z', type: 'expense', transferencia_id: 'otro' }), false);
 });
+
+test('editar un fijo: su cobro pendiente del mes toma el monto nuevo; el confirmado no cambia', async () => {
+  const { actualizarPendienteDelFijo } = await import('../../js/domain/fijos.js');
+  const fijo = {
+    id: 'f',
+    nombre: 'Internet',
+    tipo: 'expense',
+    monto: 90000,
+    diaMes: 5,
+    accountId: 'a',
+    categoria: 'Servicios',
+  };
+  const datos = {
+    transactions: [
+      {
+        id: 'p',
+        fijoId: 'f',
+        origen: 'fijo',
+        estado: 'pendiente_revision',
+        amount: 80000,
+        date: '2026-12-05',
+        accountId: 'a',
+      },
+      {
+        id: 'c',
+        fijoId: 'f',
+        origen: 'fijo',
+        estado: 'confirmado',
+        amount: 80000,
+        date: '2026-11-05',
+        accountId: 'a',
+      },
+    ],
+  };
+  assert.equal(actualizarPendienteDelFijo(datos, fijo, '2026-12'), 1);
+  assert.equal(datos.transactions[0].amount, 90000);
+  assert.equal(datos.transactions[1].amount, 80000);
+});
