@@ -7,6 +7,7 @@ import { crearTarjetasUI } from './tarjetas.js';
 import { crearPanelUI } from './panel.js';
 import { crearRapidoUI } from './rapido.js';
 import { crearAnalisisUI } from './analisis.js';
+import { crearLadderingUI } from './laddering.js';
 import { tieneBloqueoActivo } from '../services/seguridad.js';
 
 const PESTANAS_IZQ = [
@@ -196,6 +197,7 @@ export async function iniciarInterfaz(interfaz, ctx) {
   const tarjetas = crearTarjetasUI(ctx);
   const panel = crearPanelUI(ctx, ingesta);
   const rapido = crearRapidoUI(ctx, recursos);
+  const laddering = crearLadderingUI();
   const abrirRegistro = () => {
     nav.ir('movimientos');
     document.getElementById('seccionRegistrar')?.scrollIntoView();
@@ -226,6 +228,7 @@ export async function iniciarInterfaz(interfaz, ctx) {
     ingesta.render();
     tarjetas.render();
     analisis.render();
+    laddering.render();
     panel.renderPresupuesto();
     panel.renderAjustes();
     nav.marcarInsignia('movimientos', ingesta.contarPendientes());

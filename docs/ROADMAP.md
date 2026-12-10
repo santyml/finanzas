@@ -5,7 +5,7 @@
 - [ ] **Etiquetas o subcategorías múltiples** por movimiento (además de la categoría principal).
 - [x] **Soporte `.xlsx` para tarjetas de crédito y otros bancos** además de Bancolombia ahorros/corriente (detectando columnas de extractos de Nu, Davivienda, Falabella, etc.). Detección heurística de banco (`js/services/bancosExtracto.js`), sinónimos de encabezados, cuotas, `$ -`, fechas `12 dic 2026`/serial Excel; signo invertido por defecto en tarjetas. Pendiente: validar con extractos reales de cada banco.
 - [ ] **Causación automática de intereses y avance automático de cuotas con extractos**.
-- [ ] **Simulador de laddering de CDT** (la especificación inicial lo daba por existente, pero falta implementarlo).
+- [x] **Simulador de laddering de CDT**: `js/domain/laddering.js` + UI en Ahorro (`js/ui/laddering.js`).
 - [ ] **Migrar las plantillas de `js/app.js` a `js/ui/dom.js`** por partes, cuando cada pantalla se toque por otra razón (`'unsafe-inline'` ya se eliminó en 5.1).
 - [ ] **Backend FastAPI opcional**: empuje en tiempo real, sugerencia de categoría por IA y clave de IA fuera del cliente.
 
