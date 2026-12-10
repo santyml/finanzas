@@ -52,6 +52,15 @@ Las funciones nuevas de la v8.1 (ver `docs/ESTADO_v8.1.md`) y una sola fuente pa
   - Fijos por medio de pago.
   - Validaciones de extracto, tasas y cierre de tarjeta.
   - Restaurar trae las cuentas de lo sincronizado.
+- **Tercera ronda de auditoría:**
+  - Deduplicación por tarjeta y por tipo.
+  - Intereses del extracto de tarjeta.
+  - CDT con rendimiento ligado al cobro.
+  - Pagos programados en la proyección.
+  - Quincenas frente a fijos.
+  - Compromisos de deudas sin pasar del saldo.
+  - Deudas saldadas archivadas.
+  - Restaurar sin duplicar contra el extracto.
 - Decisiones de producto en `docs/DECISIONES.md`.
 
 ### Inicio responde "¿cuánto puedo gastar hoy?"

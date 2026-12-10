@@ -257,6 +257,41 @@ Una nueva ronda con modelos externos, sobre una copia del código sin datos real
   - Una meta sin "abonos manuales" sigue contando el dinero que ya se le abonó.
   - Renombrar una cuenta actualiza su alias.
 
+### Tercera ronda de auditoría
+La tercera ronda encontró casos de deduplicación, CDT, proyección y deudas. Quedaron arreglados con su prueba:
+- **Deduplicación e importación:**
+  - Dos tarjetas distintas nunca comparten un cargo.
+  - El pago que muestra el extracto de la tarjeta se une con el débito que el banco registró en la cuenta.
+  - La referencia exige un tipo compatible.
+  - Un duplicado toma la cuenta o tarjeta del extracto.
+  - El extracto de tarjeta reconoce intereses, cuota de manejo y avances, y el interés real cubre el estimado.
+  - El CSV propio respeta las filas sin cuenta, deja pendientes los traslados sin destino y compara cada fila con su propio destino.
+  - Las compras a cuotas terminadas se exportan como `N/N pagada`.
+- **Conciliar y restaurar:**
+  - "Es el mismo" toma el tipo que dice el banco.
+  - Un fijo pendiente queda confirmado al unirlo con su correo.
+  - Restaurar une el correo con el cargo del extracto que trae la copia y recupera el plan de cuotas.
+- **CDT:**
+  - El rendimiento va y viene con su cobro.
+  - No se cobra con aportes posteriores.
+  - Cobrado, ya no se edita.
+  - Los aportes ya no aparecen negativos.
+- **Proyección y tarjetas:**
+  - Un pago de tarjeta programado cubre su vencimiento.
+  - Cada ingreso fijo se empareja con una sola quincena.
+  - El mínimo del extracto manda aunque su fecha límite difiera.
+  - "Pagando solo el mínimo" arranca con el mínimo real.
+  - "Compromisos por mes" no pide más de lo que se debe (`compromisosDeDeuda`).
+- **Otros:**
+  - "Puedes gastar hoy" limita también con bolsillos.
+  - Presupuestos en pesos y a la fecha.
+  - Metas con fecha vencida.
+  - Deudas saldadas archivadas, sin cambiar el patrimonio histórico.
+  - El registro rápido pregunta la tarjeta con "tc".
+  - No se duplica en una tarjeta cerrada.
+  - Dividir una parte apunta al movimiento original.
+  - El script de Gmail reconoce el Banco de Bogotá.
+
 ### Validación con extractos reales
 La importación se probó en local con los extractos reales del usuario. Esos archivos y lo que se deriva de ellos no están en el repositorio ni en `tests/fixtures`. Resultados:
 - Cada archivo se lee sin errores, con el banco detectado y las fechas dentro del periodo.
