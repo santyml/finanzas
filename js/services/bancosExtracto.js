@@ -9,6 +9,8 @@ function normalizar(texto) {
     .toLowerCase();
 }
 
+const GENERICOS = new Set(['\\bmonto\\b', '\\bfecha\\b', '\\bsaldo\\b', '\\bvalor\\b']);
+
 export const PERFILES_BANCO = [
   {
     id: 'nu',
@@ -23,6 +25,9 @@ export const PERFILES_BANCO = [
     nombre: 'Cuenta Nu',
     tarjeta: false,
     meta: /\bcuenta nu\b/,
+    // Fecha, monto y saldo los tiene cualquier extracto (y el CSV de la propia app): solo cuentan
+    // si los metadatos dicen "Cuenta Nu".
+    requiereMeta: true,
     encabezados: [/\bmonto\b/, /\bfecha\b/, /\bsaldo\b/],
   },
   {
@@ -64,7 +69,9 @@ export const PERFILES_BANCO = [
     id: 'bancolombia',
     nombre: 'Bancolombia',
     tarjeta: false,
-    meta: /\bbancolombia\b/,
+    // El extracto de ahorros que descarga la sucursal virtual no dice "Bancolombia": lo delatan su
+    // resumen ("cupo sugerido") y la sucursal Coltabaco.
+    meta: /\bbancolombia\b|\bcupo sugerido\b|\bcoltabaco\b/,
     encabezados: [/\bsucursal\b/, /\bdcto\b/, /\breferencia\b/],
   },
 ];
@@ -80,7 +87,10 @@ export function detectarBanco(encabezados = [], metadatos = '') {
   let mejor = null;
   for (const perfil of PERFILES_BANCO) {
     let puntos = perfil.meta.test(meta) && !perfil.excluir?.test(meta) ? 3 : 0;
-    for (const patron of perfil.encabezados) if (cabecera.some((e) => patron.test(e))) puntos++;
+    if (perfil.requiereMeta && !puntos) continue;
+    // Fecha, monto, valor y saldo los tiene casi cualquier extracto: pesan la mitad.
+    for (const patron of perfil.encabezados)
+      if (cabecera.some((e) => patron.test(e))) puntos += GENERICOS.has(patron.source) ? 0.5 : 1;
     if (puntos >= 2 && (!mejor || puntos > mejor.puntos)) mejor = { puntos, perfil };
   }
   if (!mejor) return null;

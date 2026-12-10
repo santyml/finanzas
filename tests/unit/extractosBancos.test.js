@@ -132,3 +132,23 @@ test('normalizarCuotas', () => {
   assert.equal(normalizarCuotas('01 de 12'), '1/12');
   for (const v of ['', null, '0', 'abc']) assert.equal(normalizarCuotas(v), null);
 });
+
+test('detectarBanco: el extracto de ahorros de la sucursal virtual es Bancolombia, no Cuenta Nu', () => {
+  // Estructura sintética que imita el XLSX de la sucursal virtual (sin datos reales).
+  const meta = [
+    'Información Cliente:',
+    'CLIENTE,DIRECCIÓN,CIUDAD',
+    'PERSONA EJEMPLO,Calle 1,BOGOTA',
+    'Información General:',
+    'DESDE,HASTA,TIPO CUENTA,NRO CUENTA,SUCURSAL',
+    '2026/04/01,2026/06/30,CUENTA DE AHORROS,00000000000,SUCURSAL EJEMPLO',
+    'Resumen:',
+    'SALDO ANTERIOR,TOTAL ABONOS,TOTAL CARGOS,SALDO ACTUAL,SALDO PROMEDIO,CUPO SUGERIDO,INTERESES,RETEFUENTE',
+  ].join('\n');
+  const enc = ['FECHA', 'DESCRIPCIÓN', 'SUCURSAL', 'DCTO.', 'VALOR', 'SALDO'];
+  assert.equal(detectarBanco(enc, meta).id, 'bancolombia');
+  // Aun sin el resumen, sucursal y documento pesan más que fecha y saldo genéricos.
+  assert.equal(detectarBanco(enc, '').id, 'bancolombia');
+  // El CSV que exporta la propia app no es de ningún banco.
+  assert.equal(detectarBanco(['fecha', 'tipo', 'monto', 'comercio', 'categoria'], ''), null);
+});
