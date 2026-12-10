@@ -72,6 +72,25 @@ export function completarDesdeFuente(existente, nuevo) {
     for (const campo of ['accountId', 'tarjetaId', 'cuentaDestinoId', 'method'])
       if (nuevo[campo] != null) existente[campo] = nuevo[campo];
   }
+  // El extracto de la cuenta ve un pago de tarjeta o un retiro como un débito más; el correo sabe
+  // qué es. Si el existente solo vino del banco (nadie lo clasificó a mano), toma el tipo preciso
+  // para que la deuda baje o el efectivo suba, y deje de contarse como gasto.
+  const precisos = ['pago_tarjeta', 'transferencia'];
+  const delBanco = existente.origen !== 'manual' && (existente.fuentes ?? []).length > 0;
+  if (
+    delBanco &&
+    ['expense', 'income'].includes(existente.type) &&
+    precisos.includes(nuevo.type) &&
+    (existente.accountId == null || nuevo.accountId == null || existente.accountId === nuevo.accountId)
+  ) {
+    const destino = nuevo.type === 'pago_tarjeta' ? 'tarjetaId' : 'cuentaDestinoId';
+    if (nuevo[destino]) {
+      existente.type = nuevo.type;
+      existente[destino] = nuevo[destino];
+      existente.accountId ??= nuevo.accountId ?? null;
+      existente.category = '';
+    }
+  }
   existente.fuentes ??= [];
   for (const f of nuevo.fuentes ?? []) {
     const repetida = existente.fuentes.some(

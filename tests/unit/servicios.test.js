@@ -1257,3 +1257,35 @@ test('aceptar todos: un pago de tarjeta sin cuenta se queda pendiente; con cuent
     accountId: 'a',
   });
 });
+
+test('el correo de pago de tarjeta precisa el débito que ya trajo el extracto de la cuenta', async () => {
+  const { completarDesdeFuente } = await import('../../js/services/deduplicacion.js');
+  const debito = {
+    id: 'x',
+    type: 'expense',
+    amount: 500000,
+    accountId: 'a',
+    category: 'Otros',
+    origen: 'csv',
+    fuentes: [{ fuente: 'csv', hash: 'h' }],
+  };
+  completarDesdeFuente(debito, {
+    type: 'pago_tarjeta',
+    amount: 500000,
+    accountId: 'a',
+    tarjetaId: 'c1',
+    fuentes: [{ fuente: 'gmail', rowId: '9' }],
+  });
+  assert.equal(debito.type, 'pago_tarjeta');
+  assert.equal(debito.tarjetaId, 'c1');
+  // Lo que el usuario clasificó a mano no se toca.
+  const manual = {
+    type: 'expense',
+    amount: 500000,
+    accountId: 'a',
+    origen: 'manual',
+    fuentes: [{ fuente: 'csv', hash: 'h' }],
+  };
+  completarDesdeFuente(manual, { type: 'pago_tarjeta', accountId: 'a', tarjetaId: 'c1', fuentes: [] });
+  assert.equal(manual.type, 'expense');
+});
