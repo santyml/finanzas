@@ -1063,3 +1063,41 @@ test('lote: los cobros reales van antes que los fijos previstos', async () => {
   };
   assert.deepEqual(ordenLote(datos, ['f', 'g']), ['g', 'f']);
 });
+
+test('duplicar: la copia no hereda el grupo del abono ni el cobro del CDT', async () => {
+  const { copiaIndependiente } = await import('../../js/domain/movimientos.js');
+  const c = copiaIndependiente(
+    {
+      id: 'a',
+      type: 'pago_deuda',
+      amount: 90000,
+      pagoId: 'pg',
+      cobroCdtId: 'tr',
+      fuentes: [{ fuente: 'gmail' }],
+    },
+    { id: 'b' },
+  );
+  assert.equal(c.pagoId, undefined);
+  assert.equal(c.cobroCdtId, undefined);
+  assert.equal(c.id, 'b');
+  assert.deepEqual(c.fuentes, []);
+});
+
+test('+1 cuota de un préstamo: capital e interés comparten pagoId', async () => {
+  const { pagarCuotaPrestamo } = await import('../../js/domain/deudas.js');
+  let n = 0;
+  const datos = { accounts: [{ id: 'a' }], transactions: [] };
+  const prestamo = {
+    id: 'p',
+    nombre: 'JFK',
+    montoInicial: 10000000,
+    plazoMeses: 24,
+    tasaMV: 2,
+    cuotasPagadas: 0,
+  };
+  pagarCuotaPrestamo(datos, prestamo, { accountId: 'a', fecha: '2026-12-05', nuevoId: () => `x${++n}` });
+  const ids = new Set(datos.transactions.map((t) => t.pagoId));
+  assert.equal(datos.transactions.length, 2);
+  assert.equal(ids.size, 1);
+  assert.ok([...ids][0]);
+});

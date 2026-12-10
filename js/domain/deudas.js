@@ -390,6 +390,8 @@ export function pagarCuotaPrestamo(datos, prestamo, { accountId = null, fecha, n
       note: `Cuota ${fila.cuotaNum} de ${prestamo.plazoMeses}`,
       origen: 'manual',
       estado: 'confirmado',
+      // Capital e interés son un solo débito en el banco (como en "Otras deudas").
+      pagoId: nuevoId(),
       fuentes: [],
     };
     if (fila.interes > 0)

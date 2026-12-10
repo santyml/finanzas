@@ -4,7 +4,7 @@
  */
 import { aEntero, formatear, formatearConSigno, sumar } from './domain/money.js';
 import { CATEGORIAS_GASTO, CATEGORIAS_INGRESO } from './domain/categorias.js';
-import { saldoCuenta, estadisticasMes, cuenta as esVigente, textoTasaAhorro, movimientosHasta, TIPOS_GASTO } from './domain/movimientos.js';
+import { saldoCuenta, estadisticasMes, cuenta as esVigente, textoTasaAhorro, movimientosHasta, TIPOS_GASTO, copiaIndependiente } from './domain/movimientos.js';
 import { patrimonio, saldoRecurso, saldoAntesDeEliminar } from './domain/presupuesto.js';
 import { saldoMeta, planesMetas, textoPlan, valorAlVencimientoCdt, cobrarCdt, revisarCobrosCdt } from './domain/patrimonio.js';
 import { proyeccionCdt } from './domain/deudas.js';
@@ -285,8 +285,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
   // Tampoco hereda el vínculo con una compra a cuotas ni con su causación: la copia no crea otra
   // diferida ni pasa por un interés causado (que se volvería huérfano o bloquearía la clave).
   function copiaManual(t, extra){
-    const { fuentes, origen, hora, referenciaBanco, conciliarCon, divididoDe, montoIngerido, tipoMensaje, confianza, ultimos4, estado, causacionId, diferidaId, esCuota, cuotaInfo, ...resto } = t;
-    return { ...resto, ...extra, id: uid('t'), date: hoyKey(), origen: 'manual', fuentes: [], estado: 'confirmado', esCuota: false, cuotaInfo: null };
+    return copiaIndependiente(t, { ...extra, id: uid('t'), date: hoyKey() });
   }
   function duplicateTransaction(t){
     if(t.transferencia_id){

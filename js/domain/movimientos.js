@@ -141,3 +141,42 @@ export function promedioCategoria(transacciones, categoria, mes, { meses = 3 } =
   if (!valores.length) return { promedio: null, meses: 0 };
   return { promedio: Math.round(valores.reduce((a, b) => a + b, 0) / valores.length), meses: valores.length };
 }
+
+/**
+ * Copia de un movimiento como registro manual nuevo ("Duplicar"). No hereda la fuente del banco ni
+ * sus datos (el correo real de la copia no se conciliaría y se contaría dos veces), ni el vínculo con
+ * una compra a cuotas, su causación, el grupo de un abono (`pagoId`) o el cobro de un CDT.
+ */
+const NO_SE_COPIAN = [
+  'fuentes',
+  'origen',
+  'hora',
+  'referenciaBanco',
+  'conciliarCon',
+  'divididoDe',
+  'montoIngerido',
+  'tipoMensaje',
+  'confianza',
+  'ultimos4',
+  'estado',
+  'causacionId',
+  'diferidaId',
+  'esCuota',
+  'cuotaInfo',
+  'pagoId',
+  'cobroCdtId',
+];
+
+export function copiaIndependiente(t, extra = {}) {
+  const resto = { ...t };
+  for (const campo of NO_SE_COPIAN) delete resto[campo];
+  return {
+    ...resto,
+    ...extra,
+    origen: 'manual',
+    fuentes: [],
+    estado: 'confirmado',
+    esCuota: false,
+    cuotaInfo: null,
+  };
+}
