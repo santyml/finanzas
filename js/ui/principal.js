@@ -340,7 +340,11 @@ export async function iniciarInterfaz(interfaz, ctx) {
     }
     if (document.getElementById('overlayPin')?.hidden) {
       document.body.classList.remove('bloqueado');
-      rapido.generarFijosSiToca().catch(() => {});
+      // Si al volver aparecieron cobros fijos por revisar, se redibuja (insignia, Inicio, Pendientes).
+      rapido
+        .generarFijosSiToca()
+        .then((n) => n > 0 && ctx.renderAll())
+        .catch(() => {});
     }
   });
   // El ojo de la portada alterna el modo discreto sin entrar a Ajustes.

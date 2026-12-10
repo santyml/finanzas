@@ -129,7 +129,8 @@ export function crearTarjetasUI(ctx) {
       ctx.datos().tarjetas.push({
         ...d,
         id: ctx.uid('c'),
-        banco: 'Bancolombia',
+        // El banco no se pregunta: se reconoce por el nombre (alias) al importar extractos.
+        banco: '',
         franquicia: franquicia.value,
         saldoInicial: aEntero(saldo.value),
         cuotaManejo: aEntero(manejo.value),

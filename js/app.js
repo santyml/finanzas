@@ -99,8 +99,19 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     ajustarAlCargar(data);
     guardando = true;
     try { await guardarDb(data); }
+    catch(err){
+      // Otra pestaña guardó después: esta ya no guarda nada más hasta recargar (no la pisa).
+      if(/otra pestaña/.test(err.message)) bloqueoGuardado = err.message;
+      throw err;
+    }
     finally { guardando = false; }
   }
+  // Un error al guardar que ningún botón atrapó también se muestra: si no, el usuario creería que
+  // su cambio quedó guardado.
+  window.addEventListener('unhandledrejection', (e)=>{
+    const msg = e.reason?.message;
+    if(msg){ showToast(msg); e.preventDefault(); }
+  });
 
   function descargar(nombre, contenido, tipo){
     const url = URL.createObjectURL(new Blob([contenido], {type:tipo}));
@@ -1635,8 +1646,8 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
   document.getElementById('genReportBtn').addEventListener('click', async (e)=>{
     const btn = e.target;
     btn.disabled = true; btn.textContent = 'Generando...';
-    await generateReport(hoyKey().slice(0,7));
-    btn.disabled = false; btn.textContent = 'Generar reporte de este mes';
+    try { await generateReport(hoyKey().slice(0,7)); }
+    finally { btn.disabled = false; btn.textContent = 'Generar reporte de este mes'; }
   });
 
   function renderReports(){

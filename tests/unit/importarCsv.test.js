@@ -1062,3 +1062,12 @@ test('extracto de tarjeta: los intereses entran como interés y cubren el estima
   cubrirInteresesEstimados(datos);
   assert.ok(datos.transactions.find((t) => t.id === 'est').cubiertoPor);
 });
+
+test('sugerir tarjeta: sin banco guardado, se reconoce por el nombre', async () => {
+  const { sugerirTarjeta } = await import('../../js/services/importarCsv.js');
+  const tarjetas = [
+    { id: 'nu', banco: '', alias: 'Nu', estado: 'activa' },
+    { id: 'v', banco: '', alias: 'Visa Bancolombia', estado: 'activa' },
+  ];
+  assert.equal(sugerirTarjeta(tarjetas, { nombre: 'Bancolombia', tarjeta: true })?.id, 'v');
+});
