@@ -1208,3 +1208,24 @@ test('mínimo de tarjeta: una compra a cuotas antes de su primer corte usa su pr
   // Hoy 5 dic: el límite del 10 dic es del corte de noviembre (sin la compra); la cuota vence el 10 ene.
   assert.equal(minimoTarjeta(tarjeta, datos, '2026-12-05'), 200000);
 });
+
+test('otras deudas: el mínimo no pasa de lo que falta (carga de deuda y simulador)', async () => {
+  const { deudasDelUsuario } = await import('../../js/domain/deudas.js');
+  const datos = {
+    deudas: [{ id: 'l', nombre: 'Libranza', saldo: 5000000, pagoMinimo: 500000, tasaEA: 0 }],
+    transactions: [
+      {
+        id: 'a',
+        type: 'pago_deuda',
+        amount: 4900000,
+        date: '2026-11-05',
+        deudaId: 'l',
+        accountId: 'x',
+        estado: 'confirmado',
+      },
+    ],
+  };
+  const [d] = deudasDelUsuario(datos);
+  assert.equal(d.saldo, 100000);
+  assert.equal(d.cuota, 100000);
+});

@@ -334,12 +334,18 @@ export function deudasDelUsuario(datos) {
   // Una deuda saldada y eliminada se archiva (`eliminada`): sigue en los cortes pasados, no hoy.
   const otras = (datos.deudas || [])
     .filter((d) => !d.eliminada)
-    .map((d) => ({
+    .map((d) => {
+      const saldo = saldoDeuda(d, tx);
+      // La última cuota no pasa de lo que falta (con el interés de un mes).
+      const tope = Math.max(0, saldo + Math.round(Math.max(0, saldo) * tasaMensual(Number(d.tasaEA) || 0)));
+      return { d, saldo, cuota: Math.min(aEntero(d.pagoMinimo), tope) };
+    })
+    .map(({ d, saldo, cuota }) => ({
       id: d.id,
       nombre: d.nombre,
       origen: 'deuda',
-      saldo: saldoDeuda(d, tx),
-      cuota: aEntero(d.pagoMinimo),
+      saldo,
+      cuota,
       tasaEA: Number(d.tasaEA) || 0,
       diaPago: Number(d.diaPago) || null,
       cuotasRestantes: null,
