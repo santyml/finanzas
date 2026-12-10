@@ -682,3 +682,58 @@ test('proyección: un traslado futuro a un bolsillo no es un pago y un cobro rec
   assert.equal(ev.filter((e) => e.fecha === '2026-12-28').length, 0);
   assert.equal(ev.filter((e) => e.fecha === '2027-01-05').length, 1);
 });
+
+test('titular de Inicio y proyección del mes: con base para estimar, ambos hablan del cierre', async () => {
+  const { estadoAhorroMes, proyeccionCierre } = await import('../../js/domain/analisis.js');
+  const tx = [];
+  for (const m of ['09', '10', '11']) {
+    tx.push({
+      id: `i${m}`,
+      type: 'income',
+      amount: 5000000,
+      date: `2026-${m}-01`,
+      accountId: 'a',
+      estado: 'confirmado',
+    });
+    tx.push({
+      id: `g${m}`,
+      type: 'expense',
+      amount: 4500000,
+      date: `2026-${m}-20`,
+      category: 'Varios',
+      accountId: 'a',
+      estado: 'confirmado',
+    });
+  }
+  tx.push({
+    id: 'i12',
+    type: 'income',
+    amount: 5000000,
+    date: '2026-12-01',
+    accountId: 'a',
+    estado: 'confirmado',
+  });
+  tx.push({
+    id: 'g12',
+    type: 'expense',
+    amount: 400000,
+    date: '2026-12-02',
+    category: 'Varios',
+    accountId: 'a',
+    estado: 'confirmado',
+  });
+  const datos = {
+    accounts: [{ id: 'a', startBalance: 0 }],
+    tarjetas: [],
+    deudas: [],
+    pockets: [],
+    goals: [],
+    investments: [],
+    gastosFijos: [],
+    transactions: tx,
+  };
+  const e = estadoAhorroMes(datos, '2026-12-03', 20);
+  const p = proyeccionCierre(datos, '2026-12-03');
+  assert.equal(e.base, 'cierre');
+  assert.equal(e.estado === 'cumple', p.tasaProyectada >= 20);
+});

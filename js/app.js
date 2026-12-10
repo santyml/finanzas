@@ -20,7 +20,7 @@ import { agregados, promptReporte } from './services/reportes.js';
 import { aprender } from './services/categorizacion.js';
 import { registrarDiferida, esTransferenciaPersona } from './services/ingesta.js';
 import { calcularCuadreCuenta } from './domain/cobertura.js';
-import { proyeccionCierre, comparativoCategorias } from './domain/analisis.js';
+import { proyeccionCierre, comparativoCategorias, estadoAhorroMes } from './domain/analisis.js';
 import { metaAhorro, liquidez, promediosMensuales } from './domain/salud.js';
 import { iniciarInterfaz } from './ui/principal.js';
 import { activarCombobox } from './ui/combobox.js';
@@ -796,13 +796,15 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     const monthName = monthLabel(thisMonthKey);
     const meta = metaAhorro(data);
     // El titular dice cómo va el mes frente a la meta de ahorro, no solo si es positivo.
+    // Con base para estimar el cierre, el titular habla del cierre (la cifra de la proyección de abajo).
+    const ahorro = estadoAhorroMes(data, hoyKey(), meta);
+    const titulares = ahorro.base==='cierre'
+      ? { rojo:`A este ritmo cerrarías ${monthName} en rojo`, cumple:`A este ritmo cumples tu meta de ahorro en ${monthName}`, bajo:`A este ritmo cierras ${monthName} bajo tu meta del ${meta} %` }
+      : { rojo:`Vas en rojo en ${monthName}`, cumple:`Vas cumpliendo tu meta de ahorro en ${monthName}`, bajo:`Vas positivo en ${monthName}, bajo tu meta del ${meta} %` };
     document.getElementById('monthHeadline').textContent =
-      income<=0 && expense<=0 ? `Empieza ${monthName}: aún sin movimientos`
-      : balance<0 ? `Vas en rojo en ${monthName}`
-      : savingsRate>=meta ? `Vas cumpliendo tu meta de ahorro en ${monthName}`
-      : `Vas positivo en ${monthName}, bajo tu meta del ${meta} %`;
+      ahorro.estado==='sin_movimientos' ? `Empieza ${monthName}: aún sin movimientos` : titulares[ahorro.estado];
     // Ingresos y gastos del mes están en "Este mes", justo debajo: aquí solo la meta que llena el anillo.
-    document.getElementById('monthSub').textContent = `Tasa de ahorro del mes · tu meta es ${meta} %`;
+    document.getElementById('monthSub').textContent = `Tasa de ahorro del mes hasta hoy · tu meta es ${meta} %`;
     document.getElementById('heroFecha').textContent = fromKey(hoyKey()).toLocaleDateString('es-CO', {weekday:'short', day:'numeric', month:'short'});
     // El anillo se llena al alcanzar la meta de ahorro del mes.
     const svg = document.getElementById('wheelSvg');

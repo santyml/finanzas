@@ -127,3 +127,20 @@ export function patrimonioHistorico(datos, mesActual, meses = 6, hoy) {
     }),
   );
 }
+
+/**
+ * Cómo va el ahorro del mes frente a la meta, para el titular de Inicio. Con base para estimar el
+ * cierre, habla del cierre (la misma cifra que la proyección del mes); si no, de lo que va hasta hoy.
+ * @returns {{estado:'sin_movimientos'|'rojo'|'cumple'|'bajo', base:'cierre'|'hoy'}}
+ */
+export function estadoAhorroMes(datos, hoy, meta) {
+  const s = estadisticasMes(movimientosHasta(datos.transactions, hoy), hoy.slice(0, 7));
+  if (s.income <= 0 && s.expense <= 0) return { estado: 'sin_movimientos', base: 'hoy' };
+  const c = proyeccionCierre(datos, hoy);
+  if (c.hayBase && c.ingresoEsperado > 0)
+    return {
+      estado: c.ahorroProyectado < 0 ? 'rojo' : c.tasaProyectada >= meta ? 'cumple' : 'bajo',
+      base: 'cierre',
+    };
+  return { estado: s.balance < 0 ? 'rojo' : s.savingsRate >= meta ? 'cumple' : 'bajo', base: 'hoy' };
+}
