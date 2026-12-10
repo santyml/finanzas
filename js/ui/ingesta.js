@@ -204,7 +204,13 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
       const r = await sincronizar({
         cliente,
         datos,
-        guardar: ctx.guardar,
+        // Si se restauró una copia a mitad de la sincronización, estos datos ya no son los de la
+        // app: no se guarda ni se confirma nada al servidor, y los mensajes llegan en la próxima.
+        guardar: async () => {
+          if (ctx.datos() !== datos)
+            throw new Error('Los datos cambiaron durante la sincronización; se reintentará');
+          await ctx.guardar();
+        },
         contexto: contexto(),
         enLinea: () => navigator.onLine !== false,
       });

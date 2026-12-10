@@ -421,3 +421,60 @@ test('descifrado: iteraciones del paquete, valor por defecto y rechazo de manipu
     await assert.rejects(descifrar({ ...paquete, iteraciones }, clave), /iteraciones/);
   }
 });
+
+test('restaurar una copia conserva los mensajes del banco sincronizados después de ella', () => {
+  const copia = {
+    transactions: [
+      {
+        id: 'm1',
+        type: 'expense',
+        amount: 50000,
+        date: '2026-11-30',
+        origen: 'manual',
+        estado: 'confirmado',
+      },
+    ],
+    ingesta: [{ rowId: 'r1', estado: 'importado', movimientoId: null }],
+    settings: { sync: { cursor: 'viejo', ackPendientes: [] } },
+  };
+  const actuales = {
+    settings: { sync: { cursor: 'nuevo', ackPendientes: [] } },
+    ingesta: [
+      { rowId: 'r1', estado: 'importado', movimientoId: null },
+      { rowId: 'r2', estado: 'importado', movimientoId: 'g2' },
+      { rowId: 'r3', estado: 'importado', movimientoId: 'g3' },
+    ],
+    transactions: [
+      {
+        id: 'g2',
+        type: 'expense',
+        amount: 80000,
+        date: '2026-12-08',
+        origen: 'gmail',
+        estado: 'confirmado',
+        fuentes: [{ fuente: 'gmail', rowId: 'r2' }],
+      },
+      // Equivale al registro manual de la copia: queda por revisar para no contar doble.
+      {
+        id: 'g3',
+        type: 'expense',
+        amount: 50000,
+        date: '2026-11-30',
+        origen: 'gmail',
+        estado: 'confirmado',
+        fuentes: [{ fuente: 'gmail', rowId: 'r3' }],
+      },
+    ],
+  };
+  const r = prepararRestauracion(actuales, copia, migrar);
+  assert.deepEqual(
+    r.ingesta.map((i) => i.rowId),
+    ['r1', 'r2', 'r3'],
+  );
+  const g2 = r.transactions.find((t) => t.id === 'g2');
+  const g3 = r.transactions.find((t) => t.id === 'g3');
+  assert.equal(g2.estado, 'confirmado');
+  assert.equal(g3.estado, 'pendiente_revision');
+  assert.equal(g3.conciliarCon, 'm1');
+  assert.equal(r.settings.sync.cursor, 'nuevo');
+});

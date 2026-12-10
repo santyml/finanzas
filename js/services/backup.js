@@ -1,5 +1,7 @@
 /** Exportación e importación de copias, con cifrado opcional AES-GCM y PBKDF2. */
 
+import { buscarCandidatoManual } from './conciliacion.js';
+
 const ITERACIONES = 310000;
 const FECHA_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -108,7 +110,36 @@ export function prepararRestauracion(datosActuales, copiaImportada, migrarFn) {
   for (const t of nuevos.transactions ?? []) {
     if (t && Object.hasOwn(t, 'etiquetas') && !Array.isArray(t.etiquetas)) delete t.etiquetas;
   }
+  conservarSincronizados(nuevos, datosActuales);
   return nuevos;
+}
+
+/**
+ * El servidor no reenvía lo que ya confirmó: los mensajes del banco sincronizados después de la
+ * copia (y sus movimientos) se traen de los datos actuales, junto con el cursor de sincronización.
+ * Si la copia ya tiene un registro propio equivalente, el movimiento traído queda por revisar.
+ */
+function conservarSincronizados(nuevos, actuales) {
+  const enCopia = new Set((nuevos.ingesta ?? []).map((i) => i?.rowId));
+  const idsCopia = new Set((nuevos.transactions ?? []).map((t) => t?.id));
+  const traidos = [];
+  for (const item of actuales.ingesta ?? []) {
+    if (!item?.rowId || enCopia.has(item.rowId)) continue;
+    (nuevos.ingesta ??= []).push(structuredClone(item));
+    const mov = (actuales.transactions ?? []).find((t) => t.id === item.movimientoId);
+    if (mov && !idsCopia.has(mov.id)) {
+      const copia = structuredClone(mov);
+      const candidato = buscarCandidatoManual(copia, nuevos.transactions ?? []);
+      if (candidato) {
+        copia.estado = 'pendiente_revision';
+        copia.conciliarCon = candidato.id;
+      }
+      traidos.push(copia);
+      idsCopia.add(mov.id);
+    }
+  }
+  (nuevos.transactions ??= []).push(...traidos);
+  if (actuales.settings?.sync) (nuevos.settings ??= {}).sync = structuredClone(actuales.settings.sync);
 }
 
 function b64(bytes) {
