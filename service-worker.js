@@ -20,6 +20,7 @@ const APP_SHELL = [
   './js/domain/categorias.js',
   './js/domain/cobertura.js',
   './js/domain/deudas.js',
+  './js/domain/etiquetas.js',
   './js/domain/fechas.js',
   './js/domain/fijos.js',
   './js/domain/money.js',

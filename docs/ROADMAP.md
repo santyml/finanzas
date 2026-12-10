@@ -2,7 +2,7 @@
 
 ## Qué sigue (Pendiente)
 - [ ] **Gestión visual de reglas aprendidas** (ver, editar o borrar reglas `comercio → categoría` y reglas de parser aprendidas desde la app).
-- [ ] **Etiquetas o subcategorías múltiples** por movimiento (además de la categoría principal).
+- [x] **Etiquetas o subcategorías múltiples** por movimiento (además de la categoría principal): campo opcional `etiquetas` (sin migración; los movimientos viejos siguen igual), edición en el detalle del movimiento, filtro por etiqueta en Historial y desglose en Análisis.
 - [ ] **Soporte `.xlsx` para tarjetas de crédito y otros bancos** además de Bancolombia ahorros/corriente (detectando columnas de extractos de Nu, Davivienda, Falabella, etc.).
 - [ ] **Causación automática de intereses y avance automático de cuotas con extractos**.
 - [ ] **Simulador de laddering de CDT** (la especificación inicial lo daba por existente, pero falta implementarlo).
