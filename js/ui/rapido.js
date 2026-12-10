@@ -162,6 +162,7 @@ export function crearRapidoUI(ctx, recursos) {
                 categoria: r.categoriaSugerida,
                 accountId: r.accountId,
                 tarjetaId: r.tarjetaId,
+                cuotas: r.cuotas > 1 ? r.cuotas : null,
               }),
           },
           'Guardar atajo',
@@ -191,11 +192,19 @@ export function crearRapidoUI(ctx, recursos) {
         esCuota: r.cuotas > 1,
         cuotaInfo: r.cuotas > 1 ? { nCuotas: r.cuotas } : null,
       };
+      const diferidasAntes = d.comprasDiferidas?.length ?? 0;
       d.transactions.push(mov);
       if (mov.tarjetaId && r.cuotas > 1) {
         registrarDiferida(d, mov, () => ctx.uid('cd'));
       }
-      await ctx.guardar();
+      try {
+        await ctx.guardar();
+      } catch (err) {
+        // Si no se guardó, el gasto sale de la memoria: reintentar no debe registrarlo dos veces.
+        d.transactions = d.transactions.filter((t) => t.id !== mov.id);
+        if (d.comprasDiferidas) d.comprasDiferidas.length = diferidasAntes;
+        throw err;
+      }
       entrada.value = '';
       ultimoParse = null;
       ctx.toast(`${r.type === 'income' ? 'Ingreso' : 'Gasto'} de ${formatear(r.amount)} guardado`);
@@ -221,8 +230,17 @@ export function crearRapidoUI(ctx, recursos) {
             fecha: hoy(),
             montoOverride: montoFinal,
           });
-          ctx.datos().transactions.push(mov);
-          await ctx.guardar();
+          const d = ctx.datos();
+          const diferidasAntes = d.comprasDiferidas?.length ?? 0;
+          d.transactions.push(mov);
+          if (mov.esCuota && mov.tarjetaId) registrarDiferida(d, mov, () => ctx.uid('cd'));
+          try {
+            await ctx.guardar();
+          } catch (err) {
+            d.transactions = d.transactions.filter((t) => t.id !== mov.id);
+            if (d.comprasDiferidas) d.comprasDiferidas.length = diferidasAntes;
+            throw err;
+          }
           ctx.toast(`${p.nombre}: ${formatear(mov.amount)} guardado`);
           ctx.renderAll();
         }
@@ -269,6 +287,7 @@ export function crearRapidoUI(ctx, recursos) {
           categoria: cat.value,
           accountId: v.startsWith('c:') ? v.slice(2) : null,
           tarjetaId: v.startsWith('t:') ? v.slice(2) : null,
+          cuotas: inicial?.cuotas ?? null,
         });
         ctx.datos().plantillas ??= [];
         ctx.datos().plantillas.push(nueva);

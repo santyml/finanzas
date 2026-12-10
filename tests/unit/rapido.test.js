@@ -512,6 +512,7 @@ test('plantillas: validarPlantilla normaliza y valida', () => {
   assert.deepEqual(validarPlantilla({ nombre: ' Tinto ', monto: '3500' }), {
     id: null,
     nombre: 'Tinto',
+    cuotas: null,
     tipo: 'expense',
     monto: 3500,
     categoria: 'Otros',
@@ -565,6 +566,7 @@ test('plantillas: movimientoDesdePlantilla', () => {
     plantillaId: 'p1',
     fuentes: [],
     esCuota: false,
+    cuotaInfo: null,
   });
   const override = movimientoDesdePlantilla(plantilla, { montoOverride: '4200' });
   assert.equal(override.amount, 4200);

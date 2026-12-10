@@ -188,9 +188,13 @@ export function validarPlantilla(p) {
   const tipo = validarTipo(p.tipo);
   const monto = aEntero(p.monto);
   if (monto < 0) throw new Error('El monto no puede ser negativo');
+  const medio = medioDePago(tipo, p);
+  // Cuotas solo tienen sentido en un gasto con tarjeta.
+  const cuotas = medio.tarjetaId && tipo === 'expense' && aEntero(p.cuotas) > 1 ? aEntero(p.cuotas) : null;
   return {
     id: p.id ?? null,
     nombre,
+    cuotas,
     tipo,
     monto,
     categoria: String(p.categoria ?? '').trim() || categoriaPorDefecto(tipo),
@@ -221,7 +225,8 @@ export function movimientoDesdePlantilla(plantilla, { id, fecha, montoOverride }
     origen: 'plantilla',
     plantillaId: p.id,
     fuentes: [],
-    esCuota: false,
+    esCuota: Boolean(p.cuotas),
+    cuotaInfo: p.cuotas ? { nCuotas: p.cuotas } : null,
   };
 }
 

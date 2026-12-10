@@ -856,3 +856,16 @@ test('extracto sin pago mínimo no se guarda (saldría pagado sin pagar nada)', 
     /mínimo/,
   );
 });
+
+test('atajo de una compra a cuotas con tarjeta conserva las cuotas', async () => {
+  const { validarPlantilla, movimientoDesdePlantilla } = await import('../../js/domain/fijos.js');
+  const p = validarPlantilla({ nombre: 'Tenis', tipo: 'expense', monto: 300000, tarjetaId: 'v', cuotas: 3 });
+  assert.equal(p.cuotas, 3);
+  const m = movimientoDesdePlantilla(p, { id: 'm', fecha: '2026-12-10' });
+  assert.equal(m.esCuota, true);
+  assert.deepEqual(m.cuotaInfo, { nCuotas: 3 });
+  assert.equal(
+    validarPlantilla({ nombre: 'X', tipo: 'expense', monto: 1, accountId: 'a', cuotas: 3 }).cuotas,
+    null,
+  );
+});
