@@ -1809,6 +1809,8 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     } else {
       data = carga.datos;
     }
+    // Un pago programado que ya llegó a su fecha cubre su extracto desde hoy.
+    sincronizarCiclos(data);
     data.investments.forEach(inv=>{
       if(inv.termMonths==null && inv.termDays!=null) inv.termMonths = Math.max(1, Math.round(inv.termDays/30));
     });

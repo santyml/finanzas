@@ -715,3 +715,51 @@ test('extracto de tarjeta guardado dos veces: un solo ciclo y un solo interés; 
   guardarExtractoTarjeta(conBanco, t, campos, id);
   assert.equal(conBanco.transactions.length, 1);
 });
+
+test('extracto: un pago futuro no lo cubre todavía y un abono parcial baja lo que falta del mínimo', async () => {
+  const { sincronizarCiclos, pagoEsperadoCiclo } = await import('../../js/domain/tarjetas.js');
+  const tarjeta = { id: 'c', alias: 'Visa', diaCorte: 25, diaLimitePago: 11, tasaEA: 30, saldoInicial: 900000 };
+  const ciclo = {
+    id: 'ci',
+    tarjetaId: 'c',
+    fechaCorte: '2026-11-25',
+    fechaLimitePago: '2026-12-11',
+    pagoMinimo: 100000,
+    pagoTotal: 900000,
+    pagado: false,
+  };
+  const datos = {
+    tarjetas: [tarjeta],
+    ciclos: [ciclo],
+    accounts: [{ id: 'a', startBalance: 0 }],
+    comprasDiferidas: [],
+    transactions: [
+      {
+        id: 'f',
+        type: 'pago_tarjeta',
+        amount: 100000,
+        date: '2026-12-17',
+        tarjetaId: 'c',
+        accountId: 'a',
+        estado: 'confirmado',
+      },
+    ],
+  };
+  sincronizarCiclos(datos, '2026-12-10');
+  assert.equal(datos.ciclos[0].pagado, false);
+  datos.transactions = [
+    {
+      id: 'p',
+      type: 'pago_tarjeta',
+      amount: 40000,
+      date: '2026-12-01',
+      tarjetaId: 'c',
+      accountId: 'a',
+      estado: 'confirmado',
+    },
+  ];
+  sincronizarCiclos(datos, '2026-12-10');
+  const e = pagoEsperadoCiclo(tarjeta, datos, '2026-12-10');
+  assert.equal(e.fuente, 'extracto');
+  assert.equal(e.monto, 60000);
+});

@@ -236,24 +236,33 @@ export function cicloVigente(ciclos, tarjetaId, hoy = diaBogota()) {
 }
 
 /**
+ * Pagos confirmados a la tarjeta desde el corte y hasta hoy. Un pago programado a futuro todavía
+ * no cubre nada: hasta su fecha, el vencimiento sigue pendiente.
+ */
+export function pagadoDesdeCorte(transacciones, tarjetaId, fechaCorte, hoy = diaBogota()) {
+  return transacciones.reduce(
+    (s, t) =>
+      t.type === 'pago_tarjeta' &&
+      t.tarjetaId === tarjetaId &&
+      t.estado !== 'descartado' &&
+      t.estado !== 'pendiente_revision' &&
+      t.date >= fechaCorte &&
+      t.date <= hoy
+        ? s + aEntero(t.amount)
+        : s,
+    0,
+  );
+}
+
+/**
  * Recalcula si cada ciclo quedó pagado: los pagos confirmados desde su corte cubren el mínimo.
  * Es reversible: si se borra o descarta el pago, el ciclo vuelve a "no pagado" y su alerta regresa.
  * Devuelve copias: no modifica los ciclos recibidos.
  */
-export function actualizarCiclos(ciclos, transacciones, tarjetaId) {
+export function actualizarCiclos(ciclos, transacciones, tarjetaId, hoy = diaBogota()) {
   return ciclos.map((c) => {
     if (c.tarjetaId !== tarjetaId) return c;
-    const pagos = transacciones.reduce(
-      (s, t) =>
-        t.type === 'pago_tarjeta' &&
-        t.tarjetaId === tarjetaId &&
-        t.estado !== 'descartado' &&
-        t.estado !== 'pendiente_revision' &&
-        t.date >= c.fechaCorte
-          ? s + aEntero(t.amount)
-          : s,
-      0,
-    );
+    const pagos = pagadoDesdeCorte(transacciones, tarjetaId, c.fechaCorte, hoy);
     if (pagos >= aEntero(c.pagoMinimo)) return c.pagado ? c : { ...c, pagado: true };
     return c.pagado ? { ...c, pagado: false } : c;
   });
@@ -263,9 +272,9 @@ export function actualizarCiclos(ciclos, transacciones, tarjetaId) {
  * Recalcula los ciclos de todas las tarjetas. Se llama en cada guardado, así un pago que llega por
  * mensaje del banco, un extracto registrado después del pago o un pago borrado quedan reflejados.
  */
-export function sincronizarCiclos(datos) {
+export function sincronizarCiclos(datos, hoy = diaBogota()) {
   let ciclos = datos.ciclos || [];
-  for (const t of datos.tarjetas || []) ciclos = actualizarCiclos(ciclos, datos.transactions, t.id);
+  for (const t of datos.tarjetas || []) ciclos = actualizarCiclos(ciclos, datos.transactions, t.id, hoy);
   datos.ciclos = ciclos;
   return datos;
 }
@@ -333,7 +342,12 @@ export function pagosEsperadosTarjeta(tarjeta, datos, hoy = diaBogota(), fin = n
           monto = 0;
           fuente = 'pagado';
         } else if (aEntero(ciclo.pagoMinimo) > 0) {
-          monto = aEntero(ciclo.pagoMinimo);
+          // Lo que falta del mínimo: un abono parcial después del corte ya lo redujo.
+          monto = Math.max(
+            0,
+            aEntero(ciclo.pagoMinimo) -
+              pagadoDesdeCorte(datos.transactions, tarjeta.id, ciclo.fechaCorte, hoy),
+          );
           fuente = 'extracto';
         }
       }
