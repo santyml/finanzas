@@ -77,38 +77,65 @@ export function validarGastoFijo(fijo) {
  * cambie (un servicio que varía). Así el cobro real reemplaza al fijo y no se cuenta dos veces.
  */
 export function cobrosDelFijo(transacciones, fijo, mes, fijos = null) {
-  const porNombre = (f, t) => {
-    const nombres = new Set([normalizarComercio(f.nombre), normalizarComercio(f.comercio)]);
-    nombres.delete('');
-    const esDelTipo = f.tipo === 'income' ? t.type === 'income' : TIPOS_GASTO.has(t.type);
-    if (!esDelTipo) return false;
-    if (nombres.has(normalizarComercio(t.comercio || t.note)) && mismoMedio(t, f)) return true;
-    // Con otro texto (el arriendo pagado por transferencia "a JUAN PEREZ"): el mismo monto exacto,
-    // con el mismo medio de pago (los dos lo dicen) y a 3 días o menos de su fecha.
-    const medio = (x) => (x.tarjetaId ? `t:${x.tarjetaId}` : x.accountId ? `a:${x.accountId}` : null);
-    return (
-      !!medio(f) &&
-      medio(f) === medio(t) &&
-      aEntero(t.amount) === aEntero(f.monto) &&
-      Math.abs(diasEntre(String(t.date).slice(0, 10), diaEfectivoDelMes(mes, f.diaMes))) <= 3
-    );
-  };
-  // Con la lista de fijos, un cobro real que encaja con varios (internet y celular "Claro" en la
-  // misma cuenta) es de uno solo: el de monto más parecido.
-  const esElMejor = (t) => {
-    if (!fijos) return true;
-    const candidatos = fijos.filter((f) => f.activo !== false && porNombre(f, t));
-    if (candidatos.length < 2) return true;
-    const dif = (f) => Math.abs(aEntero(f.monto) - aEntero(t.amount));
-    const mejor = candidatos.reduce((a, b) => (dif(b) < dif(a) ? b : a));
-    return mejor.id === fijo.id;
-  };
+  const lista = fijos?.some((f) => f.id === fijo.id) ? fijos : [...(fijos ?? []), fijo];
+  const asignados = asignarCobrosFijos(transacciones, lista, mes);
   return (transacciones ?? []).filter(
     (t) =>
       cuenta(t) &&
-      String(t.date).slice(0, 7) === mes &&
-      (t.fijoId === fijo.id || (!t.fijoId && porNombre(fijo, t) && esElMejor(t))),
+      ((t.fijoId === fijo.id && String(t.date).slice(0, 7) === mes) || asignados.get(t) === fijo.id),
   );
+}
+
+/**
+ * Reparte los movimientos reales entre los fijos de `mes`, uno a uno. Un movimiento cubre un fijo:
+ * - por comercio (mismo nombre, mismo mes y mismo medio si los dos lo dicen); o
+ * - con otro texto (el arriendo pagado "a JUAN PEREZ"): mismo monto exacto, mismo medio de pago
+ *   (los dos lo dicen) y a 3 días o menos de la fecha del fijo, aunque caiga en el mes anterior.
+ * Primero el comercio, luego el monto más parecido y la fecha más cercana. Un movimiento es de un
+ * solo fijo; por monto, un fijo ya cubierto no toma otro (dos colegios de 500.000 son dos cobros).
+ * @returns {Map<object, string>} movimiento → id del fijo
+ */
+function asignarCobrosFijos(transacciones, fijos, mes) {
+  const activos = fijos.filter((f) => f.activo !== false);
+  const medio = (x) => (x.tarjetaId ? `t:${x.tarjetaId}` : x.accountId ? `a:${x.accountId}` : null);
+  const pares = [];
+  for (const t of transacciones ?? []) {
+    if (!cuenta(t) || t.fijoId) continue;
+    const fecha = String(t.date).slice(0, 10);
+    for (const f of activos) {
+      const esDelTipo = f.tipo === 'income' ? t.type === 'income' : TIPOS_GASTO.has(t.type);
+      if (!esDelTipo) continue;
+      const nombres = new Set([normalizarComercio(f.nombre), normalizarComercio(f.comercio)]);
+      nombres.delete('');
+      // Sin día válido no hay fecha con qué comparar: solo cuenta el comercio.
+      const dia = Number(f.diaMes);
+      const dist =
+        Number.isInteger(dia) && dia >= 1 && dia <= 31
+          ? Math.abs(diasEntre(fecha, diaEfectivoDelMes(mes, dia)))
+          : Infinity;
+      const dif = Math.abs(aEntero(f.monto) - aEntero(t.amount));
+      const porNombre =
+        fecha.slice(0, 7) === mes &&
+        nombres.has(normalizarComercio(t.comercio || t.note)) &&
+        mismoMedio(t, f);
+      const porMonto = !!medio(f) && medio(f) === medio(t) && dif === 0 && dist <= 3;
+      if (porNombre || porMonto) pares.push({ t, f, porNombre, dif, dist });
+    }
+  }
+  pares.sort((a, b) => b.porNombre - a.porNombre || a.dif - b.dif || a.dist - b.dist);
+  const asignados = new Map();
+  const cubiertos = new Set(
+    (transacciones ?? [])
+      .filter((t) => cuenta(t) && t.fijoId && String(t.date).slice(0, 7) === mes)
+      .map((t) => t.fijoId),
+  );
+  for (const p of pares) {
+    if (asignados.has(p.t)) continue;
+    if (!p.porNombre && cubiertos.has(p.f.id)) continue;
+    asignados.set(p.t, p.f.id);
+    cubiertos.add(p.f.id);
+  }
+  return asignados;
 }
 
 /**

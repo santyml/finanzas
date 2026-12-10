@@ -1344,3 +1344,45 @@ test('editar un fijo: las partes de su pendiente dividido no toman cada una el m
     [700000, 300000],
   );
 });
+
+test('fijos: dos fijos del mismo monto y cuenta se cubren uno a uno con dos pagos', async () => {
+  const { cobrosDelFijo } = await import('../../js/domain/fijos.js');
+  const juan = { id: 'j', nombre: 'Colegio Juan', tipo: 'expense', monto: 500000, diaMes: 5, accountId: 'A' };
+  const ana = { id: 'n', nombre: 'Colegio Ana', tipo: 'expense', monto: 500000, diaMes: 6, accountId: 'A' };
+  const pago = (id, date) => ({
+    id,
+    type: 'expense',
+    amount: 500000,
+    date,
+    comercio: 'PAGO PSE COLEGIO',
+    accountId: 'A',
+    estado: 'confirmado',
+  });
+  const tx = [pago('x', '2026-12-05'), pago('y', '2026-12-06')];
+  const fijos = [juan, ana];
+  assert.equal(cobrosDelFijo(tx, juan, '2026-12', fijos).length, 1);
+  assert.equal(cobrosDelFijo(tx, ana, '2026-12', fijos).length, 1);
+  // Con un solo pago, solo uno queda cubierto.
+  assert.equal(
+    cobrosDelFijo([tx[0]], ana, '2026-12', fijos).length +
+      cobrosDelFijo([tx[0]], juan, '2026-12', fijos).length,
+    1,
+  );
+});
+
+test('fijos: el arriendo del día 1 pagado el 30 del mes anterior cubre el del mes', async () => {
+  const { cobrosDelFijo } = await import('../../js/domain/fijos.js');
+  const fijo = { id: 'f', nombre: 'Arriendo', tipo: 'expense', monto: 1000000, diaMes: 1, accountId: 'A' };
+  const tx = [
+    {
+      id: 't',
+      type: 'expense',
+      amount: 1000000,
+      date: '2026-11-30',
+      comercio: 'TRANSFERENCIA A JUAN PEREZ',
+      accountId: 'A',
+      estado: 'confirmado',
+    },
+  ];
+  assert.equal(cobrosDelFijo(tx, fijo, '2026-12', [fijo]).length, 1);
+});
