@@ -8,6 +8,7 @@ import { crearPanelUI } from './panel.js';
 import { crearRapidoUI } from './rapido.js';
 import { crearAnalisisUI } from './analisis.js';
 import { crearLadderingUI } from './laddering.js';
+import { crearBusquedaUI } from './busqueda.js';
 import { tieneBloqueoActivo } from '../services/seguridad.js';
 
 const PESTANAS_IZQ = [
@@ -204,6 +205,7 @@ export async function iniciarInterfaz(interfaz, ctx) {
     document.getElementById('txAmount')?.focus();
   };
   const nav = crearNavegacion(null, abrirRegistro);
+  crearBusquedaUI(ctx, { ir: (id) => nav.ir(id), abrirRegistro, ingesta });
 
   interfaz.alEliminar = (mensaje, deshacer) => snackbar(mensaje, 'Deshacer', deshacer);
   interfaz.render = () => {

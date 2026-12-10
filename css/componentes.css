@@ -2945,4 +2945,141 @@ body.bloqueado > :not(#overlayPin) {
 }
 .tabla-neto td.monto {
   white-space: nowrap;
+/* ---------- Búsqueda global (paleta de comandos) ---------- */
+.barra-superior .busqueda-lupa {
+  margin-left: auto;
+}
+.riel-buscar {
+  display: none;
+}
+@media (min-width: 1000px) {
+  .riel-buscar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 12px;
+    border-radius: var(--radius-control);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    font: inherit;
+    cursor: pointer;
+  }
+  .riel-buscar svg {
+    width: 18px;
+    height: 18px;
+  }
+  .riel-buscar .busqueda-kbd {
+    margin-left: auto;
+  }
+}
+.busqueda-overlay {
+  align-items: flex-start;
+}
+.busqueda-caja {
+  margin-top: max(12px, 8vh);
+  border-radius: var(--radius-hero);
+  padding: 14px;
+  max-height: 80vh;
+  display: flex;
+  flex-direction: column;
+}
+.busqueda-cab {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.busqueda-cab svg {
+  width: 20px;
+  height: 20px;
+  color: var(--muted);
+  flex: none;
+}
+.busqueda-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+  padding: 8px 2px;
+}
+.busqueda-input:focus {
+  outline: none;
+}
+.busqueda-kbd {
+  font: inherit;
+  font-size: 11px;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 1px 6px;
+}
+.busqueda-resumen {
+  font-size: 12px;
+  color: var(--muted);
+  padding: 8px 2px;
+}
+.busqueda-lista {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.busqueda-grupo + .busqueda-grupo {
+  margin-top: 8px;
+}
+.busqueda-grupo-titulo {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  padding: 6px 4px;
+}
+.busqueda-op {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+.busqueda-op[aria-selected='true'] {
+  background: var(--surface-2);
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.busqueda-op-texto {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.busqueda-op-titulo {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.busqueda-op-sub {
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.busqueda-op-monto {
+  font-weight: 700;
+  white-space: nowrap;
+}
+.busqueda-op-monto.income {
+  color: var(--bonus);
+}
+.busqueda-op-monto.neutral {
+  color: var(--muted);
 }

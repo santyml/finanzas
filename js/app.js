@@ -1807,6 +1807,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
       preguntar: askConfirm,
       uid,
       descargar,
+      abrirEdicion: openEditModal,
     });
     sesionDesbloqueada = true;
     renderAll();
