@@ -84,7 +84,9 @@ function grafico(serie) {
           cy: y(p.neto).toFixed(1),
           r: i === serie.length - 1 ? 4 : 2.5,
         },
-        s('title', {}, `${etiquetaMes(p.mes)}: ${formatear(p.neto)}`),
+        document.body.classList.contains('discreto')
+          ? null
+          : s('title', {}, `${etiquetaMes(p.mes)}: ${formatear(p.neto)}`),
       ),
     ),
   );

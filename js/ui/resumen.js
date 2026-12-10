@@ -1,6 +1,6 @@
 /** "Resumen del mes" imprimible: vista limpia que se guarda como PDF con el diálogo de impresión. */
 
-import { h } from './dom.js';
+import { h, monto } from './dom.js';
 import { formatear } from '../domain/money.js';
 import { resumenMes } from '../services/reportes.js';
 
@@ -39,7 +39,7 @@ function cifra(titulo, valor, c, anterior) {
     { class: 'resumen-cifra' },
     h('span', { class: 'resumen-cifra-titulo' }, titulo),
     h('b', { class: 'monto' }, formatear(valor)),
-    h('span', { class: 'nota' }, `${textoCambio(c)} vs. mes anterior (${formatear(anterior)})`),
+    h('span', { class: 'nota' }, `${textoCambio(c)} vs. mes anterior (`, monto(anterior), ')'),
   );
 }
 

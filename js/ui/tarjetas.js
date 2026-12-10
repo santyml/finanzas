@@ -395,7 +395,7 @@ export function crearTarjetasUI(ctx) {
           ctx.renderAll();
         }),
       },
-      `Poner cuotas al día (${formatear(total)} de intereses)`,
+      ['Poner cuotas al día (', monto(total), ' de intereses)'],
     );
   }
 

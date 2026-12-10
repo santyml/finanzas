@@ -22,6 +22,7 @@ import { iniciarInterfaz } from './ui/principal.js';
 import { activarCombobox } from './ui/combobox.js';
 import { iconoHtml } from './ui/iconos.js';
 import { VALOR_OTRA } from './ui/categoriaSelector.js';
+import { h } from './ui/dom.js';
 import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, etiquetasDe } from './domain/etiquetas.js';
 
 
@@ -1080,7 +1081,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     const etiqsDisponibles = etiquetasDisponibles(delMes);
     if(historyEtiqueta && !etiqsDisponibles.includes(historyEtiqueta)) historyEtiqueta = '';
     if(etiqSelect){
-      etiqSelect.innerHTML = `<option value="">Todas las etiquetas</option>` + etiqsDisponibles.map(e=>`<option value="${escapeAttr(e)}">${escapeAttr(e)}</option>`).join('');
+      etiqSelect.replaceChildren(h('option',{value:''},'Todas las etiquetas'), ...etiqsDisponibles.map(e=>h('option',{value:e},e)));
       etiqSelect.value = historyEtiqueta;
       etiqSelect.hidden = etiqsDisponibles.length===0;
     }

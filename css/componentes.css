@@ -1955,6 +1955,8 @@ body.discreto
     .tarjeta-visual .btn-row .btn-ghost,
     #vistaTarjetas .nota,
     #vistaPresupuesto .nota,
+    #vistaLaddering .nota,
+    .sugerencia-presupuesto input,
     #reportsList .report-card *,
     #reportsList > *,
     .goal-source-box label,
