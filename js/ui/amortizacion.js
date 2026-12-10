@@ -416,7 +416,12 @@ export function crearAmortizacionUI(ctx) {
             open: formAbierto,
             ontoggle: (e) => {
               formAbierto = e.target.open;
-              if (!formAbierto) editandoId = null;
+              // Cancelar una edición rehace el formulario: si no, "Agregar" guardaría encima del
+              // préstamo que se estaba editando.
+              if (!formAbierto && editandoId) {
+                editandoId = null;
+                render();
+              }
             },
           },
           h('summary', {}, editando ? `Editar ${editando.nombre}` : 'Agregar préstamo'),
