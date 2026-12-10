@@ -59,7 +59,7 @@ export function vistaResumen(r) {
             cifra('Gastos', r.gastos, r.cambios.gastos, r.anterior.gastos),
             cifra('Ahorro', r.ahorro, r.cambios.ahorro, r.anterior.ahorro),
           ),
-          h('p', {}, `Tasa de ahorro: ${r.tasaAhorro} % (mes anterior: ${r.anterior.tasaAhorro} %).`),
+          h('p', {}, `Tasa de ahorro: ${r.textoTasaAhorro} (mes anterior: ${r.textoTasaAhorroAnterior}).`),
           h('h2', {}, 'Dónde se fue el dinero'),
           r.topCategorias.length
             ? h(

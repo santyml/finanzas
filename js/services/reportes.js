@@ -1,6 +1,6 @@
 /** Reportes: agregados que pueden salir del dispositivo, sin nombres ni movimientos. */
 
-import { estadisticasMes } from '../domain/movimientos.js';
+import { estadisticasMes, textoTasaAhorro } from '../domain/movimientos.js';
 import { patrimonio } from '../domain/presupuesto.js';
 import { sumarMeses } from '../domain/fechas.js';
 import { formatear } from '../domain/money.js';
@@ -53,7 +53,7 @@ Mes: ${a.mes}
 Ingresos: ${formatear(a.ingresos)}
 Gastos: ${formatear(a.gastos)}
 Balance: ${formatear(a.balance)}
-Tasa de ahorro: ${a.tasaAhorro} %
+Tasa de ahorro: ${textoTasaAhorro({ income: a.ingresos, expense: a.gastos, savingsRate: a.tasaAhorro })}
 Gastos por categoría: ${lineas.join('; ') || 'sin gastos'}
 Activos: ${formatear(a.activos)}
 Pasivos: ${formatear(a.pasivos)}
@@ -107,6 +107,8 @@ export function resumenMes(datos, mes, { top = 5 } = {}) {
     gastos: a.expense,
     ahorro: a.balance,
     tasaAhorro: a.savingsRate,
+    textoTasaAhorro: textoTasaAhorro(a),
+    textoTasaAhorroAnterior: textoTasaAhorro(b),
     anterior: { ingresos: b.income, gastos: b.expense, ahorro: b.balance, tasaAhorro: b.savingsRate },
     cambios: {
       ingresos: cambio(a.income, b.income),
