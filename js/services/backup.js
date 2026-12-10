@@ -1,6 +1,7 @@
 /** Exportación e importación de copias, con cifrado opcional AES-GCM y PBKDF2. */
 
 import { buscarCandidatoManual } from './conciliacion.js';
+import { buscarDuplicado, completarDesdeFuente } from './deduplicacion.js';
 
 const ITERACIONES = 310000;
 const FECHA_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -140,8 +141,31 @@ function conservarSincronizados(nuevos, actuales) {
   const traidos = [];
   for (const item of actuales.ingesta ?? []) {
     if (!item?.rowId || enCopia.has(item.rowId)) continue;
-    (nuevos.ingesta ??= []).push(structuredClone(item));
+    const itemCopia = structuredClone(item);
+    (nuevos.ingesta ??= []).push(itemCopia);
     const mov = (actuales.transactions ?? []).find((t) => t.id === item.movimientoId);
+    if (mov && idsCopia.has(mov.id)) {
+      // La copia ya tiene este movimiento, pero en una versión anterior: gana lo que el correo le
+      // agregó después (cuotas, referencia, fuentes) y su plan de cuotas si la copia no lo tiene.
+      const enLaCopia = nuevos.transactions.find((t) => t.id === mov.id);
+      completarDesdeFuente(enLaCopia, mov);
+      traerPlan(nuevos, actuales, mov.id, idsCopia, traidos);
+      continue;
+    }
+    // El mismo cargo puede estar en la copia con otro id (importado del extracto): se le une.
+    const yaEnCopia =
+      mov && mov.estado !== 'descartado'
+        ? buscarDuplicado(
+            mov,
+            'gmail',
+            (nuevos.transactions ?? []).filter((t) => t.fuentes?.length),
+          )
+        : null;
+    if (yaEnCopia) {
+      completarDesdeFuente(yaEnCopia, mov);
+      itemCopia.movimientoId = yaEnCopia.id;
+      continue;
+    }
     if (mov && !idsCopia.has(mov.id)) {
       const copia = structuredClone(mov);
       // Lo que el usuario ya descartó sigue descartado.
@@ -296,5 +320,19 @@ export async function descifrar(paquete, clave) {
     return JSON.parse(new TextDecoder().decode(plano));
   } catch {
     throw new Error('Clave incorrecta o archivo dañado');
+  }
+}
+
+/** Trae el plan de cuotas de un movimiento (y los intereses que causó) si la copia no lo tiene. */
+function traerPlan(nuevos, actuales, movimientoId, idsCopia, traidos) {
+  if ((nuevos.comprasDiferidas ?? []).some((c) => c.movimientoId === movimientoId)) return;
+  for (const c of actuales.comprasDiferidas ?? []) {
+    if (c.movimientoId !== movimientoId) continue;
+    (nuevos.comprasDiferidas ??= []).push(structuredClone(c));
+    for (const t of actuales.transactions ?? [])
+      if (t.diferidaId === c.id && !idsCopia.has(t.id)) {
+        traidos.push(structuredClone(t));
+        idsCopia.add(t.id);
+      }
   }
 }

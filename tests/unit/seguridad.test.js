@@ -602,3 +602,59 @@ test('restaurar trae la cuenta nueva de un movimiento sincronizado después de l
   const r = prepararRestauracion(actuales, copia, migrar);
   assert.ok(r.accounts.some((a) => a.id === 'n'));
 });
+
+test('restaurar: el correo sincronizado se une al mismo cargo que la copia trajo del extracto', () => {
+  const cargo = {
+    type: 'expense',
+    amount: 120000,
+    date: '2026-12-03',
+    comercio: 'EXITO',
+    accountId: 'a',
+    estado: 'confirmado',
+  };
+  const copia = {
+    accounts: [{ id: 'a', name: 'Banco', startBalance: 0 }],
+    ingesta: [],
+    transactions: [{ ...cargo, id: 'csv1', origen: 'importacion', fuentes: [{ fuente: 'csv', hash: 'h' }] }],
+  };
+  const actuales = {
+    accounts: copia.accounts,
+    ingesta: [{ rowId: 'r', estado: 'importado', movimientoId: 'g' }],
+    transactions: [
+      { ...cargo, id: 'g', origen: 'gmail', hora: '10:00', fuentes: [{ fuente: 'gmail', rowId: 'r' }] },
+    ],
+  };
+  const r = prepararRestauracion(actuales, copia, migrar);
+  assert.equal(r.transactions.filter((t) => t.estado === 'confirmado').length, 1);
+  assert.equal(r.ingesta.find((i) => i.rowId === 'r').movimientoId, 'csv1');
+});
+
+test('restaurar: un movimiento que la copia ya tenía recupera el plan de cuotas que el correo le agregó', () => {
+  const base = {
+    id: 'm1',
+    type: 'expense',
+    amount: 1200000,
+    date: '2026-12-01',
+    comercio: 'TV',
+    tarjetaId: 'v',
+    estado: 'confirmado',
+    origen: 'gmail',
+  };
+  const copia = {
+    tarjetas: [{ id: 'v' }],
+    ingesta: [],
+    comprasDiferidas: [],
+    transactions: [{ ...base, fuentes: [] }],
+  };
+  const actuales = {
+    tarjetas: [{ id: 'v' }],
+    ingesta: [{ rowId: 'r', estado: 'importado', movimientoId: 'm1' }],
+    comprasDiferidas: [{ id: 'd', movimientoId: 'm1', tarjetaId: 'v', nCuotas: 6, cuotasPagadas: 0 }],
+    transactions: [
+      { ...base, esCuota: true, cuotaInfo: { nCuotas: 6 }, fuentes: [{ fuente: 'gmail', rowId: 'r' }] },
+    ],
+  };
+  const r = prepararRestauracion(actuales, copia, migrar);
+  assert.equal(r.comprasDiferidas.length, 1);
+  assert.equal(r.transactions[0].esCuota, true);
+});
