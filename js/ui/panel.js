@@ -28,6 +28,7 @@ import { prepararRestauracion } from '../services/backup.js';
 import { tamanoDatos } from '../db.js';
 import { migrar, VERSION_ACTUAL } from '../services/migraciones.js';
 import { CATEGORIAS_GASTO } from '../domain/categorias.js';
+import { seccionReglas } from './reglas.js';
 
 export const VERSION_APP = '8.0.0';
 const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
@@ -886,6 +887,8 @@ export function crearPanelUI(ctx, ingesta) {
         ),
         campo('Guía inicial', uso),
       ),
+      encabezado('Reglas aprendidas'),
+      seccionReglas(ctx, accion),
       encabezado('Exportar'),
       h(
         'div',
