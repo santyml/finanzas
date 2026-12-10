@@ -1,7 +1,7 @@
 /** Presupuesto por categoría, recurrentes y panel de patrimonio. */
 
 import { aEntero, sumar } from './money.js';
-import { sumarMeses } from './fechas.js';
+import { sumarMeses, ultimoDiaMes } from './fechas.js';
 import { cuenta, estadisticasMes, saldoCuenta, saldoDeuda, TIPOS_GASTO } from './movimientos.js';
 import { saldoTarjeta } from './tarjetas.js';
 import { normalizarComercio } from './categorias.js';
@@ -115,4 +115,123 @@ export function efectivoDelMes(datos, mes) {
       gastado += aEntero(t.amount);
   }
   return { retirado, gastado, sinRastrear: Math.max(0, retirado - gastado) };
+}
+
+/** Mediana de una lista de números (promedio de los dos centrales si la cantidad es par). */
+export function mediana(valores) {
+  if (!valores.length) return 0;
+  const v = [...valores].sort((a, b) => a - b);
+  const m = Math.floor(v.length / 2);
+  return v.length % 2 ? v[m] : Math.round((v[m - 1] + v[m]) / 2);
+}
+
+/**
+ * Presupuesto sugerido por categoría: la mediana del gasto en los últimos meses terminados
+ * (hasta `maxMeses`), redondeada hacia arriba a `redondeo`. Solo cuentan los meses con movimientos,
+ * para que un mes sin registrar no hunda la mediana; con menos de `minMeses` no se sugiere nada.
+ * Un mes con datos en que la categoría no aparece cuenta como 0.
+ * @returns {{categoria:string, sugerido:number, mediana:number, meses:number}[]}
+ */
+export function sugerirPresupuestos(
+  transacciones,
+  mes,
+  { maxMeses = 6, minMeses = 3, redondeo = 10000 } = {},
+) {
+  const meses = [];
+  for (let i = 1; i <= maxMeses; i++) {
+    const est = estadisticasMes(transacciones, sumarMeses(mes, -i));
+    if (est.count > 0) meses.push(est.byCategory);
+  }
+  if (meses.length < minMeses) return [];
+  const categorias = new Set(meses.flatMap((m) => Object.keys(m)));
+  const salida = [];
+  for (const categoria of categorias) {
+    const med = mediana(meses.map((m) => m[categoria] || 0));
+    if (med <= 0) continue;
+    const sugerido = redondeo > 0 ? Math.ceil(med / redondeo) * redondeo : med;
+    salida.push({ categoria, sugerido, mediana: med, meses: meses.length });
+  }
+  return salida.sort((a, b) => b.sugerido - a.sugerido || a.categoria.localeCompare(b.categoria));
+}
+
+/**
+ * Ritmo del gasto frente al avance del mes: a mitad de mes lo esperado es la mitad del límite.
+ * `desvio` es el porcentaje por encima (+) o por debajo (−) de lo esperado a la fecha `dia`.
+ * Con ±5 % se considera "al ritmo". Un mes ya cerrado compara contra el límite completo.
+ */
+export function ritmoPresupuesto({ gastado, limite }, mes, dia) {
+  const total = ultimoDiaMes(mes);
+  const hoyMes = String(dia).slice(0, 7);
+  const dias = hoyMes > mes ? total : hoyMes < mes ? 0 : Number(String(dia).slice(8, 10));
+  const fraccion = dias / total;
+  const esperado = Math.round(aEntero(limite) * fraccion);
+  if (esperado <= 0) return { esperado: 0, desvio: 0, estado: 'sin-ritmo', texto: 'El mes aún no empieza.' };
+  const desvio = Math.round(((aEntero(gastado) - esperado) / esperado) * 100);
+  const estado = desvio > 5 ? 'encima' : desvio < -5 ? 'debajo' : 'al-ritmo';
+  const texto =
+    estado === 'encima'
+      ? `Vas ${desvio} % por encima del ritmo del mes.`
+      : estado === 'debajo'
+        ? `Vas ${-desvio} % por debajo del ritmo del mes.`
+        : 'Vas al ritmo del mes.';
+  return { esperado, desvio, estado, texto };
+}
+
+/** Avance de presupuestos con su ritmo a la fecha `dia` (AAAA-MM-DD). */
+export function avanceConRitmo(presupuestos, transacciones, dia) {
+  const mes = String(dia).slice(0, 7);
+  return avancePresupuestos(presupuestos, transacciones, mes).map((a) => ({
+    ...a,
+    ritmo: ritmoPresupuesto(a, mes, dia),
+  }));
+}
+
+/** Clasificación por defecto de categorías para la regla 50/30/20 (lo que no esté aquí es "deseos"). */
+export const CLASIFICACION_503020 = {
+  Vivienda: 'necesidades',
+  Servicios: 'necesidades',
+  Alimentación: 'necesidades',
+  Transporte: 'necesidades',
+  Salud: 'necesidades',
+  Educación: 'necesidades',
+  Deudas: 'necesidades',
+  'Cobros bancarios': 'necesidades',
+  'Pensión y ahorro': 'ahorro',
+};
+
+/**
+ * Regla 50/30/20 sobre el ingreso del mes: necesidades (50 %), deseos (30 %) y ahorro (20 %).
+ * El ahorro es lo que queda del ingreso tras necesidades y deseos (incluye lo enviado a
+ * "Pensión y ahorro", que no se cuenta como gasto aquí); puede ser negativo.
+ */
+export function regla503020(transacciones, mes, clasificacion = CLASIFICACION_503020) {
+  const { income, byCategory } = estadisticasMes(transacciones, mes);
+  const montos = { necesidades: 0, deseos: 0 };
+  for (const [cat, valor] of Object.entries(byCategory)) {
+    const grupo = clasificacion[cat] || 'deseos';
+    if (grupo in montos) montos[grupo] += valor;
+  }
+  const ahorro = income - montos.necesidades - montos.deseos;
+  const pct = (v) => (income > 0 ? Math.round((v / income) * 100) : 0);
+  const grupo = (clave, nombre, objetivo, monto) => {
+    const porcentaje = pct(monto);
+    const cumple = clave === 'ahorro' ? porcentaje >= objetivo : porcentaje <= objetivo;
+    return {
+      clave,
+      nombre,
+      objetivo,
+      monto,
+      porcentaje,
+      ideal: Math.round((income * objetivo) / 100),
+      cumple,
+    };
+  };
+  return {
+    ingresos: income,
+    grupos: [
+      grupo('necesidades', 'Necesidades', 50, montos.necesidades),
+      grupo('deseos', 'Deseos', 30, montos.deseos),
+      grupo('ahorro', 'Ahorro', 20, ahorro),
+    ],
+  };
 }

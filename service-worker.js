@@ -66,6 +66,7 @@ const APP_SHELL = [
   './js/ui/panel.js',
   './js/ui/patrimonio.js',
   './js/ui/principal.js',
+  './js/ui/resumen.js',
   './js/ui/rapido.js',
   './js/ui/reglas.js',
   './js/ui/tarjetas.js',
