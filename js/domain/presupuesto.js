@@ -1,6 +1,6 @@
 /** Presupuesto por categoría, recurrentes y panel de patrimonio. */
 
-import { aEntero, sumar } from './money.js';
+import { aEntero, sumar, mediana as medianaBase } from './money.js';
 import { sumarMeses, ultimoDiaMes } from './fechas.js';
 import { cuenta, estadisticasMes, saldoCuenta, saldoDeuda, TIPOS_GASTO } from './movimientos.js';
 import { saldoTarjeta } from './tarjetas.js';
@@ -117,13 +117,8 @@ export function efectivoDelMes(datos, mes) {
   return { retirado, gastado, sinRastrear: Math.max(0, retirado - gastado) };
 }
 
-/** Mediana de una lista de números (promedio de los dos centrales si la cantidad es par). */
-export function mediana(valores) {
-  if (!valores.length) return 0;
-  const v = [...valores].sort((a, b) => a - b);
-  const m = Math.floor(v.length / 2);
-  return v.length % 2 ? v[m] : Math.round((v[m - 1] + v[m]) / 2);
-}
+/** Mediana redondeada al peso (los presupuestos se expresan en pesos enteros). */
+export const mediana = (valores) => medianaBase(valores, { redondear: true });
 
 /**
  * Presupuesto sugerido por categoría: la mediana del gasto en los últimos meses terminados

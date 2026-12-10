@@ -96,3 +96,19 @@ export function interpretarMonto(texto) {
   const decimal = parteDecimal ? Number(`0.${parteDecimal.replace(/\D/g, '') || '0'}`) : 0;
   return Math.round(entero + decimal);
 }
+
+/**
+ * Mediana de una lista de números (vacía → 0; par → promedio de los dos centrales).
+ * Con `redondear` el promedio se redondea al peso (para montos); sin él se conserva el decimal
+ * (para estadísticas como la MAD, donde 2,5 no debe volverse 3).
+ * @param {number[]} valores
+ * @param {{redondear?: boolean}} [opciones]
+ */
+export function mediana(valores, { redondear = false } = {}) {
+  if (!valores.length) return 0;
+  const o = [...valores].sort((a, b) => a - b);
+  const m = Math.floor(o.length / 2);
+  if (o.length % 2) return o[m];
+  const promedio = (o[m - 1] + o[m]) / 2;
+  return redondear ? Math.round(promedio) : promedio;
+}

@@ -1,6 +1,7 @@
 /** Exportación e importación de copias, con cifrado opcional AES-GCM y PBKDF2. */
 
 const ITERACIONES = 310000;
+const FECHA_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Copia sin secretos: el token, la URL y la clave nunca salen en un export. */
 export function exportable(datos) {
@@ -97,6 +98,15 @@ export function prepararRestauracion(datosActuales, copiaImportada, migrarFn) {
   for (const clave of ['url', 'token']) {
     delete settings.ingesta[clave];
     if (Object.hasOwn(locales.ingesta ?? {}, clave)) settings.ingesta[clave] = locales.ingesta[clave];
+  }
+  // Campos opcionales que la UI asume bien formados: si la copia los trae dañados, se descartan
+  // (mejor perderlos que romper Análisis, la causación o el filtro de etiquetas).
+  if (!Array.isArray(settings.alertasDescartadas)) settings.alertasDescartadas = [];
+  for (const c of nuevos.comprasDiferidas ?? []) {
+    if (c && Object.hasOwn(c, 'fechaCompra') && !FECHA_RE.test(c.fechaCompra)) delete c.fechaCompra;
+  }
+  for (const t of nuevos.transactions ?? []) {
+    if (t && Object.hasOwn(t, 'etiquetas') && !Array.isArray(t.etiquetas)) delete t.etiquetas;
   }
   return nuevos;
 }

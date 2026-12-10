@@ -13,8 +13,12 @@ const leer = (r) => fs.readFileSync(path.join(raiz, r), 'utf8');
 function tokens(css, selectorRe) {
   const m = css.match(selectorRe);
   assert.ok(m, `bloque de tokens no encontrado: ${selectorRe}`);
-  return Object.fromEntries([...m[1].matchAll(/--([\w-]+):\s*(#[0-9a-f]{6})\b/gi)].map((x) => [x[1], x[2]]));
+  // Se capturan todos los valores (no solo los hex) para que un token de color que deje de ser
+  // hex se detecte como error en vez de desaparecer en silencio de las comprobaciones.
+  return Object.fromEntries([...m[1].matchAll(/--([\w-]+):\s*([^;]+);/g)].map((x) => [x[1], x[2].trim()]));
 }
+
+const HEX = /^#[0-9a-f]{6}$/i;
 
 function luminancia(hex) {
   const [r, g, b] = [1, 3, 5].map((i) => {
@@ -55,8 +59,15 @@ for (const [nombre, t] of [
   ['claro', claro],
   ['oscuro', oscuro],
 ]) {
+  test(`todo token de color esperado existe y es hex en tema ${nombre}`, () => {
+    const esperados = new Set([...PARES_TEXTO.flat(), ...fondos, 'accent', 'hero-acento', 'hero-a']);
+    const malos = [...esperados]
+      .filter((k) => !HEX.test(t[k] ?? ''))
+      .map((k) => `--${k}: ${t[k] ?? '(falta)'}`);
+    assert.deepEqual(malos, []);
+  });
   test(`contraste AA de texto (4,5:1) en tema ${nombre}`, () => {
-    const fallas = PARES_TEXTO.filter(([a, b]) => t[a] && t[b] && ratio(t[a], t[b]) < 4.5).map(
+    const fallas = PARES_TEXTO.filter(([a, b]) => ratio(t[a], t[b]) < 4.5).map(
       ([a, b]) => `${a} sobre ${b}: ${ratio(t[a], t[b]).toFixed(2)}`,
     );
     assert.deepEqual(fallas, []);
