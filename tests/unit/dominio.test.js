@@ -650,3 +650,29 @@ test('compromisos por mes: el mes en curso usa el ingreso esperado y los fijos d
     ],
   );
 });
+
+test('fijos y plantillas: un ingreso no va a tarjeta, nunca cuenta y tarjeta a la vez, y se olvida una cuenta borrada', async () => {
+  const { validarPlantilla, validarGastoFijo, olvidarMedioDePago } = await import('../../js/domain/fijos.js');
+  const ing = validarPlantilla({
+    nombre: 'Sueldo',
+    tipo: 'income',
+    monto: 100,
+    tarjetaId: 'c',
+    accountId: null,
+  });
+  assert.equal(ing.tarjetaId, null);
+  const g = validarGastoFijo({
+    nombre: 'Netflix',
+    tipo: 'expense',
+    monto: 100,
+    diaMes: 5,
+    tarjetaId: 'c',
+    accountId: 'a',
+  });
+  assert.deepEqual([g.accountId, g.tarjetaId], [null, 'c']);
+  const datos = { gastosFijos: [{ accountId: 'a' }], plantillas: [{ tarjetaId: 'c' }] };
+  olvidarMedioDePago(datos, { accountId: 'a' });
+  olvidarMedioDePago(datos, { tarjetaId: 'c' });
+  assert.equal(datos.gastosFijos[0].accountId, null);
+  assert.equal(datos.plantillas[0].tarjetaId, null);
+});

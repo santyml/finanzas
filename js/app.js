@@ -11,6 +11,7 @@ import { proyeccionCdt } from './domain/deudas.js';
 import { diaBogota, plural } from './domain/fechas.js';
 import { sincronizarCiclos } from './domain/tarjetas.js';
 import { quitarDiferidasDe, sincronizarDiferidas, cubrirInteresesEstimados, cambiarMedioDePago } from './domain/causacion.js';
+import { olvidarMedioDePago } from './domain/fijos.js';
 import { limpiarConciliaciones } from './services/conciliacion.js';
 import { cargar, guardar as guardarDb } from './db.js';
 import { migrar } from './services/migraciones.js';
@@ -692,6 +693,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
           if(saldo !== 0 && usada){ showToast(`Esta cuenta tiene ${formatCOP(saldo)}. Trasládalo a otra cuenta antes de eliminarla.`); return; }
           if(!await askConfirm(`¿Eliminar esta cuenta?${saldo ? ` Tu disponible bajará ${formatCOP(saldo)}.` : ''} Sus movimientos se conservan, pero dejarán de sumar a un saldo.`)) return;
           data.accounts = data.accounts.filter(a=>a.id!==id);
+          olvidarMedioDePago(data, { accountId: id });
           await saveData(); renderAll();
         });
       });

@@ -1,5 +1,6 @@
 /** Pantalla de tarjetas, deudas, simulador, flujo de caja y comparador con CDT. */
 
+import { olvidarMedioDePago } from '../domain/fijos.js';
 import {
   h,
   montar,
@@ -388,6 +389,7 @@ export function crearTarjetasUI(ctx) {
             )
               return;
             t.estado = 'cerrada';
+            olvidarMedioDePago(ctx.datos(), { tarjetaId: t.id });
             await ctx.guardar();
             ctx.renderAll();
           }),

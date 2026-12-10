@@ -31,6 +31,23 @@ export function diaEfectivoDelMes(mes, diaMes) {
 }
 
 /** Valida y normaliza un gasto (o ingreso) fijo. */
+/**
+ * Cuenta o tarjeta, nunca ambas: con las dos la tarjeta gana y la cuenta no baja. Un ingreso no
+ * entra a una tarjeta (no movería ningún saldo): se queda sin medio para que se elija una cuenta.
+ */
+function medioDePago(tipo, x) {
+  const tarjetaId = tipo === 'expense' ? (x.tarjetaId ?? null) : null;
+  return { accountId: tarjetaId ? null : (x.accountId ?? null), tarjetaId };
+}
+
+/** Quita de fijos y plantillas una cuenta borrada o una tarjeta cerrada. Muta `datos`. */
+export function olvidarMedioDePago(datos, { accountId, tarjetaId }) {
+  for (const x of [...(datos.gastosFijos ?? []), ...(datos.plantillas ?? [])]) {
+    if (accountId && x.accountId === accountId) x.accountId = null;
+    if (tarjetaId && x.tarjetaId === tarjetaId) x.tarjetaId = null;
+  }
+}
+
 export function validarGastoFijo(fijo) {
   const nombre = String(fijo?.nombre ?? '').trim();
   if (!nombre) throw new Error('Escribe el nombre del gasto fijo');
@@ -47,8 +64,7 @@ export function validarGastoFijo(fijo) {
     monto,
     categoria: String(fijo.categoria ?? '').trim() || categoriaPorDefecto(tipo),
     comercio: String(fijo.comercio ?? '').trim(),
-    accountId: fijo.accountId ?? null,
-    tarjetaId: fijo.tarjetaId ?? null,
+    ...medioDePago(tipo, fijo),
     diaMes,
     activo: fijo.activo !== false,
     ultimoMesGenerado: fijo.ultimoMesGenerado ?? null,
@@ -165,8 +181,7 @@ export function validarPlantilla(p) {
     monto,
     categoria: String(p.categoria ?? '').trim() || categoriaPorDefecto(tipo),
     comercio: String(p.comercio ?? '').trim(),
-    accountId: p.accountId ?? null,
-    tarjetaId: p.tarjetaId ?? null,
+    ...medioDePago(tipo, p),
     method: p.method ?? '',
     note: p.note ?? '',
   };
