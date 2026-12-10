@@ -931,3 +931,38 @@ test('CDT: no se cobra con un aporte fechado después del cobro', async () => {
     /posterior/,
   );
 });
+
+test('proyección: un pago de tarjeta programado cubre el mínimo de ese vencimiento, no se resta dos veces', async () => {
+  const { eventosProyeccion } = await import('../../js/domain/proyeccion.js');
+  const datos = {
+    accounts: [{ id: 'a', startBalance: 500000 }],
+    tarjetas: [{ id: 'v', alias: 'Visa', diaCorte: 5, diaLimitePago: 20, tasaEA: 0, saldoInicial: 0 }],
+    ciclos: [
+      {
+        id: 'c',
+        tarjetaId: 'v',
+        fechaCorte: '2026-12-05',
+        fechaLimitePago: '2026-12-20',
+        pagoMinimo: 100000,
+        pagoTotal: 100000,
+      },
+    ],
+    comprasDiferidas: [],
+    gastosFijos: [],
+    transactions: [
+      { id: 'g', type: 'expense', amount: 100000, date: '2026-12-01', tarjetaId: 'v', estado: 'confirmado' },
+      {
+        id: 'p',
+        type: 'pago_tarjeta',
+        amount: 100000,
+        date: '2026-12-20',
+        tarjetaId: 'v',
+        accountId: 'a',
+        estado: 'confirmado',
+      },
+    ],
+  };
+  const ev = eventosProyeccion(datos, '2026-12-10', '2026-12-31');
+  const salidas = ev.filter((e) => !e.entra).reduce((s, e) => s + e.monto, 0);
+  assert.equal(salidas, 100000);
+});

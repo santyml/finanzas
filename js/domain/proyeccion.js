@@ -361,12 +361,26 @@ export function eventosProyeccion(datos, hoy, fin) {
   // Tarjetas: en cada fecha límite, el pago esperado (mínimo del extracto, o cuotas de diferidas
   // que se facturan en ese corte + mínimo estimado del resto), con el interés que causa cada corte.
   for (const t of (datos.tarjetas || []).filter((x) => x.estado !== 'cerrada')) {
+    // Un pago a la tarjeta ya registrado con fecha futura sale en su fecha (arriba): cubre el
+    // pago esperado de ese vencimiento, que no se resta otra vez.
+    let programado = tx
+      .filter((m) => m.type === 'pago_tarjeta' && m.tarjetaId === t.id && cuenta(m) && String(m.date) > hoy)
+      .map((m) => ({ fecha: String(m.date).slice(0, 10), monto: aEntero(m.amount) }));
     for (const p of pagosEsperadosTarjeta(t, datos, hoy, fin)) {
+      let monto = p.monto;
+      for (const g of programado)
+        if (g.fecha <= p.limitePago && monto > 0) {
+          const usa = Math.min(g.monto, monto);
+          g.monto -= usa;
+          monto -= usa;
+        }
+      programado = programado.filter((g) => g.monto > 0);
+      if (monto <= 0) continue;
       agregar({
         fecha: p.limitePago,
         tipo: 'tarjeta',
         titulo: `Tarjeta ${t.alias}`,
-        monto: p.monto,
+        monto,
         entra: false,
         detalle: p.fuente === 'extracto' ? 'pago mínimo del extracto' : 'pago esperado',
       });
