@@ -213,8 +213,9 @@ test('rápido: sin medio usa la primera cuenta y avisa', () => {
   assert.equal(r.accountId, 'a1');
   assert.equal(r.cuentaDetectada, false);
   const sinEfectivo = { accounts: [{ id: 'b', name: 'Banco', tipo: 'ahorros' }] };
+  // Pagado en efectivo sin cuenta de efectivo: no se descuenta del banco.
   const e = p('tinto 3500 efectivo', sinEfectivo);
-  assert.equal(e.accountId, 'b');
+  assert.equal(e.accountId, null);
   assert.equal(e.comercio, 'tinto');
   const vacio = parsearEntradaRapida('tinto 3500', undefined, { hoy: HOY });
   assert.equal(vacio.accountId, null);
@@ -572,4 +573,15 @@ test('plantillas: movimientoDesdePlantilla', () => {
   assert.equal(movimientoDesdePlantilla({ ...plantilla, comercio: 'Juan Valdez' }).comercio, 'Juan Valdez');
   assert.throws(() => movimientoDesdePlantilla({ ...plantilla, monto: 0 }), /monto/);
   assert.throws(() => movimientoDesdePlantilla(plantilla, { montoOverride: 0 }), /monto/);
+});
+
+test('rápido: los últimos 4 de una tarjeta no se leen como monto', () => {
+  const d = {
+    accounts: [{ id: 'a', name: 'Banco' }],
+    tarjetas: [{ id: 'v', alias: 'Visa', ultimos4: '1234' }],
+    reglas: [],
+  };
+  const r = parsearEntradaRapida('1234 mercado 50000', d, { hoy: HOY });
+  assert.equal(r.monto ?? r.amount, 50000);
+  assert.equal(r.tarjetaId, 'v');
 });

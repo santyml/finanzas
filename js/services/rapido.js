@@ -181,10 +181,24 @@ function extraerCuotas(tokens) {
   return null;
 }
 
-function extraerMonto(tokens) {
+function extraerMonto(tokens, identificadores = new Set()) {
   const candidatos = [];
   tokens.forEach((t, i) => {
     if (t.usado) return;
+    // "1234" igual a los últimos 4 de una tarjeta o cuenta la identifica; no es el monto
+    // (salvo que no haya otro número).
+    if (identificadores.has(t.n)) {
+      const m4 = RE_MONTO.exec(t.n);
+      if (m4)
+        candidatos.push({
+          monto: montoDe(m4[2], m4[3]),
+          ingreso: false,
+          indices: [i],
+          claro: false,
+          id4: true,
+        });
+      return;
+    }
     const m = RE_MONTO.exec(t.n);
     if (!m) return;
     let sufijo = m[3];
@@ -200,7 +214,7 @@ function extraerMonto(tokens) {
     const claro = Boolean(m[1] || sufijo || t.n.includes('$') || monto >= 100);
     candidatos.push({ monto, ingreso: Boolean(m[1]), indices, claro });
   });
-  const elegido = candidatos.find((c) => c.claro) ?? candidatos[0];
+  const elegido = candidatos.find((c) => c.claro) ?? candidatos.find((c) => !c.id4) ?? candidatos[0];
   if (elegido) usar(tokens, elegido.indices);
   return elegido ?? null;
 }
@@ -298,7 +312,13 @@ export function parsearEntradaRapida(texto, datos = {}, { diccionario = {}, hoy 
   normalizarMontosDictados(tokens);
   const date = extraerFecha(tokens, dia);
   const cuotas = extraerCuotas(tokens);
-  const monto = extraerMonto(tokens);
+  const identificadores = new Set(
+    [...(datos.tarjetas ?? []), ...(datos.accounts ?? [])]
+      .flatMap((x) => [x.ultimos4, x.ultimos4Debito])
+      .filter((u) => /^\d{4}$/.test(String(u ?? '')))
+      .map(String),
+  );
+  const monto = extraerMonto(tokens, identificadores);
   if (!monto) return { ok: false, error: 'No encontré un monto válido. Ejemplo: "almuerzo 18500 efectivo"' };
 
   const palabrasIngreso = extraerIngreso(tokens);
@@ -320,8 +340,11 @@ export function parsearEntradaRapida(texto, datos = {}, { diccionario = {}, hoy 
   const cuentaDetectada = Boolean(accountId || tarjetaId);
 
   // "efectivo" sin cuenta de efectivo creada: la palabra no es parte del comercio.
+  // Pagado en efectivo sin cuenta de efectivo: queda "sin cuenta" (cuenta como gasto, no baja
+  // ningún saldo), en vez de descontarlo del banco.
+  const dijoEfectivo = tokens.some((t) => !t.usado && PALABRAS_EFECTIVO.has(t.n));
   tokens.filter((t) => !t.usado && PALABRAS_EFECTIVO.has(t.n)).forEach((t) => (t.usado = true));
-  if (!accountId && !tarjetaId) accountId = cuentas[0]?.id ?? null;
+  if (!accountId && !tarjetaId && !dijoEfectivo) accountId = cuentas[0]?.id ?? null;
 
   const comercio = limpiarComercio(tokens);
   let category = '';
