@@ -842,3 +842,17 @@ test('fijos: dos servicios del mismo comercio en cuentas distintas no se cubren 
   assert.equal(cobrosDelFijo(tx, a, '2026-12').length, 1);
   assert.equal(cobrosDelFijo(tx, b, '2026-12').length, 0);
 });
+
+test('extracto sin pago mínimo no se guarda (saldría pagado sin pagar nada)', async () => {
+  const { guardarExtractoTarjeta } = await import('../../js/domain/tarjetas.js');
+  assert.throws(
+    () =>
+      guardarExtractoTarjeta(
+        { ciclos: [], transactions: [] },
+        { id: 'c' },
+        { fechaCorte: '2026-12-15', fechaLimitePago: '2027-01-05', pagoTotal: 1500000, pagoMinimo: 0 },
+        () => 'x',
+      ),
+    /mínimo/,
+  );
+});

@@ -25,7 +25,8 @@ export function crearAmortizacionUI(ctx) {
     const nombre = valores.nombre.trim();
     const montoInicial = aEntero(valores.montoInicial);
     const plazoMeses = Math.round(Number(valores.plazoMeses) || 0);
-    const tasaMV = Number(valores.tasaMV);
+    // Vacío no es 0 %: un préstamo sin tasa escrita mostraría cero intereses.
+    const tasaMV = String(valores.tasaMV ?? '').trim() === '' ? NaN : Number(valores.tasaMV);
     const cuotasPagadas = Math.min(plazoMeses, Math.max(0, Math.round(Number(valores.cuotasPagadas) || 0)));
     if (!nombre) throw new Error('Escribe el nombre del préstamo');
     if (!(montoInicial > 0)) throw new Error('El monto inicial debe ser mayor que cero');

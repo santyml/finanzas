@@ -396,6 +396,9 @@ export function minimoTarjeta(tarjeta, datos, hoy = diaBogota()) {
  */
 export function guardarExtractoTarjeta(datos, tarjeta, campos, nuevoId) {
   const { fechaCorte, fechaLimitePago, pagoTotal, pagoMinimo, intereses = 0 } = campos;
+  // Sin mínimo, cualquier saldo de pagos (incluso 0) "lo cubriría" y el extracto saldría pagado.
+  if (aEntero(pagoTotal) > 0 && !(aEntero(pagoMinimo) > 0))
+    throw new Error('Escribe el pago mínimo del extracto');
   datos.ciclos ??= [];
   let ciclo = datos.ciclos.find((c) => c.tarjetaId === tarjeta.id && c.fechaCorte === fechaCorte);
   const nuevo = !ciclo;

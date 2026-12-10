@@ -378,6 +378,11 @@ export function crearTarjetasUI(ctx) {
               throw new Error(
                 `${t.alias} todavía debe ${formatear(debe)}. Registra el pago antes de cerrarla.`,
               );
+            // Con saldo a favor, cerrarla escondería ese dinero: primero hay que recuperarlo.
+            if (debe < 0)
+              throw new Error(
+                `${t.alias} tiene ${formatear(-debe)} a favor. Pide el reembolso y regístralo antes de cerrarla.`,
+              );
             if (
               !(await ctx.preguntar(`¿Cerrar ${t.alias}? Deja de sumar al pasivo; su historial se conserva.`))
             )
@@ -593,6 +598,9 @@ export function crearTarjetasUI(ctx) {
     const agregar = accion(async () => {
       if (!nombre.value.trim() || aEntero(saldo.value) <= 0 || tasa.value === '')
         throw new Error('Completa nombre, saldo y tasa');
+      if (!(Number(tasa.value) >= 0 && Number(tasa.value) <= 200))
+        throw new Error('La tasa debe estar entre 0 % y 200 % EA');
+      if (aEntero(pago.value) < 0) throw new Error('El pago mínimo no puede ser negativo');
       datos.deudas.push({
         id: ctx.uid('de'),
         desde: diaBogota(),

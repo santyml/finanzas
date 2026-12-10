@@ -554,6 +554,8 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
       if((ultimos4 && !/^\d{4}$/.test(ultimos4)) || (ultimos4Debito && !/^\d{4}$/.test(ultimos4Debito))){ showToast('Escribe solo los últimos 4 dígitos'); return; }
       acc.ultimos4 = ultimos4 || null;
       acc.ultimos4Debito = ultimos4Debito || null;
+      // El alias (que usa el registro rápido) sigue al nombre si era el mismo.
+      if(!acc.alias || acc.alias===acc.name) acc.alias = name;
       acc.name = name;
       acc.type = document.getElementById('editAccType').value;
       acc.tipo = TIPO_CUENTA[acc.type] ?? acc.tipo;
