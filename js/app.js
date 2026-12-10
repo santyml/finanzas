@@ -22,6 +22,7 @@ import { iniciarInterfaz } from './ui/principal.js';
 import { activarCombobox } from './ui/combobox.js';
 import { iconoHtml } from './ui/iconos.js';
 import { VALOR_OTRA } from './ui/categoriaSelector.js';
+import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, etiquetasDe } from './domain/etiquetas.js';
 
 
   const EXPENSE_CATEGORIES = CATEGORIAS_GASTO;
@@ -44,6 +45,7 @@ import { VALOR_OTRA } from './ui/categoriaSelector.js';
   let historyMonthKey = hoyKey().slice(0,7);
   let historyTodoHistorial = false;
   let historyCategoria = '';
+  let historyEtiqueta = '';
   let extraShown = false, goalFormShown = false, invFormShown = false, accFormShown = false, pocketFormShown = false;
 
   function pad(n){ return String(n).padStart(2,'0'); }
@@ -462,6 +464,7 @@ import { VALOR_OTRA } from './ui/categoriaSelector.js';
           </div>
           <div class="modal-field"><label>Comercio o concepto (ej. Empanadas)</label><input type="text" id="editTxComercio" value="${escapeAttr(t.comercio||'')}" autocomplete="off"></div>
           <label class="campo-check"><input type="checkbox" id="editTxRecordar" ${esPersona?'':'checked'}> Recordar categoría para este comercio</label>
+          <div class="modal-field"><label for="editTxEtiquetas">Etiquetas (opcional, separadas por coma)</label><input type="text" id="editTxEtiquetas" value="${escapeAttr(textoEtiquetas(t))}" placeholder="Ej. viaje, Cartagena" autocomplete="off" list="editTxEtiquetasLista"><datalist id="editTxEtiquetasLista">${etiquetasDisponibles(data.transactions).map(e=>`<option value="${escapeAttr(e)}"></option>`).join('')}</datalist></div>
           <div class="modal-field"><label>Cuenta</label><select id="editTxAccount">${accOptions}</select></div>
           <div class="modal-field"><label>Fecha</label><input type="date" id="editTxDate" value="${escapeAttr(t.date)}"></div>
           <div class="modal-field"><label>Nota</label><textarea id="editTxNote">${escapeAttr(t.note||'')}</textarea></div>`;
@@ -576,6 +579,8 @@ import { VALOR_OTRA } from './ui/categoriaSelector.js';
         if(recordar && categoriaNueva!==t.category && t.comercio) data.reglas = aprender(data.reglas, t.comercio, categoriaNueva);
         t.category = categoriaNueva;
         t.accountId = document.getElementById('editTxAccount').value || null;
+        const etiquetasNuevas = parsearEtiquetas(document.getElementById('editTxEtiquetas')?.value ?? '');
+        if(etiquetasNuevas.length) t.etiquetas = etiquetasNuevas; else delete t.etiquetas;
       } else if(t.transferencia_id){
         // los movimientos de transferencia están enlazados: al editar uno,
         // el otro lado se sincroniza para que ambos saldos recalculen bien
@@ -1071,6 +1076,14 @@ import { VALOR_OTRA } from './ui/categoriaSelector.js';
     const delMes = historyRows(historyMonthKey);
     const catsDisponibles = [...new Set(delMes.map(t=>t.category).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
     if(historyCategoria && !catsDisponibles.includes(historyCategoria)) historyCategoria = '';
+    const etiqSelect = document.getElementById('historyEtiqueta');
+    const etiqsDisponibles = etiquetasDisponibles(delMes);
+    if(historyEtiqueta && !etiqsDisponibles.includes(historyEtiqueta)) historyEtiqueta = '';
+    if(etiqSelect){
+      etiqSelect.innerHTML = `<option value="">Todas las etiquetas</option>` + etiqsDisponibles.map(e=>`<option value="${escapeAttr(e)}">${escapeAttr(e)}</option>`).join('');
+      etiqSelect.value = historyEtiqueta;
+      etiqSelect.hidden = etiqsDisponibles.length===0;
+    }
     if(catSelect){
       catSelect.innerHTML = `<option value="">Todas las categorías</option>` + catsDisponibles.map(c=>`<option value="${escapeAttr(c)}">${escapeAttr(c)}</option>`).join('');
       catSelect.value = historyCategoria;
@@ -1079,7 +1092,8 @@ import { VALOR_OTRA } from './ui/categoriaSelector.js';
     const todas = delMes
       .filter(HISTORY_FILTROS[historyFiltro] ?? HISTORY_FILTROS.todos)
       .filter(t=>!historyCategoria || (t.category || '')===historyCategoria)
-      .filter(t=>!q || sinTildes(`${txRowLabel(t)} ${t.amount} ${formatCOP(t.amount)}`).includes(q));
+      .filter(t=>tieneEtiqueta(t, historyEtiqueta))
+      .filter(t=>!q || sinTildes(`${txRowLabel(t)} ${etiquetasDe(t).join(' ')} ${t.amount} ${formatCOP(t.amount)}`).includes(q));
     const rows = todas.slice(0, historyLimit);
     if(rows.length===0){
       resumenEl.textContent = '';
@@ -1118,7 +1132,7 @@ import { VALOR_OTRA } from './ui/categoriaSelector.js';
           <span class="amt monto ${colorCls}">${sign}${formatCOP(t.amount)}</span>
         </summary>
         <div class="fila-cuerpo">
-          <div class="fila-detalle">${escapeAttr(txRowLabel(t))}${t.hora ? ` · ${escapeAttr(t.hora)}` : ''}${t.origen==='gmail' ? ' · llegó por correo' : ''}</div>
+          <div class="fila-detalle">${escapeAttr(txRowLabel(t))}${t.hora ? ` · ${escapeAttr(t.hora)}` : ''}${t.origen==='gmail' ? ' · llegó por correo' : ''}${etiquetasDe(t).length ? ` · Etiquetas: ${escapeAttr(textoEtiquetas(t))}` : ''}</div>
           <div class="fila-acciones">
             <button class="btn-mini" data-act="edit" data-id="${id}">${iconoHtml('editar')}Editar</button>
             <button class="btn-mini" data-act="dup" data-id="${id}">${iconoHtml('duplicar')}Duplicar</button>
@@ -1176,6 +1190,11 @@ import { VALOR_OTRA } from './ui/categoriaSelector.js';
     historyMonthKey = e.target.value || historyMonthKey;
     historyTodoHistorial = false;
     document.getElementById('historyAllTime')?.setAttribute('aria-pressed', 'false');
+    historyLimit = HISTORY_PAGE;
+    renderHistory();
+  });
+  document.getElementById('historyEtiqueta')?.addEventListener('change', (e)=>{
+    historyEtiqueta = e.target.value;
     historyLimit = HISTORY_PAGE;
     renderHistory();
   });

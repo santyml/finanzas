@@ -3,6 +3,7 @@
 import { h, montar, monto, campo, selector, vacio, irA, encabezado, seguro } from './dom.js';
 import { CATEGORIAS_GASTO, CATEGORIAS_INGRESO } from '../domain/categorias.js';
 import { diaBogota } from '../domain/fechas.js';
+import { desglosePorEtiqueta } from '../domain/etiquetas.js';
 
 const pl = (n, s, p) => `${n} ${Math.abs(n) === 1 ? s : p}`;
 const esGasto = (t) => t.type === 'expense' || t.type === 'interes' || t.type === 'cuota_manejo';
@@ -312,7 +313,42 @@ export function crearAnalisisUI(ctx) {
       ),
     );
 
-    montar(contenedor, controles, resumen, listaEtiquetas, detalleEtiqueta);
+    const porEtiquetaLibre = desglosePorEtiqueta(movimientos);
+    const listaEtiquetasLibres = porEtiquetaLibre.length
+      ? h(
+          'div',
+          { class: 'card' },
+          encabezado('Por etiquetas adicionales', pl(porEtiquetaLibre.length, 'etiqueta', 'etiquetas')),
+          h(
+            'p',
+            { class: 'nota' },
+            'Un movimiento con varias etiquetas suma completo en cada una, así que los porcentajes pueden pasar del 100 %.',
+          ),
+          h(
+            'div',
+            { class: 'analisis-lista' },
+            porEtiquetaLibre.map((g) => {
+              const pct = total > 0 ? Math.round((g.total / total) * 100) : 0;
+              const barra = h('span', { class: 'analisis-barra-relleno' });
+              barra.style.setProperty('width', `${Math.min(Math.max(pct, 2), 100)}%`);
+              return h(
+                'div',
+                { class: 'analisis-item' },
+                h(
+                  'div',
+                  { class: 'analisis-item-cab' },
+                  h('span', { class: 'analisis-item-nombre' }, g.nombre),
+                  h('span', { class: 'analisis-item-cifras' }, monto(g.total), ` (${pct}%)`),
+                ),
+                h('div', { class: 'analisis-barra' }, barra),
+                h('div', { class: 'analisis-item-sub' }, pl(g.cantidad, 'pago', 'pagos')),
+              );
+            }),
+          ),
+        )
+      : null;
+
+    montar(contenedor, controles, resumen, listaEtiquetas, listaEtiquetasLibres, detalleEtiqueta);
   }
 
   return { render };

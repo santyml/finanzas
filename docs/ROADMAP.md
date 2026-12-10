@@ -4,6 +4,9 @@
 - [x] **Gestión visual de reglas aprendidas** (ver, editar o borrar reglas `comercio → categoría` y reglas de parser aprendidas desde la app).
 - [ ] **Etiquetas o subcategorías múltiples** por movimiento (además de la categoría principal).
 - [x] **Soporte `.xlsx` para tarjetas de crédito y otros bancos** además de Bancolombia ahorros/corriente (detectando columnas de extractos de Nu, Davivienda, Falabella, etc.). Detección heurística de banco (`js/services/bancosExtracto.js`), sinónimos de encabezados, cuotas, `$ -`, fechas `12 dic 2026`/serial Excel; signo invertido por defecto en tarjetas. Pendiente: validar con extractos reales de cada banco.
+- [ ] **Gestión visual de reglas aprendidas** (ver, editar o borrar reglas `comercio → categoría` y reglas de parser aprendidas desde la app).
+- [x] **Etiquetas o subcategorías múltiples** por movimiento (además de la categoría principal): campo opcional `etiquetas` (sin migración; los movimientos viejos siguen igual), edición en el detalle del movimiento, filtro por etiqueta en Historial y desglose en Análisis.
+- [ ] **Soporte `.xlsx` para tarjetas de crédito y otros bancos** además de Bancolombia ahorros/corriente (detectando columnas de extractos de Nu, Davivienda, Falabella, etc.).
 - [ ] **Causación automática de intereses y avance automático de cuotas con extractos**.
 - [x] **Simulador de laddering de CDT**: `js/domain/laddering.js` + UI en Ahorro (`js/ui/laddering.js`).
 - [ ] **Migrar las plantillas de `js/app.js` a `js/ui/dom.js`** por partes, cuando cada pantalla se toque por otra razón (`'unsafe-inline'` ya se eliminó en 5.1).
