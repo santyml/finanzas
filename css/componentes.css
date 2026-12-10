@@ -3192,4 +3192,48 @@ body.bloqueado > :not(#overlayPin) {
   .resumen-tabla tr {
     break-inside: avoid;
   }
+/* Alertas locales (pestaña Análisis) */
+.alertas-lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.alerta {
+  padding: 10px 12px;
+  border-radius: var(--radius-inner);
+  border-left: 4px solid var(--border-strong);
+  background: var(--surface-2);
+}
+.alerta-alta {
+  border-left-color: var(--warn);
+  background: var(--warn-dim);
+}
+.alerta-media {
+  border-left-color: var(--amber);
+  background: var(--amber-dim);
+}
+.alerta-cab {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+}
+.alerta-severidad {
+  font-size: var(--t-meta);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.alerta-alta .alerta-severidad {
+  color: var(--warn);
+}
+.alerta-media .alerta-severidad {
+  color: var(--amber);
+}
+.alerta-texto {
+  margin: 6px 0 4px;
+}
+.alerta-accion {
+  margin: 0 0 6px;
 }
