@@ -2748,3 +2748,115 @@ body.bloqueado > :not(#overlayPin) {
 .amort-pagada {
   opacity: 0.6;
 }
+
+/* Ritmo del presupuesto y sugerencias. */
+.presupuesto-ritmo.encima {
+  color: var(--warn);
+}
+.sugerencia-presupuesto {
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 0;
+}
+.sugerencia-presupuesto > span {
+  flex: 1;
+}
+.sugerencia-presupuesto input {
+  max-width: 9em;
+}
+
+.resumen-botones {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.resumen-botones button {
+  white-space: normal;
+}
+
+/* Resumen del mes: capa a pantalla completa en pantalla, única cosa visible al imprimir. */
+.resumen-capa {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  overflow: auto;
+  padding: 16px;
+  background: var(--bg);
+  color: var(--text);
+}
+.resumen-acciones {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin: 0 auto 12px;
+  max-width: 720px;
+}
+.resumen-mes {
+  max-width: 720px;
+  margin: 0 auto;
+}
+.resumen-mes h1 {
+  font-size: 22px;
+  margin: 0 0 12px;
+}
+.resumen-mes h2 {
+  font-size: 16px;
+  margin: 20px 0 8px;
+}
+.resumen-cifras {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+.resumen-cifra {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.resumen-cifra-titulo {
+  font-size: 13px;
+  color: var(--muted);
+}
+.resumen-cifra .monto {
+  font-size: 18px;
+}
+.resumen-tabla {
+  width: 100%;
+  border-collapse: collapse;
+}
+.resumen-tabla th,
+.resumen-tabla td {
+  text-align: left;
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--border);
+}
+.resumen-pie {
+  margin-top: 24px;
+}
+
+@media print {
+  body > :not(#resumenImprimible) {
+    display: none !important;
+  }
+  .no-imprimir {
+    display: none !important;
+  }
+  .resumen-capa {
+    position: static;
+    overflow: visible;
+    padding: 0;
+    background: #fff;
+    color: #000;
+  }
+  .resumen-mes .nota,
+  .resumen-cifra-titulo {
+    color: #333;
+  }
+  .resumen-cifra,
+  .resumen-tabla tr {
+    break-inside: avoid;
+  }
+}

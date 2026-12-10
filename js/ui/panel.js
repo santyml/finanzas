@@ -3,8 +3,15 @@
 import { h, s, montar, monto, campo, entradaMonto, selector, vacio, encabezado, seguro } from './dom.js';
 import { icono } from './iconos.js';
 import { aEntero, formatear } from '../domain/money.js';
-import { diaBogota, ultimoDiaMes, plural } from '../domain/fechas.js';
-import { patrimonio, avancePresupuestos, efectivoDelMes } from '../domain/presupuesto.js';
+import { diaBogota, ultimoDiaMes, plural, sumarMeses } from '../domain/fechas.js';
+import {
+  patrimonio,
+  avanceConRitmo,
+  efectivoDelMes,
+  sugerirPresupuestos,
+  regla503020,
+} from '../domain/presupuesto.js';
+import { abrirResumenMes, nombreMes } from './resumen.js';
 import { estadisticasMes, textoTasaAhorro } from '../domain/movimientos.js';
 import { indicadoresSalud, ritmoDelMes, puntajeSalud, metaAhorro } from '../domain/salud.js';
 import { proximosCompromisos, patrimonioHistorico } from '../domain/analisis.js';
@@ -415,7 +422,36 @@ export function crearPanelUI(ctx, ingesta) {
   function renderPresupuesto() {
     const datos = ctx.datos();
     const mes = hoy().slice(0, 7);
-    const avance = avancePresupuestos(datos.presupuestos, datos.transactions, mes);
+    const avance = avanceConRitmo(datos.presupuestos, datos.transactions, hoy());
+    const conPresupuesto = new Set(datos.presupuestos.map((p) => p.categoria));
+    const sugerencias = sugerirPresupuestos(datos.transactions, mes).filter(
+      (x) => !conPresupuesto.has(x.categoria),
+    );
+    const guardarLimites = async (pares) => {
+      const nuevas = new Set(pares.map(([c]) => c));
+      datos.presupuestos = [
+        ...datos.presupuestos.filter((x) => !nuevas.has(x.categoria)),
+        ...pares.map(([c, l]) => ({ categoria: c, limite: l })),
+      ];
+      await ctx.guardar();
+      ctx.renderAll();
+    };
+    // Cada sugerencia trae su campo editable: el usuario ajusta el monto antes de aceptarlo.
+    const camposSugeridos = sugerencias.map((x) => ({
+      x,
+      input: entradaMonto({ value: String(x.sugerido), 'aria-label': `Límite sugerido para ${x.categoria}` }),
+    }));
+    const usarSugerencias = (lista) =>
+      accion(async () => {
+        const pares = lista
+          .map(({ x, input }) => [x.categoria, aEntero(input.value)])
+          .filter(([, l]) => l > 0);
+        if (!pares.length) throw new Error('Escribe un límite mayor a 0');
+        await guardarLimites(pares);
+      });
+    const ver503020 = !!datos.settings?.vista503020;
+    const regla = ver503020 ? regla503020(datos.transactions, mes) : null;
+    const mesAnterior = sumarMeses(mes, -1);
     const categoria = h('input', {
       type: 'text',
       list: 'expenseCategoryList',
@@ -485,6 +521,9 @@ export function crearPanelUI(ctx, ingesta) {
                   h('span', { class: 'monto' }, `${formatear(a.gastado)} de ${formatear(a.limite)}`),
                   ` · ${texto[a.nivel]}${a.porcentaje} %`,
                 ),
+                a.ritmo.estado !== 'sin-ritmo'
+                  ? h('p', { class: `nota presupuesto-ritmo ${a.ritmo.estado}` }, a.ritmo.texto)
+                  : null,
               ),
             )
           : vacio('Sin presupuestos', 'Define un límite por categoría y la app te avisa al 80 % y al 100 %.'),
@@ -498,6 +537,105 @@ export function crearPanelUI(ctx, ingesta) {
             campo('Categoría', categoria),
             campo('Límite mensual', limite),
             h('button', { class: 'btn-accent', onclick: agregar }, 'Guardar'),
+          ),
+        ),
+      ),
+      sugerencias.length
+        ? h(
+            'div',
+            { class: 'card' },
+            h('h3', {}, 'Presupuestos sugeridos'),
+            h(
+              'p',
+              { class: 'nota' },
+              `Según la mediana de tu gasto en los últimos ${plural(sugerencias[0].meses, 'mes', 'meses')}. Ajusta el monto antes de usarlo.`,
+            ),
+            camposSugeridos.map((par) =>
+              h(
+                'div',
+                { class: 'fila-simple sugerencia-presupuesto' },
+                h('span', {}, par.x.categoria),
+                par.input,
+                h('button', { type: 'button', class: 'btn-ghost', onclick: usarSugerencias([par]) }, 'Usar'),
+              ),
+            ),
+            h(
+              'button',
+              { type: 'button', class: 'btn-accent ancho', onclick: usarSugerencias(camposSugeridos) },
+              'Usar todas las sugerencias',
+            ),
+          )
+        : null,
+      h(
+        'div',
+        { class: 'card' },
+        h(
+          'label',
+          { class: 'fila-simple' },
+          h('span', {}, 'Ver regla 50/30/20'),
+          h('input', {
+            type: 'checkbox',
+            checked: ver503020,
+            onchange: accion(async (e) => {
+              datos.settings.vista503020 = e.target.checked;
+              await ctx.guardar();
+              ctx.renderAll();
+            }),
+          }),
+        ),
+        regla
+          ? regla.ingresos > 0
+            ? regla.grupos.map((g) =>
+                h(
+                  'div',
+                  { class: 'presupuesto' },
+                  h('b', {}, `${g.nombre} · ${g.porcentaje} % (meta ${g.objetivo} %)`),
+                  h(
+                    'div',
+                    {
+                      class: 'barra-uso',
+                      role: 'progressbar',
+                      'aria-valuenow': String(Math.max(0, Math.min(100, g.porcentaje))),
+                      'aria-valuemin': '0',
+                      'aria-valuemax': '100',
+                      'aria-label': `${g.nombre}: ${g.porcentaje} %`,
+                    },
+                    h('div', {
+                      class: `barra-uso-relleno ${g.cumple ? 'verde' : 'ambar'}`,
+                      style: { width: `${Math.max(0, Math.min(100, g.porcentaje))}%` },
+                    }),
+                  ),
+                  h(
+                    'p',
+                    { class: 'nota presupuesto-cifras' },
+                    h('span', { class: 'monto' }, `${formatear(g.monto)} de ${formatear(g.ideal)} ideal`),
+                  ),
+                ),
+              )
+            : h('p', { class: 'nota' }, 'Registra los ingresos del mes para comparar con la regla 50/30/20.')
+          : null,
+      ),
+      h(
+        'div',
+        { class: 'card' },
+        h('h3', {}, 'Resumen del mes'),
+        h(
+          'p',
+          { class: 'nota' },
+          'Vista limpia para imprimir o guardar como PDF desde el diálogo de impresión.',
+        ),
+        h(
+          'div',
+          { class: 'resumen-botones' },
+          h(
+            'button',
+            { type: 'button', class: 'btn-ghost', onclick: () => abrirResumenMes(ctx.datos(), mes) },
+            `Este mes (${nombreMes(mes)})`,
+          ),
+          h(
+            'button',
+            { type: 'button', class: 'btn-ghost', onclick: () => abrirResumenMes(ctx.datos(), mesAnterior) },
+            `Mes anterior (${nombreMes(mesAnterior)})`,
           ),
         ),
       ),

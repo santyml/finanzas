@@ -63,3 +63,58 @@ Otras deudas: ${formatear(a.otrasDeudas)}
 Metas activas: ${a.metasActivas}
 CDT activos: ${a.cdtActivos}`;
 }
+
+/** Cambio entre dos cifras: absoluto y porcentual (null si no había base para comparar). */
+export function cambio(actual, anterior) {
+  return {
+    absoluto: actual - anterior,
+    porcentaje: anterior !== 0 ? Math.round(((actual - anterior) / Math.abs(anterior)) * 100) : null,
+  };
+}
+
+/**
+ * Resumen imprimible del mes: ingresos, gastos, ahorro, top de categorías y cambios frente al mes
+ * anterior. `mayoresCambios` son las categorías que más variaron en pesos (subidas o bajadas).
+ */
+export function resumenMes(datos, mes, { top = 5 } = {}) {
+  const mesAnterior = sumarMeses(mes, -1);
+  const a = estadisticasMes(datos.transactions, mes);
+  const b = estadisticasMes(datos.transactions, mesAnterior);
+  const categorias = new Set([...Object.keys(a.byCategory), ...Object.keys(b.byCategory)]);
+  const porCategoria = [...categorias].map((categoria) => {
+    const monto = a.byCategory[categoria] || 0;
+    const anterior = b.byCategory[categoria] || 0;
+    return {
+      categoria,
+      monto,
+      anterior,
+      participacion: a.expense > 0 ? Math.round((monto / a.expense) * 100) : 0,
+      cambio: cambio(monto, anterior),
+    };
+  });
+  const topCategorias = porCategoria
+    .filter((c) => c.monto > 0)
+    .sort((x, y) => y.monto - x.monto || x.categoria.localeCompare(y.categoria))
+    .slice(0, top);
+  const mayoresCambios = porCategoria
+    .filter((c) => c.cambio.absoluto !== 0)
+    .sort((x, y) => Math.abs(y.cambio.absoluto) - Math.abs(x.cambio.absoluto))
+    .slice(0, 3);
+  return {
+    mes,
+    mesAnterior,
+    ingresos: a.income,
+    gastos: a.expense,
+    ahorro: a.balance,
+    tasaAhorro: a.savingsRate,
+    anterior: { ingresos: b.income, gastos: b.expense, ahorro: b.balance, tasaAhorro: b.savingsRate },
+    cambios: {
+      ingresos: cambio(a.income, b.income),
+      gastos: cambio(a.expense, b.expense),
+      ahorro: cambio(a.balance, b.balance),
+    },
+    topCategorias,
+    mayoresCambios,
+    sinDatos: a.count === 0,
+  };
+}
