@@ -466,3 +466,10 @@ export function compromisosDeDeuda(d, mes) {
     recurrentes.push({ monto: Math.min(resto, cuota), desde: 1 + completos, meses: 2 + completos });
   return { esteMes, recurrentes };
 }
+
+/** Nombre de la deuda de un movimiento: de "Otras deudas" o un préstamo de Amortización. */
+export function nombreDeDeuda(datos, deudaId) {
+  if (!deudaId) return null;
+  const d = [...(datos.deudas || []), ...(datos.prestamos || [])].find((x) => x.id === deudaId);
+  return d?.nombre ?? null;
+}

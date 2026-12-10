@@ -66,7 +66,9 @@ export function proyeccionCierre(datos, hoy) {
  * @returns {Array<{categoria:string, actual:number, promedio:number|null, delta:number|null, parte:number}>}
  *   `parte` es el porcentaje del gasto del mes; `promedio` y `delta` son null si no hay historia.
  */
-export function comparativoCategorias(transacciones, mes, meses = 3) {
+export function comparativoCategorias(transacciones, mes, meses = 3, hoy = null) {
+  // Con `hoy`, el mes en curso va hasta hoy: un gasto programado para el día 25 aún no se gastó.
+  if (hoy) transacciones = movimientosHasta(transacciones, hoy);
   const actual = estadisticasMes(transacciones, mes);
   return Object.keys(actual.byCategory)
     .map((categoria) => {
@@ -131,16 +133,22 @@ export function patrimonioHistorico(datos, mesActual, meses = 6, hoy) {
 /**
  * Cómo va el ahorro del mes frente a la meta, para el titular de Inicio. Con base para estimar el
  * cierre, habla del cierre (la misma cifra que la proyección del mes); si no, de lo que va hasta hoy.
- * @returns {{estado:'sin_movimientos'|'rojo'|'cumple'|'bajo', base:'cierre'|'hoy'}}
+ * `hastaHoy` son las cifras del mes hasta hoy (lo programado a futuro no cuenta): las del anillo.
+ * @returns {{estado:'sin_movimientos'|'rojo'|'cumple'|'bajo', base:'cierre'|'hoy', hastaHoy:object}}
  */
 export function estadoAhorroMes(datos, hoy, meta) {
   const s = estadisticasMes(movimientosHasta(datos.transactions, hoy), hoy.slice(0, 7));
-  if (s.income <= 0 && s.expense <= 0) return { estado: 'sin_movimientos', base: 'hoy' };
+  if (s.income <= 0 && s.expense <= 0) return { estado: 'sin_movimientos', base: 'hoy', hastaHoy: s };
   const c = proyeccionCierre(datos, hoy);
   if (c.hayBase && c.ingresoEsperado > 0)
     return {
       estado: c.ahorroProyectado < 0 ? 'rojo' : c.tasaProyectada >= meta ? 'cumple' : 'bajo',
       base: 'cierre',
+      hastaHoy: s,
     };
-  return { estado: s.balance < 0 ? 'rojo' : s.savingsRate >= meta ? 'cumple' : 'bajo', base: 'hoy' };
+  return {
+    estado: s.balance < 0 ? 'rojo' : s.savingsRate >= meta ? 'cumple' : 'bajo',
+    base: 'hoy',
+    hastaHoy: s,
+  };
 }

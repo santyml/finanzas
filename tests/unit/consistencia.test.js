@@ -1072,3 +1072,63 @@ test('préstamo saldado y eliminado: sigue en el pasivo de los meses pasados', a
   assert.equal(deudasDelUsuario(datos).length, 0);
   assert.equal(deudasDelUsuario(datosAlCorte(datos, '2026-11-30')).length, 1);
 });
+
+test('mes en curso hasta hoy: anillo, En qué se va y 50/30/20 no cuentan lo programado para después', async () => {
+  const { estadoAhorroMes, comparativoCategorias } = await import('../../js/domain/analisis.js');
+  const { regla503020 } = await import('../../js/domain/presupuesto.js');
+  const tx = [
+    {
+      id: 'i',
+      type: 'income',
+      amount: 100000,
+      date: '2026-12-02',
+      accountId: 'a',
+      category: 'Salario',
+      estado: 'confirmado',
+    },
+    {
+      id: 'g',
+      type: 'expense',
+      amount: 20000,
+      date: '2026-12-05',
+      accountId: 'a',
+      category: 'Mercado',
+      estado: 'confirmado',
+    },
+    {
+      id: 'f',
+      type: 'expense',
+      amount: 30000,
+      date: '2026-12-20',
+      accountId: 'a',
+      category: 'Mercado',
+      estado: 'confirmado',
+    },
+  ];
+  const datos = { transactions: tx, accounts: [{ id: 'a' }], settings: {} };
+  const hoy = '2026-12-10';
+  assert.equal(estadoAhorroMes(datos, hoy, 20).hastaHoy.savingsRate, 80);
+  assert.equal(
+    comparativoCategorias(tx, '2026-12', 3, hoy).find((c) => c.categoria === 'Mercado').actual,
+    20000,
+  );
+  const regla = regla503020(tx, '2026-12', undefined, hoy);
+  const gastado = regla.grupos.filter((g) => g.clave !== 'ahorro').reduce((s, g) => s + g.monto, 0);
+  assert.equal(gastado, 20000);
+});
+
+test('Inicio: el aviso de CDT no incluye uno ya cobrado; el historial nombra el préstamo de Amortización', async () => {
+  const { cdtsPorVencer } = await import('../../js/domain/patrimonio.js');
+  const { nombreDeDeuda } = await import('../../js/domain/deudas.js');
+  const inv = {
+    id: 'c',
+    entity: 'Banco',
+    amount: 5000000,
+    rate: 10,
+    termMonths: 12,
+    startDate: '2025-12-10',
+  };
+  assert.equal(cdtsPorVencer([inv], '2026-12-10').length, 1);
+  assert.equal(cdtsPorVencer([{ ...inv, cobrado: '2026-12-10' }], '2026-12-10').length, 0);
+  assert.equal(nombreDeDeuda({ deudas: [], prestamos: [{ id: 'p', nombre: 'JFK' }] }, 'p'), 'JFK');
+});

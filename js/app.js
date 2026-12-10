@@ -6,8 +6,8 @@ import { aEntero, formatear, formatearConSigno, sumar } from './domain/money.js'
 import { CATEGORIAS_GASTO, CATEGORIAS_INGRESO } from './domain/categorias.js';
 import { saldoCuenta, estadisticasMes, cuenta as esVigente, textoTasaAhorro, movimientosHasta, TIPOS_GASTO, copiaIndependiente } from './domain/movimientos.js';
 import { patrimonio, saldoRecurso, saldoAntesDeEliminar } from './domain/presupuesto.js';
-import { saldoMeta, planesMetas, textoPlan, valorAlVencimientoCdt, cobrarCdt, revisarCobrosCdt } from './domain/patrimonio.js';
-import { proyeccionCdt } from './domain/deudas.js';
+import { saldoMeta, planesMetas, textoPlan, valorAlVencimientoCdt, cobrarCdt, revisarCobrosCdt, cdtsPorVencer } from './domain/patrimonio.js';
+import { proyeccionCdt, nombreDeDeuda } from './domain/deudas.js';
 import { diaBogota, plural } from './domain/fechas.js';
 import { sincronizarCiclos } from './domain/tarjetas.js';
 import { quitarDiferidasDe, sincronizarDiferidas, sincronizarTodasLasDiferidas, cubrirInteresesEstimados, cambiarMedioDePago } from './domain/causacion.js';
@@ -811,21 +811,22 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
   function monthTransactions(monthKey){
     return data.transactions.filter(t=>monthOf(t.date)===monthKey && esVigente(t));
   }
-  function monthStats(monthKey){ return estadisticasMes(data.transactions, monthKey); }
+  function monthStats(monthKey){ return estadisticasMes(txHastaHoy(), monthKey); }
 
   function renderWheelAndHeader(){
     const now = new Date();
     const thisMonthKey = hoyKey().slice(0,7);
-    const { income, expense, balance, savingsRate } = monthStats(thisMonthKey);
+    const meta = metaAhorro(data);
+    const ahorro = estadoAhorroMes(data, hoyKey(), meta);
+    // "Hasta hoy": lo programado para más adelante en el mes no entra en el anillo.
+    const { income, expense, savingsRate } = ahorro.hastaHoy;
 
     const wheelPct = document.getElementById('wheelPct');
     wheelPct.textContent = textoTasaAhorro({ income, expense, savingsRate });
     wheelPct.classList.toggle('texto', !/%$/.test(wheelPct.textContent));
     const monthName = monthLabel(thisMonthKey);
-    const meta = metaAhorro(data);
     // El titular dice cómo va el mes frente a la meta de ahorro, no solo si es positivo.
     // Con base para estimar el cierre, el titular habla del cierre (la cifra de la proyección de abajo).
-    const ahorro = estadoAhorroMes(data, hoyKey(), meta);
     const titulares = ahorro.base==='cierre'
       ? { rojo:`A este ritmo cerrarías ${monthName} en rojo`, cumple:`A este ritmo cumples tu meta de ahorro en ${monthName}`, bajo:`A este ritmo cierras ${monthName} bajo tu meta del ${meta} %` }
       : { rojo:`Vas en rojo en ${monthName}`, cumple:`Vas cumpliendo tu meta de ahorro en ${monthName}`, bajo:`Vas positivo en ${monthName}, bajo tu meta del ${meta} %` };
@@ -861,7 +862,8 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     const invBanner = document.getElementById('invBanner');
     const invTextEl = document.getElementById('invBannerText');
     invBanner.classList.remove('warn','amber');
-    const items = data.investments.map(inv=>({inv, m:investmentMaturity(inv)})).filter(x=>x.m.daysLeft>=0 && x.m.daysLeft<=30);
+    // Un CDT ya cobrado no se avisa.
+    const items = cdtsPorVencer(data.investments, hoyKey(), 30).map(x=>({inv:x.inv, m:{daysLeft:x.diasRestantes}}));
     const t5 = items.filter(x=>x.m.daysLeft<=5).sort((a,b)=>a.m.daysLeft-b.m.daysLeft);
     const t15 = items.filter(x=>x.m.daysLeft>5 && x.m.daysLeft<=15).sort((a,b)=>a.m.daysLeft-b.m.daysLeft);
     const t30 = items.filter(x=>x.m.daysLeft>15 && x.m.daysLeft<=30).sort((a,b)=>a.m.daysLeft-b.m.daysLeft);
@@ -988,7 +990,8 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
   function renderSummary(){
     const thisMonthKey = hoyKey().slice(0,7);
     document.getElementById('summaryMonthLabel').textContent = monthLabel(thisMonthKey);
-    const { income, expense, balance } = monthStats(thisMonthKey);
+    // Hasta hoy, como Presupuestos y el anillo: lo programado para más adelante aún no ocurrió.
+    const { income, expense, balance } = estadisticasMes(txHastaHoy(), thisMonthKey);
     // Signo explícito: el sentido del dinero se lee sin depender del color.
     document.getElementById('sumIncome').textContent = formatearConSigno(income);
     document.getElementById('sumExpense').textContent = formatearConSigno(-expense);
@@ -1000,7 +1003,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     renderProyeccion();
 
     // Categorías del mes, cada una frente a su promedio de los últimos meses.
-    const categorias = comparativoCategorias(data.transactions, thisMonthKey).slice(0,6);
+    const categorias = comparativoCategorias(data.transactions, thisMonthKey, 3, hoyKey()).slice(0,6);
     const barsEl = document.getElementById('categoryBars');
     if(categorias.length===0){
       barsEl.innerHTML = '<div class="empty">Sin gastos registrados este mes.</div>';
@@ -1091,12 +1094,12 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     if(t.type==='pago_tarjeta') return `Pago de tarjeta ${tarjeta ? tarjeta.alias : ''}`.trim();
     if(t.type==='avance') return `Avance de tarjeta ${tarjeta ? tarjeta.alias : ''}`.trim();
     if(t.type==='transferencia') return t.comercio || 'Traslado entre cuentas';
-    if(t.type==='pago_deuda') return `Abono a ${data.deudas.find(d=>d.id===t.deudaId)?.nombre ?? 'deuda'}`;
+    if(t.type==='pago_deuda') return `Abono a ${nombreDeDeuda(data, t.deudaId) ?? 'deuda'}`;
     if(t.type==='income' || t.type==='expense' || t.type==='interes' || t.type==='cuota_manejo'){
       const acc = data.accounts.find(a=>a.id===t.accountId);
       const parts = [t.category || 'Sin categoría'];
       if(t.comercio) parts.push(t.comercio);
-      if(t.deudaId) parts.push(`Intereses de ${data.deudas.find(d=>d.id===t.deudaId)?.nombre ?? 'deuda'}`);
+      if(t.deudaId) parts.push(`Intereses de ${nombreDeDeuda(data, t.deudaId) ?? 'deuda'}`);
       if(tarjeta) parts.push(`Tarjeta ${tarjeta.alias}`);
       if(acc) parts.push(acc.name);
       if(t.method) parts.push(t.method);
@@ -1132,7 +1135,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
       const esAbono = t.type==='transfer_in';
       return { titulo:`${esAbono ? 'Abono a' : 'Retiro de'} ${targetLabel(t.targetType, t.targetId)}`, sub: unir(par && cuenta(par.accountId) ? `${esAbono ? 'desde' : 'hacia'} ${cuenta(par.accountId)}` : '', t.note), icono:'bolsillo' };
     }
-    const deuda = t.deudaId ? data.deudas.find(d=>d.id===t.deudaId)?.nombre : null;
+    const deuda = nombreDeDeuda(data, t.deudaId);
     const titulo = t.comercio || (deuda ? `Intereses de ${deuda}` : null) || t.category || 'Sin categoría';
     return { titulo, sub: unir(t.comercio || deuda ? t.category : null, medio, t.method && !tarjeta ? t.method : null, t.note), icono:null };
   }

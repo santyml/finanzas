@@ -8,7 +8,7 @@
  */
 
 import { aEntero, sumar, formatear } from './money.js';
-import { sumarMeses, diaDelMes, plural } from './fechas.js';
+import { sumarMeses, diaDelMes, diasEntre, plural } from './fechas.js';
 import { cuenta } from './movimientos.js';
 import { patrimonio, saldoRecurso, datosAlCorte } from './presupuesto.js';
 import { vencimientoCdt } from './deudas.js';
@@ -387,4 +387,19 @@ export function revisarCobrosCdt(datos) {
     }
   }
   return n;
+}
+
+/**
+ * CDT que vencen en los próximos `dias` (aviso de Inicio): solo los que no se han cobrado.
+ * @returns {Array<{inv:object, fecha:string, diasRestantes:number}>} del más cercano al más lejano.
+ */
+export function cdtsPorVencer(investments, hoy, dias = 30) {
+  return (investments || [])
+    .filter((inv) => !inv.cobrado)
+    .map((inv) => {
+      const fecha = vencimientoCdt(inv).fecha;
+      return { inv, fecha, diasRestantes: diasEntre(hoy, fecha) };
+    })
+    .filter((x) => x.diasRestantes >= 0 && x.diasRestantes <= dias)
+    .sort((a, b) => a.diasRestantes - b.diasRestantes);
 }

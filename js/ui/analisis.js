@@ -30,7 +30,11 @@ export function crearAnalisisUI(ctx) {
 
   function filtrarMovimientos(datos) {
     const confirmados = (datos.transactions ?? []).filter(
-      (t) => cuenta(t) && (todoElAnio || (t.date ?? '').startsWith(mesSeleccionado)),
+      // Hasta hoy: lo programado para después aún no se gastó (como en Presupuestos).
+      (t) =>
+        cuenta(t) &&
+        String(t.date ?? '').slice(0, 10) <= diaBogota() &&
+        (todoElAnio || (t.date ?? '').startsWith(mesSeleccionado)),
     );
     return confirmados.filter((t) => (clase === 'ingresos' ? t.type === 'income' : esGasto(t)));
   }

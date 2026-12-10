@@ -287,8 +287,12 @@ export const CLASIFICACION_503020 = {
  * El ahorro es lo que queda del ingreso tras necesidades y deseos (incluye lo enviado a
  * "Pensión y ahorro", que no se cuenta como gasto aquí); puede ser negativo.
  */
-export function regla503020(transacciones, mes, clasificacion = CLASIFICACION_503020) {
-  const { income, byCategory } = estadisticasMes(transacciones, mes);
+export function regla503020(transacciones, mes, clasificacion = CLASIFICACION_503020, hoy = null) {
+  // Con `hoy`, lo programado para después de hoy no cuenta (como en Presupuestos).
+  const { income, byCategory } = estadisticasMes(
+    hoy ? movimientosHasta(transacciones, hoy) : transacciones,
+    mes,
+  );
   const montos = { necesidades: 0, deseos: 0 };
   for (const [cat, valor] of Object.entries(byCategory)) {
     const grupo = clasificacion[cat] || 'deseos';

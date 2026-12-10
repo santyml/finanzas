@@ -510,7 +510,7 @@ export function crearPanelUI(ctx, ingesta) {
         enfocar('#vistaPresupuesto .sugerencia-presupuesto input', '#vistaPresupuesto summary');
       });
     const ver503020 = !!datos.settings?.vista503020;
-    const regla = ver503020 ? regla503020(datos.transactions, mes) : null;
+    const regla = ver503020 ? regla503020(datos.transactions, mes, undefined, diaBogota()) : null;
     const mesAnterior = sumarMeses(mes, -1);
     const categoria = h('input', {
       type: 'text',
