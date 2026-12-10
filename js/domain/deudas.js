@@ -348,3 +348,49 @@ export function deudasDelUsuario(datos) {
   });
   return [...otras, ...prestamos];
 }
+
+/**
+ * Paga la siguiente cuota de un préstamo de Amortización. Con `accountId` registra el pago como un
+ * abono de "Otras deudas": el interés es gasto del mes y el capital un `pago_deuda` (sale de la
+ * cuenta, no es gasto). Sin cuenta solo marca la cuota (p. ej. si el débito ya llegó del banco).
+ * Guarda la fecha de cada cuota para que el patrimonio de meses pasados no cambie. Muta `datos`.
+ * @returns {{cuota:number, interes:number, capital:number}}
+ */
+export function pagarCuotaPrestamo(datos, prestamo, { accountId = null, fecha, nuevoId }) {
+  const e = tablaAmortizacionPrestamo(prestamo);
+  if (e.cuotasRestantes <= 0) throw new Error('Este préstamo ya está pagado');
+  const fila = e.tabla[e.cuotasPagadas];
+  if (accountId) {
+    if (!(datos.accounts || []).some((a) => a.id === accountId)) throw new Error('La cuenta no existe');
+    const base = {
+      date: fecha,
+      accountId,
+      deudaId: prestamo.id,
+      comercio: prestamo.nombre,
+      note: `Cuota ${fila.cuotaNum} de ${prestamo.plazoMeses}`,
+      origen: 'manual',
+      estado: 'confirmado',
+      fuentes: [],
+    };
+    if (fila.interes > 0)
+      datos.transactions.push({
+        ...base,
+        id: nuevoId(),
+        type: 'interes',
+        amount: fila.interes,
+        category: 'Deudas',
+      });
+    if (fila.capital > 0)
+      datos.transactions.push({
+        ...base,
+        id: nuevoId(),
+        type: 'pago_deuda',
+        amount: fila.capital,
+        category: '',
+      });
+  }
+  prestamo.cuotasPagadas = e.cuotasPagadas + 1;
+  prestamo.ultimaCuotaMes = String(fecha).slice(0, 7);
+  (prestamo.fechasCuotas ??= []).push(fecha);
+  return { cuota: fila.cuota, interes: fila.interes, capital: fila.capital };
+}

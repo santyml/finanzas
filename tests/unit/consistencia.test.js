@@ -521,3 +521,44 @@ test('cobrar un CDT vencido: patrimonio sube solo el rendimiento neto y el CDT q
   );
   assert.equal(estadisticasMes(datos.transactions, '2026-12').income, v.neto - inv.amount);
 });
+
+test('cuota de préstamo pagada desde una cuenta: baja la cuenta, el interés es gasto y el pasado no cambia', async () => {
+  const { pagarCuotaPrestamo, tablaAmortizacionPrestamo } = await import('../../js/domain/deudas.js');
+  const prestamo = {
+    id: 'pr',
+    nombre: 'Carro',
+    montoInicial: 12000000,
+    plazoMeses: 24,
+    tasaMV: 1,
+    cuotasPagadas: 0,
+    desde: '2026-10-01',
+  };
+  const datos = {
+    accounts: [{ id: 'a', name: 'Banco', startBalance: 5000000 }],
+    transactions: [],
+    tarjetas: [],
+    deudas: [],
+    prestamos: [prestamo],
+    pockets: [],
+    goals: [],
+    investments: [],
+  };
+  const fila = tablaAmortizacionPrestamo(prestamo).tabla[0];
+  const antes = patrimonio(datos, { corte: '2026-12-10' });
+  pagarCuotaPrestamo(datos, prestamo, {
+    accountId: 'a',
+    fecha: '2026-12-10',
+    nuevoId: (() => {
+      let n = 0;
+      return () => `c${++n}`;
+    })(),
+  });
+  const despues = patrimonio(datos, { corte: '2026-12-10' });
+  // Sale la cuota completa de la cuenta; el pasivo baja solo el capital: el neto cae el interés.
+  assert.equal(antes.neto - despues.neto, fila.interes);
+  assert.equal(estadisticasMes(datos.transactions, '2026-12').expense, fila.interes);
+  // El cierre de noviembre no cambia por una cuota pagada en diciembre.
+  assert.equal(patrimonio(datos, { corte: '2026-11-30' }).pasivos, 12000000);
+  // Antes de su alta, el préstamo no existía.
+  assert.equal(patrimonio(datos, { corte: '2026-09-30' }).pasivos, 0);
+});

@@ -104,6 +104,18 @@ export function datosAlCorte(datos, corte) {
     ...datos,
     transactions: movimientosHasta(datos.transactions, hasta),
     investments: (datos.investments || []).filter((i) => !i.startDate || String(i.startDate) <= hasta),
+    // Deudas y préstamos existen desde su alta (`desde`); las cuotas marcadas después del corte
+    // todavía no se habían pagado. Sin fecha (datos viejos) se toman como de siempre.
+    deudas: (datos.deudas || []).filter((d) => !d.desde || String(d.desde) <= hasta),
+    prestamos: (datos.prestamos || [])
+      .filter((p) => !p.desde || String(p.desde) <= hasta)
+      .map((p) => ({
+        ...p,
+        cuotasPagadas: Math.max(
+          0,
+          (Number(p.cuotasPagadas) || 0) - (p.fechasCuotas || []).filter((f) => String(f) > hasta).length,
+        ),
+      })),
     goals: (datos.goals || []).map((g) => ({
       ...g,
       contributions: (g.contributions || []).filter((c) => !c.date || String(c.date) <= hasta),

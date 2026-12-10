@@ -1,10 +1,15 @@
 /** Pantalla de Amortizaciones de préstamos y calculadora de abono a capital. */
 
-import { h, montar, monto, campo, entradaMonto, vacio, encabezado, seguro } from './dom.js';
+import { h, montar, monto, campo, entradaMonto, vacio, encabezado, seguro, selector } from './dom.js';
 import { icono } from './iconos.js';
 import { aEntero, formatear } from '../domain/money.js';
 import { diaBogota } from '../domain/fechas.js';
-import { tasaMvAEa, tablaAmortizacionPrestamo, simularAbonoCapital } from '../domain/deudas.js';
+import {
+  tasaMvAEa,
+  tablaAmortizacionPrestamo,
+  simularAbonoCapital,
+  pagarCuotaPrestamo,
+} from '../domain/deudas.js';
 
 const pl = (n, s, p) => `${n} ${Math.abs(n) === 1 ? s : p}`;
 
@@ -31,6 +36,7 @@ export function crearAmortizacionUI(ctx) {
     datos.prestamos ??= [];
     const registro = {
       id: actual?.id ?? ctx.uid('pr'),
+      desde: actual?.desde ?? diaBogota(),
       nombre,
       montoInicial,
       plazoMeses,
@@ -108,6 +114,15 @@ export function crearAmortizacionUI(ctx) {
 
   function vistaDetallePrestamo(prestamo) {
     const estado = tablaAmortizacionPrestamo(prestamo);
+    // De dónde sale la cuota: así baja la cuenta y el interés cuenta como gasto del mes.
+    const cuentaCuota = selector(
+      [
+        ...ctx.datos().accounts.map((a) => [a.id, `Pagar desde ${a.name}`]),
+        ['', 'Solo marcar (el banco ya la registró)'],
+      ],
+      ctx.datos().accounts[0]?.id ?? '',
+      { 'aria-label': 'Cuenta desde la que pagas la cuota' },
+    );
     const pct = Math.round((estado.cuotasPagadas / prestamo.plazoMeses) * 100);
     const barra = h('div', { class: 'amort-barra-fill' });
     barra.style.setProperty('width', `${Math.max(pct, 3)}%`);
@@ -193,6 +208,7 @@ export function crearAmortizacionUI(ctx) {
               `${prestamo.cuotasPagadas} de ${prestamo.plazoMeses} cuotas (${pct}%) · ${prestamo.tasaMV}% MV (${tasaMvAEa(prestamo.tasaMV).toFixed(2)}% EA)`,
             ),
           ),
+          cuentaCuota,
           h(
             'div',
             { class: 'btn-row' },
@@ -202,12 +218,18 @@ export function crearAmortizacionUI(ctx) {
                 type: 'button',
                 class: 'btn-mini',
                 onclick: accion(async () => {
-                  if (prestamo.cuotasPagadas >= prestamo.plazoMeses) return;
-                  prestamo.cuotasPagadas++;
-                  // El flujo de caja y Próximos pagos ya no esperan la cuota de este mes.
-                  prestamo.ultimaCuotaMes = diaBogota().slice(0, 7);
+                  const datos = ctx.datos();
+                  const r = pagarCuotaPrestamo(datos, prestamo, {
+                    accountId: cuentaCuota.value || null,
+                    fecha: diaBogota(),
+                    nuevoId: () => ctx.uid('t'),
+                  });
                   await ctx.guardar();
-                  ctx.toast(`Cuota ${prestamo.cuotasPagadas}/${prestamo.plazoMeses} marcada como pagada`);
+                  ctx.toast(
+                    cuentaCuota.value
+                      ? `Cuota ${prestamo.cuotasPagadas}/${prestamo.plazoMeses} pagada: ${formatear(r.capital)} a capital y ${formatear(r.interes)} de intereses`
+                      : `Cuota ${prestamo.cuotasPagadas}/${prestamo.plazoMeses} marcada, sin movimiento`,
+                  );
                   ctx.renderAll();
                 }),
               },

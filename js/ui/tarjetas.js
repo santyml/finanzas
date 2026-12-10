@@ -599,6 +599,7 @@ export function crearTarjetasUI(ctx) {
         throw new Error('Completa nombre, saldo y tasa');
       datos.deudas.push({
         id: ctx.uid('de'),
+        desde: diaBogota(),
         nombre: nombre.value.trim(),
         tipo: tipo.value,
         saldo: aEntero(saldo.value),
