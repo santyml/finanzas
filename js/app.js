@@ -1180,10 +1180,15 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
           const quitado = quitarDiferidasDe(data, t.id);
           const eliminadasDif = quitado.diferidas.map(c=>structuredClone(c));
           eliminadosTx.push(...quitado.intereses.map(x=>structuredClone(x)));
-          deleteTransaction(t);
+          // Un movimiento del banco no se borra: queda descartado como ancla, para que el extracto o
+          // el correo no lo vuelvan a meter (y sus partes divididas no se cuenten doble).
+          const delBanco = !t.transferencia_id && t.fuentes?.length > 0;
+          const estadoAntes = t.estado;
+          if(delBanco) t.estado = 'descartado'; else deleteTransaction(t);
           await saveData(); renderAll();
           interfaz.alEliminar('Movimiento eliminado', async ()=>{
             if(generacionDatos !== genAntes) return;
+            if(delBanco){ const x = data.transactions.find(y=>y.id===t.id); if(x) x.estado = estadoAntes; eliminadosTx.shift(); }
             for(const tx of eliminadosTx){
               if(!data.transactions.some(x=>x.id===tx.id)) data.transactions.push(tx);
             }

@@ -8,6 +8,12 @@ import { detectarBanco } from './bancosExtracto.js';
 import { parsearEtiquetas } from '../domain/etiquetas.js';
 
 const columnas = {
+  // Columnas de destino del CSV que exporta la app (van primero: son nombres exactos).
+  cuentaId: /^cuenta_id$/,
+  cuentaDestinoId: /^cuenta_destino_id$/,
+  tarjetaCol: /^tarjeta_id$/,
+  recurso: /^recurso$/,
+  deudaId: /^deuda_id$/,
   cuotas: /\b(cuotas?|plazo|nro\.? cuotas?|numero de cuotas)\b/,
   debito: /\b(debito|cargo|salida|retiro)s?\b/,
   credito: /\b(credito|abono|entrada|deposito)s?\b/,
@@ -312,9 +318,18 @@ function tiposEquivalentes(fila, t, { accountId, tarjetaId }) {
   return !!tiposCompatibles({ type: fila.type, accountId, tarjetaId }, t);
 }
 
-export function buscarCoincidenciaExistente(fila, existentes, { accountId, tarjetaId } = {}) {
+export function buscarCoincidenciaExistente(fila, existentes, { accountId, tarjetaId, usados } = {}) {
   const montoOriginal = montosOriginales(existentes);
-  const vigentes = existentes.filter((t) => t.estado !== 'descartado' && montoOriginal(t) === fila.amount);
+  // `usados`: existentes ya emparejados con otra fila del mismo análisis (dos tintos iguales en el
+  // extracto y uno solo registrado: solo una fila es duplicada).
+  const vigentes = existentes.filter(
+    // Un movimiento del banco que el usuario descartó o eliminó sigue siendo el ancla de su cargo:
+    // la fila sale como ya vista (se puede forzar), no vuelve a entrar sola.
+    (t) =>
+      (t.estado !== 'descartado' || t.fuentes?.length > 0) &&
+      montoOriginal(t) === fila.amount &&
+      !usados?.has(t),
+  );
   const ref = extraerReferencia(fila.referencia);
   if (ref) {
     const existente = vigentes.find((t) =>
@@ -330,7 +345,10 @@ export function buscarCoincidenciaExistente(fila, existentes, { accountId, tarje
     if (fechasCercanas(t.date, fila.fecha, fila.descripcion, t.comercio)) {
       return {
         existente: t,
-        motivo: (t.origen === 'gmail' ? 'Coincide con correo del ' : 'Ya existe el ') + t.date,
+        motivo:
+          t.estado === 'descartado'
+            ? `Lo descartaste (${t.date})`
+            : (t.origen === 'gmail' ? 'Coincide con correo del ' : 'Ya existe el ') + t.date,
       };
     }
   }
@@ -361,7 +379,14 @@ function columnasPropias(registro, c) {
   const etiquetas = c.etiquetas >= 0 ? parsearEtiquetas(registro[c.etiquetas]) : [];
   const esCuota = c.esCuota >= 0 && /^(1|si|sí|true|x)$/i.test(String(registro[c.esCuota] ?? '').trim());
   const hora = c.hora >= 0 ? String(registro[c.hora] ?? '').trim() : '';
+  const leer = (col) => (c[col] >= 0 ? String(registro[c[col]] ?? '').trim() : '');
+  const destino = Object.fromEntries(
+    ['cuentaId', 'cuentaDestinoId', 'tarjetaCol', 'recurso', 'deudaId'].flatMap((k) =>
+      leer(k) ? [[k, leer(k)]] : [],
+    ),
+  );
   return {
+    ...(c.cuentaId >= 0 && { destinoPropio: destino }),
     ...(etiquetas.length && { etiquetas }),
     ...(esCuota && { esCuota: true }),
     ...(/^\d{1,2}:\d{2}$/.test(hora) && { hora: hora.padStart(5, '0') }),
@@ -371,7 +396,7 @@ function columnasPropias(registro, c) {
 export function analizarExtractoCsv(
   texto,
   datos,
-  { accountId = null, tarjetaId = null, diccionario = {}, invertirSigno } = {},
+  { accountId = null, tarjetaId = null, diccionario = {}, invertirSigno, usados = new Set() } = {},
 ) {
   const {
     resultado: { encabezados, filas: registros, periodo = null },
@@ -419,7 +444,12 @@ export function analizarExtractoCsv(
       ...columnasPropias(registro, c),
       hashLinea: hashTexto(JSON.stringify(registro)),
     };
-    const cruce = buscarCoincidenciaExistente(fila, datos.transactions ?? [], { accountId, tarjetaId });
+    const cruce = buscarCoincidenciaExistente(fila, datos.transactions ?? [], {
+      accountId,
+      tarjetaId,
+      usados,
+    });
+    if (cruce) usados.add(cruce.existente);
     const duplicado = cruce !== null;
     if (duplicado) duplicados++;
     filas.push({
@@ -443,9 +473,10 @@ export function analizarExtractoCsv(
 
 export function analizarVariosCsv(archivos, datos, opciones = {}) {
   const transactions = [...(datos.transactions ?? [])];
+  const usados = new Set();
   const resumen = { archivos: [], total: 0, nuevos: 0, duplicados: 0, omitidas: 0, filas: [] };
   for (const { nombre, texto } of archivos) {
-    const resultado = analizarExtractoCsv(texto, { ...datos, transactions }, opciones);
+    const resultado = analizarExtractoCsv(texto, { ...datos, transactions }, { ...opciones, usados });
     resumen.archivos.push({ nombre, ...resultado });
     for (const clave of ['total', 'nuevos', 'duplicados', 'omitidas']) resumen[clave] += resultado[clave];
     for (const f of resultado.filas) {
@@ -492,13 +523,36 @@ function planDeCuotas(datos, mov, cuotaActual, nuevoId) {
   registrarDiferida(datos, mov, nuevoId, { cuotasPagadas: previas, cuotasCausadas: previas });
 }
 
+/**
+ * Destino de una fila del CSV que exporta la app: su cuenta, tarjeta, destino, bolsillo/meta/CDT y
+ * deuda, si existen en estos datos. Si no (otro dispositivo), manda el destino elegido al importar.
+ */
+function destinoDeFila(f, datos, accountId, tarjetaId) {
+  const p = f.destinoPropio;
+  if (!p) return { accountId, tarjetaId, extra: {} };
+  const existe = (lista, id) => !!id && (lista ?? []).some((x) => x.id === id);
+  const cuenta = existe(datos.accounts, p.cuentaId) ? p.cuentaId : null;
+  const tarjeta = existe(datos.tarjetas, p.tarjetaCol) ? p.tarjetaCol : null;
+  const extra = {};
+  if (existe(datos.accounts, p.cuentaDestinoId)) extra.cuentaDestinoId = p.cuentaDestinoId;
+  const [tipoRec, idRec] = String(p.recurso ?? '').split(':');
+  const listas = { pocket: datos.pockets, goal: datos.goals, investment: datos.investments };
+  if (listas[tipoRec] && existe(listas[tipoRec], idRec))
+    Object.assign(extra, { targetType: tipoRec, targetId: idRec });
+  if (existe(datos.deudas, p.deudaId)) extra.deudaId = p.deudaId;
+  return cuenta || tarjeta
+    ? { accountId: cuenta, tarjetaId: tarjeta, extra }
+    : { accountId, tarjetaId, extra };
+}
+
 export function importarFilasCsv(
   filas,
   datos,
-  { accountId = null, tarjetaId = null, estado = 'confirmado', nuevoId },
+  { accountId: cuentaElegida = null, tarjetaId: tarjetaElegida = null, estado = 'confirmado', nuevoId },
 ) {
   const nuevos = [];
   for (const f of filas) {
+    const { accountId, tarjetaId, extra } = destinoDeFila(f, datos, cuentaElegida, tarjetaElegida);
     const cuotas = camposCuotas(f);
     if (f.duplicado && !(f.forzar === true && f.seleccionada !== false)) {
       const existente =
@@ -547,6 +601,7 @@ export function importarFilasCsv(
       ...(f.etiquetas?.length && { etiquetas: [...f.etiquetas] }),
       ...(f.hora && { hora: f.hora }),
       fuentes: [{ fuente: 'csv', hash: f.hashLinea }],
+      ...extra,
     };
     nuevos.push(mov);
     planDeCuotas(datos, mov, cuotas.cuotaActual, nuevoId);

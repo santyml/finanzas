@@ -1071,3 +1071,178 @@ test('export Power BI: nota, referencia, recurso y deuda; bolsillos, metas, inve
   assert.equal(t.inversiones[0].capital, 2000000);
   assert.equal(t.metas[0].objetivo, 5000000);
 });
+
+test('flujos: registro propio ya completado por el extracto sigue siendo candidato para el correo', () => {
+  const manual = {
+    id: 'm',
+    type: 'expense',
+    amount: 32000,
+    date: '2026-12-02',
+    origen: 'manual',
+    estado: 'confirmado',
+    fuentes: [{ fuente: 'csv', hash: 'h' }],
+  };
+  const correo = {
+    id: 'g',
+    type: 'expense',
+    amount: 32000,
+    date: '2026-12-02',
+    origen: 'gmail',
+    fuentes: [{ fuente: 'gmail', rowId: 'r' }],
+  };
+  assert.equal(buscarCandidatoManual(correo, [manual, correo]), manual);
+  // Ya tiene un correo: el segundo correo no es el mismo registro.
+  manual.fuentes.push({ fuente: 'gmail', rowId: 'r0' });
+  assert.equal(buscarCandidatoManual(correo, [manual, correo]), null);
+});
+
+test('flujos: un traslado a mano es candidato del correo de transferencia enviada (gasto)', () => {
+  const traslado = {
+    id: 't',
+    type: 'transferencia',
+    amount: 500000,
+    date: '2026-12-02',
+    origen: 'manual',
+    estado: 'confirmado',
+    accountId: 'aho',
+    cuentaDestinoId: 'cte',
+  };
+  const correo = {
+    id: 'g',
+    type: 'expense',
+    amount: 500000,
+    date: '2026-12-02',
+    accountId: 'aho',
+    fuentes: [{ fuente: 'gmail', rowId: 'r' }],
+  };
+  assert.equal(buscarCandidatoManual(correo, [traslado, correo]), traslado);
+});
+
+test('flujos: una compra con tarjeta no es duplicado de un débito de cuenta del extracto', async () => {
+  const { tiposCompatibles } = await import('../../js/services/deduplicacion.js');
+  assert.equal(
+    tiposCompatibles(
+      { type: 'expense', accountId: 'aho' },
+      { type: 'expense', tarjetaId: 'visa', accountId: null },
+    ),
+    null,
+  );
+  assert.equal(
+    tiposCompatibles({ type: 'expense', accountId: 'aho' }, { type: 'expense', accountId: 'aho' }),
+    'igual',
+  );
+});
+
+test('flujos: dos filas iguales del extracto y un solo registro: solo una es duplicada', async () => {
+  const { analizarExtractoCsv } = await import('../../js/services/importarCsv.js');
+  const datos = {
+    transactions: [
+      {
+        id: 'm',
+        type: 'expense',
+        amount: 5000,
+        date: '2026-12-03',
+        comercio: 'tinto',
+        accountId: 'a',
+        estado: 'confirmado',
+      },
+    ],
+  };
+  const csv = 'Fecha,Descripción,Valor\n2026-12-03,CAFE,-5000\n2026-12-03,CAFE,-5000\n';
+  const r = analizarExtractoCsv(csv, datos, { accountId: 'a' });
+  assert.equal(r.duplicados, 1);
+  assert.equal(r.nuevos, 1);
+});
+
+test('flujos: vincular un ingerido dividido descarta sus otras partes; descartar también', () => {
+  let n = 0;
+  const base = () => ({
+    tarjetas: [],
+    comprasDiferidas: [],
+    ingesta: [],
+    transactions: [
+      {
+        id: 'man',
+        type: 'expense',
+        amount: 100000,
+        date: '2026-12-01',
+        origen: 'manual',
+        estado: 'confirmado',
+      },
+      {
+        id: 'g',
+        type: 'expense',
+        amount: 100000,
+        date: '2026-12-01',
+        origen: 'gmail',
+        estado: 'pendiente_revision',
+        conciliarCon: 'man',
+        fuentes: [{ fuente: 'gmail', rowId: 'r' }],
+      },
+    ],
+  });
+  const d1 = base();
+  dividir(
+    d1,
+    'g',
+    [
+      { amount: 70000, category: 'A' },
+      { amount: 30000, category: 'B' },
+    ],
+    () => `p${++n}`,
+  );
+  vincular(d1, 'g');
+  assert.equal(d1.transactions.filter((t) => t.estado !== 'descartado').length, 1);
+  const d2 = base();
+  dividir(
+    d2,
+    'g',
+    [
+      { amount: 70000, category: 'A' },
+      { amount: 30000, category: 'B' },
+    ],
+    () => `q${++n}`,
+  );
+  descartar(d2, 'g');
+  assert.equal(d2.transactions.filter((t) => t.estado === 'pendiente_revision').length, 0);
+});
+
+test('flujos: el plan de cuotas de una compra dividida conserva el total al editarla', async () => {
+  const { sincronizarDiferidas } = await import('../../js/domain/causacion.js');
+  const datos = {
+    tarjetas: [{ id: 'visa', diaCorte: 25 }],
+    comprasDiferidas: [
+      {
+        id: 'd',
+        movimientoId: 'g',
+        tarjetaId: 'visa',
+        montoOriginal: 1200000,
+        nCuotas: 12,
+        fechaCompra: '2026-12-01',
+        mesInicio: '2026-12',
+      },
+    ],
+    transactions: [
+      {
+        id: 'g',
+        type: 'expense',
+        amount: 800000,
+        montoIngerido: 1200000,
+        date: '2026-12-01',
+        tarjetaId: 'visa',
+        estado: 'confirmado',
+      },
+      {
+        id: 'g2',
+        type: 'expense',
+        amount: 400000,
+        divididoDe: 'g',
+        date: '2026-12-01',
+        tarjetaId: 'visa',
+        estado: 'confirmado',
+      },
+    ],
+  };
+  sincronizarDiferidas(datos, datos.transactions[0]);
+  assert.equal(datos.comprasDiferidas[0].montoOriginal, 1200000);
+});

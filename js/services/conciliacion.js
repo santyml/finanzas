@@ -1,7 +1,7 @@
 /** Conciliación: vincula un movimiento ingerido con uno que el usuario ya registró a mano. */
 
 import { diasEntre } from '../domain/fechas.js';
-import { completarDesdeFuente } from './deduplicacion.js';
+import { completarDesdeFuente, tiposCompatibles } from './deduplicacion.js';
 // Ciclo seguro: solo se usan declaraciones de función, en tiempo de ejecución.
 import { registrarDiferida } from './ingesta.js';
 
@@ -14,6 +14,9 @@ const ORIGENES_PROPIOS = new Set(['manual', 'fijo', 'plantilla']);
  * @returns {object|null}
  */
 export function buscarCandidatoManual(mov, transacciones) {
+  // Un registro propio que ya completó otra fuente (p. ej. el extracto) sigue siendo candidato para
+  // el correo: solo se excluye si ya tiene un mensaje de la misma fuente que llega.
+  const entrantes = new Set((mov.fuentes ?? []).map((f) => f.fuente));
   const reclamados = new Set(
     transacciones.filter((o) => o !== mov && o.conciliarCon).map((o) => o.conciliarCon),
   );
@@ -21,10 +24,11 @@ export function buscarCandidatoManual(mov, transacciones) {
     transacciones.find(
       (t) =>
         (ORIGENES_PROPIOS.has(t.origen) || !t.origen) &&
-        !t.fuentes?.length &&
+        !(t.fuentes ?? []).some((f) => !entrantes.size || entrantes.has(f.fuente)) &&
         !reclamados.has(t.id) &&
         t.estado !== 'descartado' &&
-        t.type === mov.type &&
+        // Un traslado a mano y el correo de "transferencia enviada" (gasto) son el mismo evento.
+        !!tiposCompatibles(t, mov) &&
         t.amount === mov.amount &&
         Math.abs(diasEntre(t.date, mov.date)) <= 1,
     ) ?? null
@@ -67,6 +71,9 @@ export function vincular(datos, ingeridoId, { nuevoId } = {}) {
     if (item.movimientoId === ingerido.id) item.movimientoId = manual.id;
   }
   datos.transactions = datos.transactions.filter((t) => t.id !== ingerido.id);
+  // Si el ingerido se había dividido, el registro manual ya es el total: sus otras partes sobran.
+  for (const t of datos.transactions)
+    if (t.divididoDe === ingerido.id && t.estado === 'pendiente_revision') t.estado = 'descartado';
   return manual;
 }
 

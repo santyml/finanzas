@@ -89,6 +89,10 @@ export function completarDesdeFuente(existente, nuevo) {
  * @returns {'igual'|'cruzado'|null} 'cruzado' cuando el tipo difiere pero la cuenta lo confirma
  */
 export function tiposCompatibles(a, b) {
+  // Una compra con tarjeta de crédito y un débito de cuenta nunca son el mismo cargo.
+  const soloTarjeta = (x) => !!x.tarjetaId && !x.accountId;
+  const soloCuenta = (x) => !!x.accountId && !x.tarjetaId;
+  if ((soloTarjeta(a) && soloCuenta(b)) || (soloCuenta(a) && soloTarjeta(b))) return null;
   if (a.type === b.type)
     return a.accountId == null || b.accountId == null || a.accountId === b.accountId ? 'igual' : null;
   const cruce = (t, o) => {

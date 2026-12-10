@@ -433,7 +433,11 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
       )
         return;
       const n = await conRespaldo(() => {
-        const actuales = vigentes(ids);
+        // Lo que espera conciliación ("¿es el mismo?") lo decide el usuario: aceptarlo en lote
+        // contaría dos veces el gasto que ya registró a mano.
+        const actuales = vigentes(ids).filter(
+          (id) => !datos.transactions.find((t) => t.id === id)?.conciliarCon,
+        );
         for (const id of actuales) {
           const mov = datos.transactions.find((t) => t.id === id);
           if (!mov) continue;

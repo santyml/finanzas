@@ -4,7 +4,7 @@
  */
 
 import { aEntero } from '../domain/money.js';
-import { quitarDiferidasDe } from '../domain/causacion.js';
+import { quitarDiferidasDe, montoDeCompra } from '../domain/causacion.js';
 import { normalizarTexto } from '../parsers/bancolombia/comun.js';
 import { aprender, categorizar } from './categorizacion.js';
 import { buscarDuplicado, completarDesdeFuente } from './deduplicacion.js';
@@ -255,8 +255,8 @@ export function registrarDiferida(
     id: nuevoId(),
     tarjetaId: tarjeta.id,
     movimientoId: mov.id,
-    // Dividido por categorías, la compra en el banco sigue siendo el total que informó.
-    montoOriginal: mov.montoIngerido ?? mov.amount,
+    // Dividido por categorías, la compra sigue siendo el total (ver montoDeCompra).
+    montoOriginal: montoDeCompra(mov, datos.transactions ?? []),
     nCuotas: mov.cuotaInfo.nCuotas,
     cuotasPagadas,
     cuotasCausadas,
@@ -340,6 +340,9 @@ export function descartar(datos, id) {
   mov.estado = 'descartado';
   delete mov.conciliarCon;
   quitarDiferidasDe(datos, id);
+  // Las otras partes de un cargo dividido que no era mío tampoco lo son.
+  for (const t of datos.transactions)
+    if (t.divididoDe === id && t.estado === 'pendiente_revision') t.estado = 'descartado';
   return mov;
 }
 

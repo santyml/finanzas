@@ -54,6 +54,11 @@ test('encabezados acentuados y compuestos, alias y columnas ausentes', () => {
       etiquetas: -1,
       esCuota: -1,
       hora: -1,
+      cuentaId: -1,
+      cuentaDestinoId: -1,
+      tarjetaCol: -1,
+      recurso: -1,
+      deudaId: -1,
     },
   );
   for (const texto of ['Descripción;Importe', 'Fecha;Detalle', '', 'sólo metadatos']) {
@@ -591,4 +596,54 @@ test('ida y vuelta: exportar movimientos a CSV y reimportarlos conserva etiqueta
   // Reimportar el mismo archivo encima no duplica.
   const otraVez = analizarExtractoCsv(csv, destino, { accountId: 'b', invertirSigno: false });
   assert.equal(otraVez.nuevos, 0);
+});
+
+test('ida y vuelta: cada fila vuelve a su cuenta, tarjeta, destino, bolsillo y deuda', async () => {
+  const { tablasPowerBi, archivosCsv } = await import('../../js/services/exportacion.js');
+  const base = {
+    accounts: [{ id: 'b' }, { id: 'efe' }],
+    tarjetas: [{ id: 'visa', alias: 'Visa' }],
+    pockets: [{ id: 'p1', name: 'Viaje' }],
+    deudas: [{ id: 'd1', nombre: 'Libranza', saldo: 1000000 }],
+  };
+  const c = { estado: 'confirmado', date: '2026-11-20' };
+  const original = {
+    ...base,
+    transactions: [
+      { ...c, id: '1', type: 'expense', amount: 50000, comercio: 'TIENDA', tarjetaId: 'visa' },
+      {
+        ...c,
+        id: '2',
+        type: 'transferencia',
+        amount: 200000,
+        comercio: 'RETIRO',
+        accountId: 'b',
+        cuentaDestinoId: 'efe',
+      },
+      {
+        ...c,
+        id: '3',
+        type: 'transfer_in',
+        amount: 80000,
+        comercio: 'ABONO',
+        accountId: 'b',
+        targetType: 'pocket',
+        targetId: 'p1',
+      },
+      { ...c, id: '4', type: 'pago_deuda', amount: 120000, comercio: 'CUOTA', accountId: 'b', deudaId: 'd1' },
+    ],
+  };
+  const csv = archivosCsv({ movimientos: tablasPowerBi(original, '2026-12-10').movimientos })[
+    'movimientos.csv'
+  ];
+  const destino = { ...structuredClone(base), transactions: [], reglas: [] };
+  const analisis = analizarExtractoCsv(csv, destino, { accountId: 'b', invertirSigno: false });
+  let n = 0;
+  importarFilasCsv(analisis.filas, destino, { accountId: 'b', nuevoId: () => `n${++n}` });
+  const por = Object.fromEntries(destino.transactions.map((t) => [t.comercio, t]));
+  assert.equal(por.TIENDA.tarjetaId, 'visa');
+  assert.equal(por.TIENDA.accountId, null);
+  assert.equal(por.RETIRO.cuentaDestinoId, 'efe');
+  assert.deepEqual([por.ABONO.targetType, por.ABONO.targetId], ['pocket', 'p1']);
+  assert.equal(por.CUOTA.deudaId, 'd1');
 });

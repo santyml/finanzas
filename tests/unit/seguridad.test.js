@@ -488,3 +488,50 @@ test('restaurar: un cobro fijo con día inválido queda pausado en vez de romper
   assert.equal(r.gastosFijos[0].activo, false);
   assert.equal(r.gastosFijos[0].diaMes, 1);
 });
+
+test('restaurar trae las partes divididas, la compra a cuotas y sus intereses de lo sincronizado', () => {
+  const actuales = {
+    ingesta: [{ rowId: 'r1', estado: 'importado', movimientoId: 'g' }],
+    transactions: [
+      {
+        id: 'g',
+        type: 'expense',
+        amount: 70000,
+        date: '2026-12-01',
+        origen: 'gmail',
+        estado: 'confirmado',
+        tarjetaId: 'visa',
+        fuentes: [{ fuente: 'gmail', rowId: 'r1' }],
+      },
+      {
+        id: 'g2',
+        type: 'expense',
+        amount: 30000,
+        date: '2026-12-01',
+        origen: 'gmail',
+        estado: 'confirmado',
+        tarjetaId: 'visa',
+        divididoDe: 'g',
+        fuentes: [],
+      },
+      {
+        id: 'int',
+        type: 'interes',
+        amount: 2000,
+        date: '2026-12-25',
+        origen: 'causacion',
+        estado: 'confirmado',
+        tarjetaId: 'visa',
+        diferidaId: 'd1',
+        causacionId: 'diferida:d1:1',
+      },
+    ],
+    comprasDiferidas: [{ id: 'd1', movimientoId: 'g', tarjetaId: 'visa', montoOriginal: 100000, nCuotas: 6 }],
+  };
+  const r = prepararRestauracion(actuales, { transactions: [], ingesta: [], comprasDiferidas: [] }, migrar);
+  assert.deepEqual(r.transactions.map((t) => t.id).sort(), ['g', 'g2', 'int']);
+  assert.deepEqual(
+    r.comprasDiferidas.map((c) => c.id),
+    ['d1'],
+  );
+});

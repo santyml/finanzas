@@ -216,6 +216,17 @@ function recalcularIntereses(datos, compra) {
 }
 
 /**
+ * Monto de la compra a cuotas de un movimiento: su monto más el de las partes en que se dividió
+ * (dividir por categorías no cambia lo que se compró). Un monto corregido a mano se respeta.
+ */
+export function montoDeCompra(mov, transacciones = []) {
+  const partes = transacciones
+    .filter((t) => t.divididoDe === mov.id && t.estado !== 'descartado')
+    .reduce((s, t) => s + aEntero(t.amount), 0);
+  return aEntero(mov.amount) + partes;
+}
+
+/**
  * Mantiene la diferida alineada con su movimiento después de editarlo: fecha de compra, mes de
  * inicio y monto original. Devuelve cuántas diferidas cambió.
  */
@@ -224,7 +235,7 @@ export function sincronizarDiferidas(datos, mov) {
   for (const c of datos.comprasDiferidas || []) {
     if (c.movimientoId !== mov.id) continue;
     const fecha = String(mov.date).slice(0, 10);
-    const monto = aEntero(mov.amount);
+    const monto = montoDeCompra(mov, datos.transactions || []);
     if (c.fechaCompra === fecha && c.mesInicio === fecha.slice(0, 7) && aEntero(c.montoOriginal) === monto)
       continue;
     c.fechaCompra = fecha;

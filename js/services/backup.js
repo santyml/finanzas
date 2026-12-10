@@ -145,6 +145,26 @@ function conservarSincronizados(nuevos, actuales) {
       }
       traidos.push(copia);
       idsCopia.add(mov.id);
+      // Con el movimiento vienen sus partes (si se dividió), su compra a cuotas y los intereses
+      // que esta causó: sin ellos el gasto quedaría corto o la deuda sin plan.
+      const partes = (actuales.transactions ?? []).filter(
+        (t) => t.divididoDe === mov.id && !idsCopia.has(t.id),
+      );
+      for (const t of partes) {
+        traidos.push({ ...structuredClone(t), ...(candidato && { estado: 'pendiente_revision' }) });
+        idsCopia.add(t.id);
+      }
+      const ids = new Set([mov.id, ...partes.map((t) => t.id)]);
+      const idsDif = new Set((nuevos.comprasDiferidas ?? []).map((c) => c?.id));
+      for (const c of actuales.comprasDiferidas ?? []) {
+        if (!ids.has(c.movimientoId) || idsDif.has(c.id)) continue;
+        (nuevos.comprasDiferidas ??= []).push(structuredClone(c));
+        for (const t of actuales.transactions ?? [])
+          if (t.diferidaId === c.id && !idsCopia.has(t.id)) {
+            traidos.push(structuredClone(t));
+            idsCopia.add(t.id);
+          }
+      }
     }
   }
   (nuevos.transactions ??= []).push(...traidos);
