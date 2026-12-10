@@ -859,7 +859,7 @@ export function crearTarjetasUI(ctx) {
     const deudasHoy = deudasDelUsuario({
       ...datos,
       transactions: movimientosHasta(datos.transactions, diaBogota()),
-    }).filter((d) => d.cuota > 0 && (d.saldo > 0 || d.pagadoEn(hoy) > 0));
+    }).filter((d) => (d.cuota > 0 && d.saldo > 0) || d.pagadoEn(hoy) > 0);
     // Una deuda con cuota también es un compromiso del mes, aunque sea lo único registrado.
     if (
       !ingresoMensual &&

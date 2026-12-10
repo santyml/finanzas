@@ -441,8 +441,12 @@ export function compromisosDeDeuda(d, mes) {
   const pagado = aEntero(d.pagadoEn?.(mes) ?? 0);
   const cuota = aEntero(d.cuota);
   const saldo = Math.max(0, aEntero(d.saldo));
-  const falta = saldo > 0 && cuota > 0 ? Math.min(Math.max(0, cuota - pagado), saldo) : 0;
-  const esteMes = (saldo > 0 || pagado > 0) && cuota > 0 ? pagado + falta : 0;
+  // Lo que falta de la cuota del mes. En un préstamo la cuota ya es capital + interés de su tabla
+  // (la última incluye el interés): no se topa al saldo de capital.
+  const sinPagar = Math.max(0, cuota - pagado);
+  const falta = saldo > 0 && cuota > 0 ? (d.origen === 'prestamo' ? sinPagar : Math.min(sinPagar, saldo)) : 0;
+  // Una deuda saldada este mes (su cuota ya es 0) sigue contando lo que se pagó en el mes.
+  const esteMes = saldo > 0 && cuota > 0 ? pagado + falta : pagado;
   const recurrentes = [];
   if (cuota <= 0) return { esteMes, recurrentes };
   if (d.cuotasRestantes != null) {

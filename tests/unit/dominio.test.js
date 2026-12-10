@@ -1430,3 +1430,25 @@ test('tarjeta con el extracto de este ciclo pagado: la cuota siguiente sigue por
   assert.deepEqual(cuotasTarjetasPorMes(datos, '2026-12-20', 3), [0, 300000, 0]);
   assert.equal(minimoTarjeta(tarjeta, datos, '2026-12-20'), 300000);
 });
+
+test('compromisos por mes: una deuda saldada este mes cuenta lo pagado; la última cuota de un préstamo lleva su interés', async () => {
+  const { compromisosDeDeuda } = await import('../../js/domain/deudas.js');
+  const saldada = {
+    origen: 'deuda',
+    saldo: 0,
+    cuota: 0,
+    tasaEA: 0,
+    cuotasRestantes: null,
+    pagadoEn: () => 500000,
+  };
+  assert.equal(compromisosDeDeuda(saldada, '2026-12').esteMes, 500000);
+  const ultima = {
+    origen: 'prestamo',
+    saldo: 927056,
+    cuota: 945596,
+    tasaEA: 26.8,
+    cuotasRestantes: 1,
+    pagadoEn: () => 0,
+  };
+  assert.equal(compromisosDeDeuda(ultima, '2026-12').esteMes, 945596);
+});
