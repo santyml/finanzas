@@ -173,7 +173,13 @@ export function planMeta(meta, { actual, ritmo, hoy }) {
   const mesHoy = hoy.slice(0, 7);
   const fechaValida = typeof meta.targetDate === 'string' && MES_VALIDO.test(meta.targetDate.slice(0, 7));
   const mesObjetivo = fechaValida ? meta.targetDate.slice(0, 7) : null;
-  const mesesRestantes = mesObjetivo ? Math.max(0, mesesEntre(mesHoy, mesObjetivo) + 1) : null;
+  // Con día: si la fecha ya pasó (aunque sea este mes), no queda tiempo para aportar.
+  const fechaPasada = fechaValida && /^\d{4}-\d{2}-\d{2}$/.test(meta.targetDate) && meta.targetDate < hoy;
+  const mesesRestantes = mesObjetivo
+    ? fechaPasada
+      ? 0
+      : Math.max(0, mesesEntre(mesHoy, mesObjetivo) + 1)
+    : null;
   const mesesAlRitmo = restante === 0 ? 0 : ritmo > 0 ? Math.ceil(restante / ritmo) : null;
   // El mes en curso cuenta como el primero de aporte: al ritmo actual se llega en el mes N−1 desde hoy.
   const fechaEstimada = mesesAlRitmo == null ? null : sumarMeses(mesHoy, Math.max(0, mesesAlRitmo - 1));

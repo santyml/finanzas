@@ -252,3 +252,11 @@ test('planesMetas arma el plan de cada meta desde el historial', () => {
   assert.equal(plan.fechaEstimada, '2026-12');
   assert.deepEqual(planesMetas(base({ goals: undefined }), '2026-12-09'), []);
 });
+
+test('planMeta: una fecha objetivo que pasó hace unos días ya no deja meses para aportar', () => {
+  const p = planMeta(
+    { target: 300000, targetDate: '2026-12-05' },
+    { actual: 100000, ritmo: 0, hoy: '2026-12-10' },
+  );
+  assert.equal(p.mesesRestantes, 0);
+});
