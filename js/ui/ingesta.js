@@ -28,6 +28,7 @@ import {
   importarFilasCsv,
   plantillaCsvMovimientos,
   sugerirTarjeta,
+  decodificarTexto,
 } from '../services/importarCsv.js';
 import { esXlsx, xlsxACsv } from '../services/importarXlsx.js';
 
@@ -164,13 +165,21 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
   const avisar = ctx.toast;
   const accion = (fn) => seguro(fn, avisar);
 
+  let claveRegistro = null;
   const reconstruirRegistro = () => {
+    claveRegistro = JSON.stringify(ctx.datos().reglasParser ?? []);
     registro = crearRegistro(recursos.patrones, ctx.datos().reglasParser, (e) =>
       registrar(ctx.datos().log, 'error', e),
     );
   };
+  // Las reglas de lectura cambian en Ajustes, al vaciar o al restaurar: el registro se rehace solo
+  // cuando difieren de las que se compilaron.
+  const registroVigente = () => {
+    if (!registro || JSON.stringify(ctx.datos().reglasParser ?? []) !== claveRegistro) reconstruirRegistro();
+    return registro;
+  };
   const contexto = () => ({
-    registro,
+    registro: registroVigente(),
     diccionario: recursos.comercios,
     nuevoId: () => ctx.uid('m'),
     ahora: () => isoBogota(),
@@ -1118,7 +1127,7 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
         const texto =
           f.name.toLowerCase().endsWith('.xlsx') || esXlsx(buffer)
             ? await xlsxACsv(buffer)
-            : new TextDecoder().decode(buffer);
+            : decodificarTexto(buffer);
         leidos.push({ nombre: f.name, texto });
       }
       archivosCargados = leidos;

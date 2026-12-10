@@ -656,3 +656,12 @@ export function sugerirTarjeta(tarjetas = [], banco) {
     clave && new RegExp(`\\b${clave}\\b`).test(sinTildes(`${t.banco ?? ''} ${t.alias ?? ''}`));
   return abiertas.find(coincide) ?? abiertas[0] ?? null;
 }
+
+/** UTF-8 si el archivo lo es; si no, Windows-1252 (los CSV de Excel en español: "Débito"). */
+export function decodificarTexto(buffer) {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(buffer);
+  } catch {
+    return new TextDecoder('windows-1252').decode(buffer);
+  }
+}

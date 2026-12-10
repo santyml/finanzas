@@ -731,3 +731,18 @@ test('otros bancos: fecha AAAA-MM-DD, pie de seguridad y destino Bancolombia', (
   assert.equal(c.fecha, '2026-03-10');
   assert.equal(parser.soporta('Bancolombia le informa: Nequi recibio $5.000'), false);
 });
+
+test('CSV de Excel en Windows-1252: los encabezados con tilde se leen', async () => {
+  const { decodificarTexto } = await import('../../js/services/importarCsv.js');
+  const bytes = Uint8Array.from([
+    ...Buffer.from('Fecha;Descripci'),
+    0xf3,
+    ...Buffer.from('n;D'),
+    0xe9,
+    ...Buffer.from('bito\n2026-12-05;PAN;5000\n'),
+  ]);
+  const texto = decodificarTexto(bytes);
+  assert.match(texto, /Débito/);
+  assert.equal(analizarExtractoCsv(texto, { reglas: [] }, { accountId: 'a' }).filas.length, 1);
+  assert.equal(decodificarTexto(Buffer.from('Débito')), 'Débito');
+});
