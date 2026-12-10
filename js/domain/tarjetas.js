@@ -159,7 +159,10 @@ export function costoPagoMinimo(saldo, tasaEA, opciones = {}) {
   let meses = 0;
   let intereses = 0;
   while (deuda > 0 && meses < 600) {
-    const pago = pagoMinimoEstimado(deuda, tasaEA, opciones);
+    // El primer pago es el mínimo real del extracto, si se conoce (puede exigir toda la deuda).
+    const estimado = pagoMinimoEstimado(deuda, tasaEA, opciones);
+    const pago =
+      meses === 0 && opciones.primerPago > 0 ? Math.max(estimado, aEntero(opciones.primerPago)) : estimado;
     const interes = Math.round(deuda * i);
     if (pago <= interes) return { meses: null, intereses: null, liquidable: false };
     intereses += interes;

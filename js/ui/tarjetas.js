@@ -299,7 +299,14 @@ export function crearTarjetasUI(ctx) {
     const fechas = proximasFechas(t);
     const ciclo = cicloVigente(datos.ciclos, t.id);
     const alertas = alertasTarjeta(t, saldo, { cicloActual: ciclo });
-    const costo = saldo > 0 ? costoPagoMinimo(saldo, t.tasaEA || 0) : null;
+    // El mismo pago esperado de "Lo que falta del mínimo": si el extracto exige más, la simulación arranca con él.
+    const esperado = saldo > 0 ? pagoEsperadoCiclo(t, datos) : null;
+    const costo =
+      saldo > 0
+        ? costoPagoMinimo(saldo, t.tasaEA || 0, {
+            primerPago: esperado?.fuente === 'extracto' ? esperado.monto : 0,
+          })
+        : null;
     const diferidas = datos.comprasDiferidas.filter((c) => {
       if (c.tarjetaId !== t.id) return false;
       try {

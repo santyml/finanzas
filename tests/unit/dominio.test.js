@@ -967,3 +967,9 @@ test('compromisos de una deuda: nunca piden más de lo que se debe', async () =>
     [100000, 100000, 50000, 0],
   );
 });
+
+test('pagando solo el mínimo: si el extracto exige toda la deuda, es un solo mes', async () => {
+  const { costoPagoMinimo } = await import('../../js/domain/tarjetas.js');
+  assert.equal(costoPagoMinimo(60000, 0, { primerPago: 60000 }).meses, 1);
+  assert.ok(costoPagoMinimo(60000, 0).meses > 1);
+});
