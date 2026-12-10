@@ -143,6 +143,9 @@ export function tiposCompatibles(a, b) {
           o.tarjetaId != null &&
           t.tarjetaId === o.tarjetaId)
       );
+    // Un abono a deuda sale de la cuenta: el extracto lo ve como un débito más.
+    if (t.type === 'pago_deuda')
+      return o.type === 'expense' && o.accountId != null && t.accountId === o.accountId && !o.tarjetaId;
     return false;
   };
   return cruce(a, b) || cruce(b, a) ? 'cruzado' : null;

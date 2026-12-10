@@ -1071,3 +1071,41 @@ test('sugerir tarjeta: sin banco guardado, se reconoce por el nombre', async () 
   ];
   assert.equal(sugerirTarjeta(tarjetas, { nombre: 'Bancolombia', tarjeta: true })?.id, 'v');
 });
+
+test('extracto: el débito de un abono a deuda reconoce juntos su capital y su interés', () => {
+  const datos = {
+    accounts: [{ id: 'a' }],
+    tarjetas: [],
+    reglas: [],
+    transactions: [
+      {
+        id: 'i',
+        type: 'interes',
+        amount: 10000,
+        date: '2026-12-05',
+        accountId: 'a',
+        deudaId: 'd',
+        pagoId: 'pg1',
+        origen: 'manual',
+        estado: 'confirmado',
+      },
+      {
+        id: 'c',
+        type: 'pago_deuda',
+        amount: 100000,
+        date: '2026-12-05',
+        accountId: 'a',
+        deudaId: 'd',
+        pagoId: 'pg1',
+        origen: 'manual',
+        estado: 'confirmado',
+      },
+    ],
+  };
+  const r = analizarExtractoCsv('Fecha,Descripción,Valor\n2026-12-05,PAGO CREDITO,-110000\n', datos, {
+    accountId: 'a',
+    invertirSigno: false,
+  });
+  assert.equal(r.filas[0].duplicado, true);
+  assert.equal(r.filas[0].duplicadoDe, 'c');
+});

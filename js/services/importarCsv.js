@@ -307,8 +307,22 @@ function montosOriginales(existentes) {
     if (t.divididoDe != null && t.estado !== 'descartado')
       partes.set(t.divididoDe, (partes.get(t.divididoDe) ?? 0) + Math.abs(t.amount));
   }
+  // Un abono a deuda (capital + interés, mismo `pagoId`) es un solo débito: lo representa el
+  // capital (o el interés, si no hubo capital) con la suma de ambos.
+  const pagos = new Map();
+  for (const t of existentes) {
+    if (!t.pagoId || t.estado === 'descartado') continue;
+    const g = pagos.get(t.pagoId) ?? { cabeza: null, suma: 0 };
+    g.suma += Math.abs(t.amount);
+    if (!g.cabeza || (t.type === 'pago_deuda' && g.cabeza.type !== 'pago_deuda')) g.cabeza = t;
+    pagos.set(t.pagoId, g);
+  }
   return (t) => {
     if (t.divididoDe != null) return null;
+    if (t.pagoId && pagos.has(t.pagoId)) {
+      const g = pagos.get(t.pagoId);
+      return g.cabeza === t ? g.suma : null;
+    }
     if (t.montoIngerido != null) return Math.abs(t.montoIngerido);
     return Math.abs(t.amount) + (partes.get(t.id) ?? 0);
   };

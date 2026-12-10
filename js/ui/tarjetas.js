@@ -545,6 +545,8 @@ export function crearTarjetasUI(ctx) {
         origen: 'manual',
         estado: 'confirmado',
         fuentes: [],
+        // Capital e interés son un solo débito en el banco: así el extracto los reconoce juntos.
+        pagoId: ctx.uid('pg'),
       };
       if (parteInteres > 0)
         datos.transactions.push({
