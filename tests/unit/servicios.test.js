@@ -1246,3 +1246,14 @@ test('flujos: el plan de cuotas de una compra dividida conserva el total al edit
   sincronizarDiferidas(datos, datos.transactions[0]);
   assert.equal(datos.comprasDiferidas[0].montoOriginal, 1200000);
 });
+
+test('aceptar todos: un pago de tarjeta sin cuenta se queda pendiente; con cuenta por defecto la toma', async () => {
+  const { cambiosParaLote } = await import('../../js/services/ingesta.js');
+  const pago = { type: 'pago_tarjeta', amount: 1000000, tarjetaId: 'c1', accountId: null };
+  assert.equal(cambiosParaLote(pago, null), null);
+  assert.deepEqual(cambiosParaLote(pago, 'a'), { accountId: 'a' });
+  assert.equal(cambiosParaLote({ type: 'avance', accountId: 'a', tarjetaId: null }, 'a'), null);
+  assert.deepEqual(cambiosParaLote({ type: 'expense', accountId: null, tarjetaId: null }, 'a'), {
+    accountId: 'a',
+  });
+});

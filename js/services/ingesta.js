@@ -451,3 +451,25 @@ export function purgarTextos(datos, dias, ahora = Date.now()) {
   }
   return borrados;
 }
+
+/**
+ * Qué completar en un pendiente para aceptarlo en lote ("Aceptar todos"). Devuelve `null` si no se
+ * puede aceptar sin adivinar: un pago o avance de tarjeta sin cuenta de origen, o sin tarjeta,
+ * se queda en Pendientes (convertirlo en gasto sumaría a la deuda en vez de bajarla).
+ * @param {object} mov
+ * @param {string|null} defectoId cuenta por defecto elegida en la pantalla
+ * @returns {object|null}
+ */
+export function cambiosParaLote(mov, defectoId) {
+  const cambios = {};
+  const accId = mov.accountId || defectoId || null;
+  if (['pago_tarjeta', 'avance'].includes(mov.type)) {
+    if (!mov.tarjetaId || !accId) return null;
+    if (!mov.accountId) cambios.accountId = accId;
+    return cambios;
+  }
+  if (!mov.accountId && !mov.tarjetaId && accId) cambios.accountId = accId;
+  if (mov.type === 'transferencia' && (!accId || !mov.cuentaDestinoId || accId === mov.cuentaDestinoId))
+    cambios.type = 'expense';
+  return cambios;
+}

@@ -11,6 +11,7 @@ import { bloqueCobertura } from './cobertura.js';
 import {
   procesarMensaje,
   confirmar,
+  cambiosParaLote,
   descartar,
   dividir,
   proponerRegla,
@@ -432,6 +433,7 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
         ))
       )
         return;
+      let omitidos = 0;
       const n = await conRespaldo(() => {
         // Lo que espera conciliación ("¿es el mismo?") lo decide el usuario: aceptarlo en lote
         // contaría dos veces el gasto que ya registró a mano.
@@ -445,22 +447,19 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
             confirmar(datos, id, {}, { ...contexto(), recordarRegla: false });
             continue;
           }
-          const cambios = {};
-          const accId = mov.accountId || defectoId || null;
-          if (!mov.accountId && !mov.tarjetaId && accId) cambios.accountId = accId;
-          if (
-            mov.type === 'transferencia' &&
-            (!accId || !mov.cuentaDestinoId || accId === mov.cuentaDestinoId)
-          )
-            cambios.type = 'expense';
-          if (['pago_tarjeta', 'avance'].includes(mov.type) && (!mov.tarjetaId || !accId))
-            cambios.type = 'expense';
+          const cambios = cambiosParaLote(mov, defectoId);
+          if (!cambios) {
+            omitidos++;
+            continue;
+          }
           confirmar(datos, id, cambios, { ...contexto(), recordarRegla: false });
         }
-        return actuales.length;
+        return actuales.length - omitidos;
       });
       ctx.renderAll();
-      avisar(`${pl(n, 'movimiento aceptado', 'movimientos aceptados')}.`);
+      avisar(
+        `${pl(n, 'movimiento aceptado', 'movimientos aceptados')}.${omitidos ? ` ${pl(omitidos, 'pago de tarjeta sigue', 'pagos de tarjeta siguen')} en Pendientes: elige la cuenta de donde salió.` : ''}`,
+      );
     });
 
     const descartarVisibles = accion(async () => {
