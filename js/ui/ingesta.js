@@ -6,6 +6,7 @@ import { h, montar, monto, campo, entradaMonto, selector, vacio, encabezado, seg
 import { crearSelectorCategoria } from './categoriaSelector.js';
 import { icono } from './iconos.js';
 import { aEntero } from '../domain/money.js';
+import { TIPOS_GASTO } from '../domain/movimientos.js';
 import { isoBogota, diaBogota } from '../domain/fechas.js';
 import { bloqueCobertura } from './cobertura.js';
 import {
@@ -381,7 +382,8 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
   function barraLote(visibles, origenes) {
     const datos = ctx.datos();
     const listos = visibles.filter((t) => esListoParaLote(t, datos));
-    const gastos = visibles.filter((t) => t.type === 'expense').reduce((s, t) => s + aEntero(t.amount), 0);
+    // Los mismos tipos que suman al gasto del mes (intereses y cuota de manejo también).
+    const gastos = visibles.filter((t) => TIPOS_GASTO.has(t.type)).reduce((s, t) => s + aEntero(t.amount), 0);
     const ingresos = visibles.filter((t) => t.type === 'income').reduce((s, t) => s + aEntero(t.amount), 0);
     const opciones = [
       'Todos',
