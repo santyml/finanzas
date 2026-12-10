@@ -690,3 +690,28 @@ test('xlsx: una fila sin las celdas vacías del final no se pierde', () => {
   );
   assert.equal(r.filas.length, 2);
 });
+
+test('extracto de tarjeta en Pendientes: al confirmar la cuota 4/12 el plan arranca con 3 facturadas', async () => {
+  const { confirmar } = await import('../../js/services/ingesta.js');
+  const datos = {
+    transactions: [],
+    reglas: [],
+    tarjetas: [{ id: 'c', alias: 'Visa', tasaEA: 30 }],
+    comprasDiferidas: [],
+    accounts: [],
+    ingesta: [],
+  };
+  const r = analizarExtractoCsv('Fecha,Descripción,Valor,Cuotas\n2026-09-05,TV,1200000,4/12\n', datos, {
+    tarjetaId: 'c',
+  });
+  let n = 0;
+  importarFilasCsv(r.filas, datos, {
+    tarjetaId: 'c',
+    estado: 'pendiente_revision',
+    nuevoId: () => `n${++n}`,
+  });
+  const mov = datos.transactions[0];
+  assert.equal(datos.comprasDiferidas.length, 0);
+  confirmar(datos, mov.id, {}, { nuevoId: () => `d${++n}` });
+  assert.equal(datos.comprasDiferidas[0].cuotasPagadas, 3);
+});

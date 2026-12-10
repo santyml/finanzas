@@ -174,7 +174,7 @@ test('correo primero y extracto con cuota 3/12 después: el extracto completa cu
   assert.equal(datos.transactions.length, 1);
   const mov = datos.transactions[0];
   assert.equal(mov.esCuota, true);
-  assert.deepEqual(mov.cuotaInfo, { nCuotas: 12 });
+  assert.deepEqual(mov.cuotaInfo, { nCuotas: 12, cuotaActual: 3 });
   assert.equal(datos.comprasDiferidas.length, 1);
   assert.equal(datos.comprasDiferidas[0].cuotasPagadas, 2);
   assert.equal(datos.comprasDiferidas[0].cuotasCausadas, 2);
@@ -248,7 +248,7 @@ test('cuotas importadas desde el extracto: la causación propone los intereses',
   importar(datos, ctx, fixture('bancolombia_tc.csv'), { tarjetaId: 'c' });
   const aerolinea = datos.transactions.find((t) => t.comercio === 'AEROLINEA DEMO');
   assert.equal(aerolinea.esCuota, true);
-  assert.deepEqual(aerolinea.cuotaInfo, { nCuotas: 12 });
+  assert.equal(aerolinea.cuotaInfo.nCuotas, 12);
   const restaurante = datos.transactions.find((t) => t.comercio === 'RESTAURANTE PRUEBA');
   assert.equal(restaurante.esCuota, undefined, '1 de 1 no es compra a cuotas');
   assert.equal(datos.comprasDiferidas.length, 1);

@@ -245,7 +245,11 @@ export function registrarDiferida(
   datos,
   mov,
   nuevoId,
-  { cuotasPagadas = 0, cuotasCausadas = cuotasPagadas } = {},
+  {
+    // Si el extracto dijo "cuota k de N", las k-1 anteriores ya se facturaron.
+    cuotasPagadas = Math.max(0, (Number(mov.cuotaInfo?.cuotaActual) || 1) - 1),
+    cuotasCausadas = cuotasPagadas,
+  } = {},
 ) {
   datos.comprasDiferidas ??= [];
   if (datos.comprasDiferidas.some((c) => c.movimientoId === mov.id)) return;

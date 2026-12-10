@@ -519,7 +519,13 @@ function camposCuotas(f) {
   const info = interpretarCuotas(f.cuotas);
   if (!info || info.nCuotas < 2)
     return { esCuota: false, cuotaInfo: null, cuotaActual: info?.cuotaActual ?? 1 };
-  return { esCuota: true, cuotaInfo: { nCuotas: info.nCuotas }, cuotaActual: info.cuotaActual };
+  // La cuota actual queda en el movimiento: si se confirma después (desde Pendientes), el plan
+  // arranca con las anteriores ya facturadas.
+  return {
+    esCuota: true,
+    cuotaInfo: { nCuotas: info.nCuotas, cuotaActual: info.cuotaActual },
+    cuotaActual: info.cuotaActual,
+  };
 }
 
 /** Crea el plan de cuotas si el movimiento es una compra a cuotas confirmada en una tarjeta. */
