@@ -308,5 +308,32 @@ export function cobrarCdt(datos, inv, { accountId, fecha, nuevoId }) {
     });
   datos.transactions.push(...movs);
   inv.cobrado = fecha;
+  inv.cobroId = tr;
   return movs;
+}
+
+/**
+ * Un CDT "cobrado" cuyo retiro ya no existe (se borró en el historial o se vaciaron los
+ * movimientos) vuelve a estar por cobrar: si no, su dinero quedaría sin forma de salir. Muta.
+ * @returns {number} CDT reabiertos
+ */
+export function revisarCobrosCdt(datos) {
+  let n = 0;
+  for (const inv of datos.investments || []) {
+    if (!inv.cobrado) continue;
+    const sigue = (datos.transactions || []).some(
+      (t) =>
+        t.type === 'withdraw_out' &&
+        t.targetType === 'investment' &&
+        t.targetId === inv.id &&
+        cuenta(t) &&
+        (inv.cobroId ? t.transferencia_id === inv.cobroId : String(t.date) === String(inv.cobrado)),
+    );
+    if (!sigue) {
+      delete inv.cobrado;
+      delete inv.cobroId;
+      n++;
+    }
+  }
+  return n;
 }

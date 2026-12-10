@@ -566,3 +566,14 @@ test('restaurar en un dispositivo nuevo conserva el cursor de la copia y no revi
   assert.equal(g.estado, 'descartado');
   assert.equal(g.conciliarCon, undefined);
 });
+
+test('restaurar un JSON que no es respaldo ({} u otra app) no borra el libro', () => {
+  assert.throws(
+    () => prepararRestauracion({ accounts: [{ id: 'a', startBalance: 1000000 }] }, {}, migrar),
+    /no es un respaldo/,
+  );
+  assert.throws(
+    () => prepararRestauracion({}, { nombre: 'otra app', items: [] }, migrar),
+    /no es un respaldo/,
+  );
+});

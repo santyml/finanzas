@@ -737,3 +737,21 @@ test('titular de Inicio y proyección del mes: con base para estimar, ambos habl
   assert.equal(e.base, 'cierre');
   assert.equal(e.estado === 'cumple', p.tasaProyectada >= 20);
 });
+
+test('CDT cobrado cuyo retiro se borró vuelve a estar por cobrar', async () => {
+  const { cobrarCdt, revisarCobrosCdt } = await import('../../js/domain/patrimonio.js');
+  const inv = { id: 'i', entity: 'X', amount: 1000000, rate: 10, startDate: '2025-12-01', termMonths: 12 };
+  const datos = {
+    accounts: [{ id: 'a', startBalance: 0 }],
+    transactions: [],
+    investments: [inv],
+    pockets: [],
+    goals: [],
+  };
+  let n = 0;
+  cobrarCdt(datos, inv, { accountId: 'a', fecha: '2026-12-10', nuevoId: () => `x${++n}` });
+  assert.equal(revisarCobrosCdt(datos), 0);
+  datos.transactions = [];
+  assert.equal(revisarCobrosCdt(datos), 1);
+  assert.equal(inv.cobrado, undefined);
+});

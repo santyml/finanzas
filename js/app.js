@@ -6,7 +6,7 @@ import { aEntero, formatear, formatearConSigno, sumar } from './domain/money.js'
 import { CATEGORIAS_GASTO, CATEGORIAS_INGRESO } from './domain/categorias.js';
 import { saldoCuenta, estadisticasMes, cuenta as esVigente, textoTasaAhorro, movimientosHasta, TIPOS_GASTO } from './domain/movimientos.js';
 import { patrimonio, saldoRecurso, saldoAntesDeEliminar } from './domain/presupuesto.js';
-import { saldoMeta, planesMetas, textoPlan, valorAlVencimientoCdt, cobrarCdt } from './domain/patrimonio.js';
+import { saldoMeta, planesMetas, textoPlan, valorAlVencimientoCdt, cobrarCdt, revisarCobrosCdt } from './domain/patrimonio.js';
 import { proyeccionCdt } from './domain/deudas.js';
 import { diaBogota, plural } from './domain/fechas.js';
 import { sincronizarCiclos } from './domain/tarjetas.js';
@@ -648,6 +648,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     // El interés real del banco reemplaza a los estimados de ese corte (ver causacion.js).
     cubrirInteresesEstimados(d);
     limpiarConciliaciones(d.transactions);
+    revisarCobrosCdt(d);
   }
   function accountBalance(acc){ return saldoCuenta(acc, txHastaHoy()); }
   function renderAccounts(){
@@ -1714,7 +1715,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     if(!sesionDesbloqueada){ showToast('Desbloquea la app primero'); return; }
     const claveEl = document.getElementById('exportClave');
     try{
-      if(file.size > 10 * 1024 * 1024) throw new Error('El archivo supera 10 MB');
+      if(file.size > 100 * 1024 * 1024) throw new Error('El archivo supera 100 MB');
       let parsed = JSON.parse(await file.text());
       if(estaCifrado(parsed)) parsed = await descifrar(parsed, claveEl.value);
       // Primero la confirmación: lo que se sincronice mientras el aviso está abierto también se conserva.

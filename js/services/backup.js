@@ -24,29 +24,31 @@ export function exportable(datos) {
 }
 
 /** Valida la forma mínima de una copia antes de reemplazar los datos. */
+const CAMPOS_LISTA = [
+  'accounts',
+  'pockets',
+  'transactions',
+  'goals',
+  'investments',
+  'reports',
+  'tarjetas',
+  'ciclos',
+  'comprasDiferidas',
+  'deudas',
+  'ingesta',
+  'reglas',
+  'reglasParser',
+  'presupuestos',
+  'gastosFijos',
+  'plantillas',
+  'prestamos',
+  'log',
+];
+
 export function validarCopia(obj) {
   if (!obj || typeof obj !== 'object' || Array.isArray(obj))
     throw new Error('La copia no tiene el formato esperado');
-  for (const campo of [
-    'accounts',
-    'pockets',
-    'transactions',
-    'goals',
-    'investments',
-    'reports',
-    'tarjetas',
-    'ciclos',
-    'comprasDiferidas',
-    'deudas',
-    'ingesta',
-    'reglas',
-    'reglasParser',
-    'presupuestos',
-    'gastosFijos',
-    'plantillas',
-    'prestamos',
-    'log',
-  ]) {
+  for (const campo of CAMPOS_LISTA) {
     if (obj[campo] !== undefined && !Array.isArray(obj[campo]))
       throw new Error(`El campo ${campo} no es una lista`);
   }
@@ -54,6 +56,10 @@ export function validarCopia(obj) {
     throw new Error('El campo settings no es un objeto plano');
   if (obj.schemaVersion !== undefined && !Number.isInteger(obj.schemaVersion))
     throw new Error('schemaVersion inválido');
+  // Un JSON cualquiera ({} o de otra app) no es un respaldo: reemplazaría todo por un libro vacío.
+  const conocidos = [...CAMPOS_LISTA, 'settings', 'schemaVersion'];
+  if (!conocidos.some((c) => obj[c] !== undefined))
+    throw new Error('Este archivo no es un respaldo de la app: no tiene cuentas, movimientos ni ajustes');
   return obj;
 }
 
@@ -250,7 +256,8 @@ export const estaCifrado = (obj) => obj?.formato === 'finanzas-cifrado-v1';
 
 /** Descifra; una clave incorrecta produce un error comprensible. */
 export async function descifrar(paquete, clave) {
-  if (typeof clave !== 'string' || !clave) throw new Error('Esta copia está cifrada: escribe su clave en «Clave de la copia» y vuelve a restaurar');
+  if (typeof clave !== 'string' || !clave)
+    throw new Error('Esta copia está cifrada: escribe su clave en «Clave de la copia» y vuelve a restaurar');
   if (
     !estaCifrado(paquete) ||
     !['sal', 'iv', 'datos'].every(
