@@ -3288,3 +3288,11 @@ body.bloqueado > :not(#overlayPin) {
   width: 18px;
   height: 18px;
 }
+
+/* Íconos dentro de botones sin tamaño propio: del alto del texto (las reglas específicas mandan). */
+:where(button, a) > svg {
+  width: 1.1em;
+  height: 1.1em;
+  flex: none;
+  vertical-align: -0.15em;
+}
