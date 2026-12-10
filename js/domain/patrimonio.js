@@ -1,0 +1,195 @@
+/**
+ * Patrimonio neto en el tiempo y plan de las metas de ahorro.
+ *
+ * Todo se reconstruye desde el historial: el patrimonio al cierre de cada mes es el que daría
+ * `patrimonio()` con solo los movimientos hasta ese día. Es una aproximación en un punto: los
+ * saldos iniciales de cuentas, bolsillos, tarjetas y deudas se toman como existentes desde el
+ * primer mes con datos (no guardamos cuándo se crearon). Los CDT cuentan desde su `startDate`.
+ */
+
+import { aEntero, sumar } from './money.js';
+import { sumarMeses, diaDelMes } from './fechas.js';
+import { cuenta } from './movimientos.js';
+import { patrimonio, saldoRecurso } from './presupuesto.js';
+
+const MES_VALIDO = /^\d{4}-\d{2}$/;
+
+/** Índice absoluto de un `AAAA-MM` (para restar meses). */
+function indiceMes(mes) {
+  const [a, m] = mes.split('-').map(Number);
+  return a * 12 + (m - 1);
+}
+
+/** Meses completos entre dos `AAAA-MM` (`b` − `a`). */
+export function mesesEntre(a, b) {
+  return indiceMes(b) - indiceMes(a);
+}
+
+/**
+ * Patrimonio neto al cierre de cada mes, desde el primer mes con movimientos hasta `mesActual`
+ * (el actual, a la fecha), con la variación frente al mes anterior.
+ * @param {object} datos
+ * @param {string} mesActual `AAAA-MM`
+ * @param {{maxMeses?:number}} [opciones] limita la serie a los últimos `maxMeses` meses
+ * @returns {Array<{mes:string, neto:number, activos:number, pasivos:number, variacion:number|null, variacionPct:number|null}>}
+ */
+export function serieNetoMensual(datos, mesActual, { maxMeses = 24 } = {}) {
+  const meses = datos.transactions.map((t) => String(t.date).slice(0, 7)).filter((m) => MES_VALIDO.test(m));
+  if (!meses.length) return [];
+  let primero = meses.reduce((a, b) => (a < b ? a : b));
+  if (primero > mesActual) return [];
+  const tope = sumarMeses(mesActual, -(Math.max(1, maxMeses) - 1));
+  if (primero < tope) primero = tope;
+  const salida = [];
+  let previo = null;
+  for (let mes = primero; mes <= mesActual; mes = sumarMeses(mes, 1)) {
+    const corte = diaDelMes(mes, 31);
+    const p = patrimonio({
+      ...datos,
+      transactions: datos.transactions.filter((t) => String(t.date) <= corte),
+      investments: (datos.investments || []).filter((i) => !i.startDate || i.startDate <= corte),
+    });
+    const variacion = previo ? p.neto - previo.neto : null;
+    const variacionPct =
+      previo && previo.neto !== 0 ? Math.round((variacion / Math.abs(previo.neto)) * 1000) / 10 : null;
+    previo = { mes, neto: p.neto, activos: p.activos, pasivos: p.pasivos, variacion, variacionPct };
+    salida.push(previo);
+  }
+  return salida;
+}
+
+/** Resumen de la serie: cambio total, mejor y peor mes. */
+export function resumenSerie(serie) {
+  if (serie.length < 2) return null;
+  const conVariacion = serie.filter((x) => x.variacion != null);
+  const mejor = conVariacion.reduce((a, b) => (b.variacion > a.variacion ? b : a));
+  const peor = conVariacion.reduce((a, b) => (b.variacion < a.variacion ? b : a));
+  const cambioTotal = serie[serie.length - 1].neto - serie[0].neto;
+  return {
+    cambioTotal,
+    promedioMensual: Math.round(cambioTotal / (serie.length - 1)),
+    mejor: { mes: mejor.mes, variacion: mejor.variacion },
+    peor: { mes: peor.mes, variacion: peor.variacion },
+  };
+}
+
+/** Lo que cuenta para una meta: abonos propios (si aplica), bolsillos y CDT asociados. */
+function fuentesMeta(meta) {
+  return [
+    ...(meta.includeContributions === false ? [] : [['goal', meta.id]]),
+    ...(meta.pocketIds || []).map((id) => ['pocket', id]),
+    ...(meta.investmentIds || []).map((id) => ['investment', id]),
+  ];
+}
+
+/** Saldo actual de una meta, igual que lo muestra la pantalla de Ahorro. */
+export function saldoMeta(datos, meta) {
+  const tx = datos.transactions;
+  let total = 0;
+  if (meta.includeContributions !== false)
+    total += sumar((meta.contributions || []).map((c) => c.amount)) + saldoRecurso(tx, 'goal', meta.id);
+  for (const id of meta.pocketIds || []) {
+    const p = (datos.pockets || []).find((x) => x.id === id);
+    if (p) total += aEntero(p.startBalance) + saldoRecurso(tx, 'pocket', id);
+  }
+  for (const id of meta.investmentIds || []) {
+    const i = (datos.investments || []).find((x) => x.id === id);
+    if (i) total += aEntero(i.amount) + saldoRecurso(tx, 'investment', id);
+  }
+  return total;
+}
+
+/**
+ * Ritmo de ahorro de la meta: aporte neto promedio (abonos − retiros a sus fuentes) en los
+ * últimos `meses` meses completos antes de `mesActual`.
+ */
+export function ritmoMeta(datos, meta, mesActual, meses = 3) {
+  const desde = sumarMeses(mesActual, -meses);
+  const fuentes = new Set(fuentesMeta(meta).map(([t, id]) => `${t}:${id}`));
+  let neto = 0;
+  for (const t of datos.transactions) {
+    const mes = String(t.date).slice(0, 7);
+    if (!cuenta(t) || mes < desde || mes >= mesActual || !fuentes.has(`${t.targetType}:${t.targetId}`))
+      continue;
+    if (t.type === 'transfer_in') neto += aEntero(t.amount);
+    else if (t.type === 'withdraw_out') neto -= aEntero(t.amount);
+  }
+  // Los abonos "legacy" guardados dentro de la meta también cuentan si tienen fecha.
+  if (meta.includeContributions !== false)
+    for (const c of meta.contributions || []) {
+      const mes = String(c.date || '').slice(0, 7);
+      if (mes >= desde && mes < mesActual) neto += aEntero(c.amount);
+    }
+  return Math.round(neto / meses);
+}
+
+/**
+ * Plan de una meta de ahorro.
+ * @param {{target:number, targetDate?:string}} meta
+ * @param {{actual:number, ritmo:number, hoy:string}} contexto `hoy` en `AAAA-MM-DD`
+ * @returns {{restante:number, porcentaje:number, mesesRestantes:number|null, aporteNecesario:number|null,
+ *   fechaEstimada:string|null, mesesAlRitmo:number|null, estado:'alcanzada'|'a_tiempo'|'atrasada'|'sin_fecha'}}
+ *   `aporteNecesario`: lo que hay que ahorrar cada mes, contando el actual, para llegar en la fecha.
+ *   `fechaEstimada`: mes `AAAA-MM` en que se llega al ritmo actual (null si el ritmo no es positivo).
+ */
+export function planMeta(meta, { actual, ritmo, hoy }) {
+  const objetivo = aEntero(meta.target);
+  const restante = Math.max(0, objetivo - aEntero(actual));
+  const porcentaje = objetivo > 0 ? Math.min(100, Math.round((aEntero(actual) / objetivo) * 100)) : 0;
+  const mesHoy = hoy.slice(0, 7);
+  const fechaValida = typeof meta.targetDate === 'string' && MES_VALIDO.test(meta.targetDate.slice(0, 7));
+  const mesObjetivo = fechaValida ? meta.targetDate.slice(0, 7) : null;
+  const mesesRestantes = mesObjetivo ? Math.max(0, mesesEntre(mesHoy, mesObjetivo) + 1) : null;
+  const mesesAlRitmo = restante === 0 ? 0 : ritmo > 0 ? Math.ceil(restante / ritmo) : null;
+  // El mes en curso cuenta como el primero de aporte: al ritmo actual se llega en el mes N−1 desde hoy.
+  const fechaEstimada = mesesAlRitmo == null ? null : sumarMeses(mesHoy, Math.max(0, mesesAlRitmo - 1));
+  if (restante === 0)
+    return {
+      restante,
+      porcentaje,
+      mesesRestantes,
+      aporteNecesario: 0,
+      fechaEstimada: mesHoy,
+      mesesAlRitmo,
+      estado: 'alcanzada',
+    };
+  if (!mesObjetivo)
+    return {
+      restante,
+      porcentaje,
+      mesesRestantes,
+      aporteNecesario: null,
+      fechaEstimada,
+      mesesAlRitmo,
+      estado: 'sin_fecha',
+    };
+  const vencida = mesesRestantes === 0;
+  const aporteNecesario = vencida ? restante : Math.ceil(restante / mesesRestantes);
+  const aTiempo = !vencida && fechaEstimada != null && fechaEstimada <= mesObjetivo;
+  return {
+    restante,
+    porcentaje,
+    mesesRestantes,
+    aporteNecesario,
+    fechaEstimada,
+    mesesAlRitmo,
+    estado: aTiempo ? 'a_tiempo' : 'atrasada',
+  };
+}
+
+/** Plan de todas las metas, con su saldo y ritmo calculados desde el historial. */
+export function planesMetas(datos, hoy, meses = 3) {
+  const mes = hoy.slice(0, 7);
+  return (datos.goals || []).map((meta) => {
+    const actual = saldoMeta(datos, meta);
+    const ritmo = ritmoMeta(datos, meta, mes, meses);
+    return {
+      id: meta.id,
+      nombre: meta.name,
+      objetivo: aEntero(meta.target),
+      actual,
+      ritmo,
+      ...planMeta(meta, { actual, ritmo, hoy }),
+    };
+  });
+}
