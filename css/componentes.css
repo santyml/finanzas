@@ -1536,6 +1536,32 @@ div.chip-urgente {
 .chispa .punto {
   fill: var(--accent);
 }
+.proyeccion .fila-simple {
+  flex-wrap: wrap;
+  padding: 0;
+}
+.proyeccion b.negativo,
+.proyeccion-grafico .punto.negativo {
+  color: var(--warn);
+  fill: var(--warn);
+}
+.proyeccion-grafico {
+  height: 72px;
+}
+.proyeccion-grafico .cero {
+  stroke: var(--border);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+  vector-effect: non-scaling-stroke;
+}
+.proyeccion div.chip-info {
+  display: block;
+  margin: 8px 0 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--accent-dim);
+  line-height: 1.4;
+}
 .composicion {
   display: flex;
   height: 12px;
