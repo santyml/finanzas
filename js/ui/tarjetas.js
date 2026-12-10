@@ -387,7 +387,7 @@ export function crearTarjetasUI(ctx) {
     return h(
       'button',
       {
-        class: 'btn-ghost',
+        class: 'btn-ghost btn-envolver',
         onclick: accion(async () => {
           const r = aplicarCausacion(datos, propuestas);
           await ctx.guardar();

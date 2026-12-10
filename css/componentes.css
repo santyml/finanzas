@@ -3243,3 +3243,11 @@ body.bloqueado > :not(#overlayPin) {
 .alerta-accion {
   margin: 0 0 6px;
 }
+
+/* Botones con texto largo que deben ajustarse en pantallas angostas. */
+.btn-envolver {
+  white-space: normal;
+  max-width: 100%;
+  height: auto;
+  text-align: left;
+}
