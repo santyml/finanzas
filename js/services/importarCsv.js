@@ -333,10 +333,15 @@ export function buscarCoincidenciaExistente(fila, existentes, { accountId, tarje
   );
   const ref = extraerReferencia(fila.referencia);
   if (ref) {
-    const existente = vigentes.find((t) =>
-      [t.referenciaBanco, referenciaEmbebida(t.comercio), referenciaEmbebida(t.note)].some(
-        (valor) => extraerReferencia(valor) === ref,
-      ),
+    // La misma referencia en un débito y en su abono (transferencia entre cuentas propias, reverso)
+    // son dos movimientos: también deben coincidir el tipo y la tarjeta.
+    const existente = vigentes.find(
+      (t) =>
+        !(tarjetaId != null && t.tarjetaId != null && tarjetaId !== t.tarjetaId) &&
+        (!t.type || tiposEquivalentes(fila, t, { accountId, tarjetaId })) &&
+        [t.referenciaBanco, referenciaEmbebida(t.comercio), referenciaEmbebida(t.note)].some(
+          (valor) => extraerReferencia(valor) === ref,
+        ),
     );
     if (existente) return { existente, motivo: 'Misma referencia' };
   }
@@ -551,6 +556,13 @@ function planDeCuotas(datos, mov, cuotaActual, nuevoId) {
 function destinoDeFila(f, datos, accountId, tarjetaId) {
   const p = f.destinoPropio;
   if (!p) return { accountId, tarjetaId, extra: {} };
+  // En el CSV de la app, una fila sin cuenta ni tarjeta escritas era así (gasto "sin cuenta",
+  // abono a un bolsillo): no se le pone la cuenta elegida, que bajaría un saldo que no se movió.
+  const sinMedio = !p.cuentaId && !p.tarjetaCol;
+  if (sinMedio) {
+    accountId = null;
+    tarjetaId = null;
+  }
   const existe = (lista, id) => !!id && (lista ?? []).some((x) => x.id === id);
   const cuenta = existe(datos.accounts, p.cuentaId) ? p.cuentaId : null;
   const tarjeta = existe(datos.tarjetas, p.tarjetaCol) ? p.tarjetaCol : null;
@@ -592,7 +604,14 @@ export function importarFilasCsv(
             : null;
       if (existente) {
         // El extracto completa lo que el correo o el registro previo no traían (cuotas, referencia).
+        // También el medio de pago (un registro "sin cuenta" toma la del extracto) y el tipo preciso
+        // (el débito de la cuenta que el extracto de la tarjeta muestra como pago).
         completarDesdeFuente(existente, {
+          type: f.type,
+          accountId,
+          tarjetaId,
+          method: tarjetaId ? 'Crédito' : undefined,
+          cuentaDestinoId: extra.cuentaDestinoId,
           referenciaBanco: f.referencia ?? null,
           esCuota: cuotas.esCuota,
           cuotaInfo: cuotas.cuotaInfo,
@@ -614,7 +633,12 @@ export function importarFilasCsv(
     )
       continue;
     // Un pago de tarjeta tiene dos lados: sin la cuenta de origen queda para que el usuario la elija.
-    const pagoSinOrigen = f.type === 'pago_tarjeta' && (!accountId || !tarjetaId);
+    // Igual un traslado sin dos cuentas distintas o un avance sin tarjeta y cuenta: confirmados,
+    // el dinero desaparecería o aparecería de la nada.
+    const pagoSinOrigen =
+      (['pago_tarjeta', 'avance'].includes(f.type) && (!accountId || !tarjetaId)) ||
+      (f.type === 'transferencia' &&
+        (!accountId || !extra.cuentaDestinoId || accountId === extra.cuentaDestinoId));
     const mov = {
       id: nuevoId(),
       date: f.fecha,

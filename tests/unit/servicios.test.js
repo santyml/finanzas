@@ -1,3 +1,4 @@
+import { buscarCoincidenciaExistente } from '../../js/services/importarCsv.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -1425,4 +1426,47 @@ test('importar: un lote con extracto de tarjeta y de cuenta se pide por separado
   assert.equal(mezclaTarjetaYCuenta([{ banco: { tarjeta: true } }, { banco: null }]), true);
   assert.equal(mezclaTarjetaYCuenta([{ banco: { tarjeta: true } }, { banco: { tarjeta: true } }]), false);
   assert.equal(mezclaTarjetaYCuenta([{ banco: null }]), false);
+});
+
+test('deduplicación: cargos iguales en dos tarjetas distintas no se funden', async () => {
+  const { tiposCompatibles } = await import('../../js/services/deduplicacion.js');
+  const a = { type: 'expense', amount: 80000, tarjetaId: 'tc1', accountId: null };
+  const b = { type: 'expense', amount: 80000, tarjetaId: 'tc2', accountId: null };
+  assert.equal(tiposCompatibles(a, b), null);
+  assert.equal(tiposCompatibles(a, { ...b, tarjetaId: 'tc1' }), 'igual');
+});
+
+test('deduplicación: el pago del extracto de la tarjeta es el débito que el banco ya registró en la cuenta', async () => {
+  const { tiposCompatibles } = await import('../../js/services/deduplicacion.js');
+  const pago = { type: 'pago_tarjeta', amount: 500000, tarjetaId: 'tc1', accountId: null };
+  const debitoBanco = {
+    type: 'expense',
+    amount: 500000,
+    accountId: 'acc1',
+    origen: 'importacion',
+    fuentes: [{ fuente: 'csv' }],
+  };
+  assert.equal(tiposCompatibles(pago, debitoBanco), 'cruzado');
+  // Un gasto anotado a mano no se absorbe solo: se decide en Conciliar.
+  assert.equal(tiposCompatibles(pago, { ...debitoBanco, origen: 'manual', fuentes: [] }), null);
+});
+
+test('importar: la misma referencia en un débito y en un abono son dos movimientos', () => {
+  const existentes = [
+    {
+      id: 'd',
+      type: 'expense',
+      amount: 1000000,
+      date: '2026-12-01',
+      accountId: 'acc1',
+      referenciaBanco: '987654',
+      estado: 'confirmado',
+    },
+  ];
+  const r = buscarCoincidenciaExistente(
+    { type: 'income', amount: 1000000, fecha: '2026-12-01', referencia: '987654', descripcion: 'ABONO' },
+    existentes,
+    { accountId: 'acc2' },
+  );
+  assert.equal(r, null);
 });

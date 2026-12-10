@@ -109,9 +109,13 @@ export function completarDesdeFuente(existente, nuevo) {
  */
 export function tiposCompatibles(a, b) {
   // Una compra con tarjeta de crédito y un débito de cuenta nunca son el mismo cargo.
-  const soloTarjeta = (x) => !!x.tarjetaId && !x.accountId;
+  // Un pago de tarjeta sin cuenta conocida (extracto de la tarjeta) no es "solo tarjeta": salió de
+  // alguna cuenta.
+  const soloTarjeta = (x) => !!x.tarjetaId && !x.accountId && x.type !== 'pago_tarjeta';
   const soloCuenta = (x) => !!x.accountId && !x.tarjetaId;
   if ((soloTarjeta(a) && soloCuenta(b)) || (soloCuenta(a) && soloTarjeta(b))) return null;
+  // Dos tarjetas distintas nunca comparten un cargo.
+  if (a.tarjetaId && b.tarjetaId && a.tarjetaId !== b.tarjetaId) return null;
   if (a.type === b.type)
     return a.accountId == null || b.accountId == null || a.accountId === b.accountId ? 'igual' : null;
   const cruce = (t, o) => {
@@ -124,6 +128,15 @@ export function tiposCompatibles(a, b) {
       // En el extracto de la cuenta el pago sale como débito; en el de la tarjeta, como abono.
       return (
         (o.type === 'expense' && o.accountId != null && t.accountId === o.accountId) ||
+        // Pago visto en el extracto de la tarjeta (sin cuenta) frente al débito que el banco
+        // registró en la cuenta: el mismo pago. Solo contra un débito que vino del banco; uno
+        // anotado a mano lo decide el usuario en Conciliar.
+        (o.type === 'expense' &&
+          o.accountId != null &&
+          t.accountId == null &&
+          !o.tarjetaId &&
+          o.origen !== 'manual' &&
+          (o.fuentes ?? []).length > 0) ||
         ((o.type === 'income' || o.type === 'pago_tarjeta') &&
           o.tarjetaId != null &&
           t.tarjetaId === o.tarjetaId)

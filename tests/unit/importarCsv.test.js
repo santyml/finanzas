@@ -880,3 +880,46 @@ test('ida y vuelta: las dos patas de un traslado a un bolsillo siguen unidas', a
   assert.equal(ids.length, 2);
   assert.ok(ids[0] && ids[0] === ids[1]);
 });
+
+test('importar: un gasto "sin cuenta" que aparece en el extracto toma la tarjeta del extracto', () => {
+  const datos = {
+    accounts: [{ id: 'acc1' }],
+    tarjetas: [{ id: 'tc1', estado: 'activa' }],
+    reglas: [],
+    transactions: [
+      {
+        id: 's',
+        type: 'expense',
+        amount: 150000,
+        date: '2026-12-05',
+        comercio: 'TIENDA',
+        accountId: null,
+        tarjetaId: null,
+        origen: 'manual',
+        estado: 'confirmado',
+      },
+    ],
+  };
+  const r = analizarExtractoCsv('Fecha,Descripción,Valor\n2026-12-05,TIENDA,-150000\n', datos, {
+    tarjetaId: 'tc1',
+    invertirSigno: false,
+  });
+  assert.equal(r.filas[0].duplicado, true);
+  importarFilasCsv(r.filas, datos, { tarjetaId: 'tc1', nuevoId: () => 'n' });
+  assert.equal(datos.transactions.length, 1);
+  assert.equal(datos.transactions[0].tarjetaId, 'tc1');
+});
+
+test('importar el CSV de la app: una fila sin cuenta sigue sin cuenta; un traslado sin destino queda pendiente', () => {
+  const csv =
+    'id,fecha,monto,tipo,cuenta_id,cuenta_destino_id,tarjeta_id,comercio\nx,2026-12-05,30000,gasto,,,,TINTO\ny,2026-12-06,400000,transferencia,zz1,zz2,,CAJERO\n';
+  const datos = { accounts: [{ id: 'b' }], tarjetas: [], reglas: [], transactions: [] };
+  const r = analizarExtractoCsv(csv, datos, { accountId: 'b', invertirSigno: false });
+  let n = 0;
+  importarFilasCsv(r.filas, datos, { accountId: 'b', nuevoId: () => `n${++n}` });
+  const gasto = datos.transactions.find((t) => t.comercio === 'TINTO');
+  assert.equal(gasto.accountId, null);
+  const traslado = datos.transactions.find((t) => t.comercio === 'CAJERO');
+  assert.equal(traslado.type, 'transferencia');
+  assert.equal(traslado.estado, 'pendiente_revision');
+});
