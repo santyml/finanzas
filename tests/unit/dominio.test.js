@@ -869,3 +869,55 @@ test('atajo de una compra a cuotas con tarjeta conserva las cuotas', async () =>
     null,
   );
 });
+
+test('compra a cuotas dividida: borrar una parte baja el monto del plan al guardar', async () => {
+  const { sincronizarTodasLasDiferidas, montoDeCompra } = await import('../../js/domain/causacion.js');
+  const datos = {
+    tarjetas: [{ id: 'v', tasaEA: 0 }],
+    comprasDiferidas: [
+      {
+        id: 'd',
+        movimientoId: 'm1',
+        tarjetaId: 'v',
+        nCuotas: 6,
+        montoOriginal: 1200000,
+        fechaCompra: '2026-12-01',
+        mesInicio: '2026-12',
+        cuotasPagadas: 0,
+      },
+    ],
+    transactions: [
+      {
+        id: 'm1',
+        type: 'expense',
+        amount: 700000,
+        date: '2026-12-01',
+        tarjetaId: 'v',
+        esCuota: true,
+        estado: 'confirmado',
+      },
+      {
+        id: 'm2',
+        type: 'expense',
+        amount: 300000,
+        date: '2026-12-01',
+        tarjetaId: 'v',
+        divididoDe: 'm1',
+        estado: 'confirmado',
+      },
+      {
+        id: 'm3',
+        type: 'expense',
+        amount: 200000,
+        date: '2026-12-01',
+        tarjetaId: 'v',
+        divididoDe: 'm2',
+        estado: 'confirmado',
+      },
+    ],
+  };
+  assert.equal(montoDeCompra(datos.transactions[0], datos.transactions), 1200000);
+  datos.transactions = datos.transactions.filter((t) => t.id !== 'm2' && t.id !== 'm3');
+  sincronizarTodasLasDiferidas(datos);
+  assert.equal(datos.comprasDiferidas[0].montoOriginal, 700000);
+});

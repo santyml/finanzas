@@ -10,7 +10,7 @@ import { saldoMeta, planesMetas, textoPlan, valorAlVencimientoCdt, cobrarCdt, re
 import { proyeccionCdt } from './domain/deudas.js';
 import { diaBogota, plural } from './domain/fechas.js';
 import { sincronizarCiclos } from './domain/tarjetas.js';
-import { quitarDiferidasDe, sincronizarDiferidas, cubrirInteresesEstimados, cambiarMedioDePago } from './domain/causacion.js';
+import { quitarDiferidasDe, sincronizarDiferidas, sincronizarTodasLasDiferidas, cubrirInteresesEstimados, cambiarMedioDePago } from './domain/causacion.js';
 import { olvidarMedioDePago } from './domain/fijos.js';
 import { limpiarConciliaciones } from './services/conciliacion.js';
 import { cargar, guardar as guardarDb } from './db.js';
@@ -657,6 +657,8 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     sincronizarCiclos(d);
     // El interés real del banco reemplaza a los estimados de ese corte (ver causacion.js).
     cubrirInteresesEstimados(d);
+    // Editar o borrar una parte de una compra a cuotas dividida cambia el monto de su plan.
+    sincronizarTodasLasDiferidas(d);
     limpiarConciliaciones(d.transactions);
     revisarCobrosCdt(d);
   }

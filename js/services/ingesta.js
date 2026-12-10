@@ -367,7 +367,8 @@ export function dividir(datos, id, partes, nuevoId) {
     id: nuevoId(),
     amount: aEntero(p.amount),
     category: p.category,
-    divididoDe: mov.id,
+    // Siempre al movimiento original: dividir una parte otra vez no crea "nietas".
+    divididoDe: mov.divididoDe ?? mov.id,
     fuentes: [],
     esCuota: false,
     cuotaInfo: null,

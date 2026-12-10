@@ -219,11 +219,27 @@ function recalcularIntereses(datos, compra) {
  * Monto de la compra a cuotas de un movimiento: su monto más el de las partes en que se dividió
  * (dividir por categorías no cambia lo que se compró). Un monto corregido a mano se respeta.
  */
-export function montoDeCompra(mov, transacciones = []) {
+export function montoDeCompra(mov, transacciones = [], vistos = new Set()) {
+  // Las partes pueden volver a dividirse: se suman todas las descendientes.
+  vistos.add(mov.id);
   const partes = transacciones
-    .filter((t) => t.divididoDe === mov.id && t.estado !== 'descartado')
-    .reduce((s, t) => s + aEntero(t.amount), 0);
+    .filter((t) => t.divididoDe === mov.id && t.estado !== 'descartado' && !vistos.has(t.id))
+    .reduce((s, t) => s + montoDeCompra(t, transacciones, vistos), 0);
   return aEntero(mov.amount) + partes;
+}
+
+/**
+ * Alinea todas las compras a cuotas con sus movimientos (monto con todas sus partes, fecha). Se
+ * corre al guardar: editar o borrar una parte de una compra dividida cambia lo que se debe.
+ */
+export function sincronizarTodasLasDiferidas(datos) {
+  let cambiadas = 0;
+  const porId = new Map((datos.transactions || []).map((t) => [t.id, t]));
+  for (const c of [...(datos.comprasDiferidas || [])]) {
+    const mov = porId.get(c.movimientoId);
+    if (mov) cambiadas += sincronizarDiferidas(datos, mov);
+  }
+  return cambiadas;
 }
 
 /**
