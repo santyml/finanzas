@@ -21,6 +21,9 @@ const columnas = {
 // "Valor cuota", "Saldo pendiente" o "Valor original" no son el monto del movimiento
 // cuando existe una columna de valor más específica; se resuelve en detectarColumnas.
 const ignorarMonto = /\b(saldo|cuota|original|pendiente|diferir|intereses?|tasa)\b/;
+// "Número de transacción" o "Código de movimiento" son identificadores, no descripciones.
+const noDescripcion = /\b(numero|codigo|nro|no|num|id)\b/;
+const descripcionPreferida = /\b(descripcion|concepto|detalle)\b/;
 
 export function plantillaCsvMovimientos() {
   return [
@@ -42,12 +45,19 @@ export function detectarColumnas(encabezados) {
     if (/\bsaldo\b/.test(clave)) return undefined;
     // "Valor cuota" es un monto, no el número de cuotas.
     if (/\b(valor|monto)\b/.test(clave) && columnas.cuotas.test(clave)) return 'monto';
-    return Object.keys(columnas).find((tipo) => columnas[tipo].test(clave));
+    return Object.keys(columnas).find(
+      (tipo) => columnas[tipo].test(clave) && !(tipo === 'descripcion' && noDescripcion.test(clave)),
+    );
   });
   const resultado = Object.fromEntries(Object.keys(columnas).map((tipo) => [tipo, tipos.indexOf(tipo)]));
   // Con varias columnas de monto se prefiere la que no es cuota/original/pendiente.
   const montos = tipos.flatMap((tipo, i) => (tipo === 'monto' ? [i] : []));
   if (montos.length > 1) resultado.monto = montos.find((i) => !ignorarMonto.test(claves[i])) ?? montos[0];
+  // Con varias columnas de descripción se prefiere descripción/concepto/detalle.
+  const descripciones = tipos.flatMap((tipo, i) => (tipo === 'descripcion' ? [i] : []));
+  if (descripciones.length > 1)
+    resultado.descripcion =
+      descripciones.find((i) => descripcionPreferida.test(claves[i])) ?? descripciones[0];
   return resultado;
 }
 
@@ -100,6 +110,11 @@ function detectarPeriodo(metadatos) {
 }
 
 export function parsearCsv(texto) {
+  return parsearCsvConMetadatos(texto).resultado;
+}
+
+/** Igual que parsearCsv, más `metadatos`: el texto de las líneas previas al encabezado. */
+function parsearCsvConMetadatos(texto) {
   const limpio = texto.replace(/^\uFEFF/, '');
   let mejor = null;
   let error;
@@ -128,11 +143,22 @@ export function parsearCsv(texto) {
     const puntos = encabezados.length * (1 + filas.filter((f) => f.length === encabezados.length).length);
     if (!mejor || puntos > mejor.puntos) {
       const periodo = detectarPeriodo(registros.slice(0, inicio));
-      mejor = { puntos, resultado: { delimitador, encabezados, filas, ...(periodo && { periodo }) } };
+      const metadatos = registros
+        .slice(0, inicio)
+        .map((fila) => fila.join(' '))
+        .join('\n');
+      mejor = {
+        puntos,
+        metadatos,
+        resultado: { delimitador, encabezados, filas, ...(periodo && { periodo }) },
+      };
     }
   }
   if (!mejor && error) throw error;
-  return mejor?.resultado ?? { delimitador: ';', encabezados: [], filas: [] };
+  return {
+    resultado: mejor?.resultado ?? { delimitador: ';', encabezados: [], filas: [] },
+    metadatos: mejor?.metadatos ?? '',
+  };
 }
 
 const meses = 'ene jan|feb|mar|abr apr|may|jun|jul|ago aug|sep sept set|oct|nov|dic dec'
@@ -228,13 +254,17 @@ export function normalizarCuotas(valor) {
   return m[2] ? `${m[1]}/${m[2]}` : m[1];
 }
 
+/**
+ * Monto con signo de la fila. `columnaUnica` indica que vino de la columna de valor
+ * (signo según el banco); con columnas Débito/Crédito el signo ya es definitivo.
+ */
 function montoFila(fila, c) {
-  if (fila[c.monto]?.trim()) return normalizarMontoCsv(fila[c.monto]);
+  if (fila[c.monto]?.trim()) return { monto: normalizarMontoCsv(fila[c.monto]), columnaUnica: true };
   const lado = (i) => (fila[i]?.trim() ? normalizarMontoCsv(fila[i]) : 0);
   const debito = lado(c.debito);
   const credito = lado(c.credito);
-  if (debito == null || credito == null || (debito && credito)) return null;
-  return Math.abs(credito) - Math.abs(debito);
+  if (debito == null || credito == null || (debito && credito)) return { monto: null, columnaUnica: false };
+  return { monto: Math.abs(credito) - Math.abs(debito), columnaUnica: false };
 }
 
 function referenciaEmbebida(texto) {
@@ -320,9 +350,14 @@ export function analizarExtractoCsv(
   datos,
   { accountId = null, tarjetaId = null, diccionario = {}, invertirSigno } = {},
 ) {
-  const { encabezados, filas: registros, periodo = null } = parsearCsv(texto);
+  const {
+    resultado: { encabezados, filas: registros, periodo = null },
+    metadatos,
+  } = parsearCsvConMetadatos(texto);
   const c = detectarColumnas(encabezados);
-  const banco = detectarBanco(encabezados, String(texto).slice(0, 4000));
+  // Solo las líneas previas al encabezado: las filas de datos ("TRANSFERENCIA A NEQUI")
+  // no deben influir en la detección del banco.
+  const banco = detectarBanco(encabezados, metadatos);
   // En extractos de tarjeta las compras vienen positivas: por defecto se invierte el signo.
   const invertir = invertirSigno ?? banco?.tarjeta ?? false;
   if (c.fecha < 0 || (c.monto < 0 && c.debito < 0 && c.credito < 0))
@@ -331,13 +366,13 @@ export function analizarExtractoCsv(
   let duplicados = 0;
   for (const registro of registros) {
     const fecha = normalizarFechaCsv(registro[c.fecha], periodo);
-    const monto = montoFila(registro, c);
+    const { monto, columnaUnica } = montoFila(registro, c);
     if (!fecha || !monto || registro.length !== encabezados.length) continue;
     const descripcion = registro[c.descripcion]?.trim() ?? '';
     const cuotas = normalizarCuotas(registro[c.cuotas]);
     const type =
       tiposExportados.get(registro[c.tipo]?.trim().toLowerCase()) ??
-      ((invertir ? -monto : monto) < 0 ? 'expense' : 'income');
+      ((invertir && columnaUnica ? -monto : monto) < 0 ? 'expense' : 'income');
     const fila = {
       fecha,
       descripcion,

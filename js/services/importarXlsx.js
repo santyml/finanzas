@@ -145,6 +145,9 @@ export function parsearHojaXml(xml, sharedStrings = []) {
       let valor = decodificar(elementos(contenido, 'v').next().value?.[2] ?? '');
       if (tipo === 's') valor = /^\d+$/.test(valor.trim()) ? (sharedStrings[Number(valor)] ?? '') : '';
       if (tipo === 'inlineStr') valor = textoEnriquecido(contenido);
+      // Celdas numéricas con error de coma flotante ("-45000.000000000007"): se redondean a centavos.
+      if ((!tipo || tipo === 'n') && /^-?\d+\.\d{3,}(?:e-?\d+)?$/i.test(valor.trim()))
+        valor = String(Math.round(Number(valor) * 100) / 100);
       longitud += valor.length + 1;
       validarTamano(longitud);
       fila.push(valor);
