@@ -1027,3 +1027,24 @@ test('deuda saldada y eliminada: sigue en el pasivo de los meses en que se debí
   assert.equal(nov.length, 1);
   assert.equal(nov[0].saldo, 500000);
 });
+
+test('puedes gastar hoy: con solo un bolsillo, la caja también limita', async () => {
+  const { cuantoPuedoGastar } = await import('../../js/domain/gastoHoy.js');
+  const datos = {
+    accounts: [],
+    pockets: [{ id: 'p', name: 'Bolsillo', startBalance: 30000 }],
+    tarjetas: [],
+    deudas: [],
+    goals: [],
+    investments: [],
+    comprasDiferidas: [],
+    gastosFijos: [],
+    budgets: [{ category: 'Comida', limit: 300000 }],
+    presupuestos: { '2026-04': { Comida: 300000 } },
+    transactions: [],
+    settings: {},
+  };
+  const r = cuantoPuedoGastar(datos, '2026-04-01');
+  assert.ok(r.caja, 'la caja se calcula con el bolsillo');
+  assert.ok(r.porDia <= r.caja.porDia);
+});

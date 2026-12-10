@@ -130,7 +130,8 @@ export function avisosConfianza(datos, hoy) {
  */
 export function cuantoPuedoGastar(datos, hoy) {
   const plan = limitePlan(datos, hoy);
-  const caja = datos.accounts.length ? limiteCaja(datos, hoy) : null;
+  // La caja es la misma de "Disponible hoy": cuentas y bolsillos (aunque no haya cuentas).
+  const caja = datos.accounts.length || (datos.pockets ?? []).length ? limiteCaja(datos, hoy) : null;
   const meta = metaAhorro(datos);
   let limitante = null;
   let porDia = null;
