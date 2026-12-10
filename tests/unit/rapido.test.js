@@ -165,9 +165,10 @@ test('rápido: cuotas sin tarjeta eligen la única activa', () => {
   assert.equal(r.cuentaDetectada, true);
   const dos = datosBase();
   dos.tarjetas.push({ id: 't2', alias: 'Master', franquicia: 'Mastercard', estado: 'activa' });
+  // Con varias tarjetas no se adivina ni se cargan las cuotas a la cuenta: se pregunta cuál.
   const ambiguo = p('tenis 300k 3 cuotas', dos);
-  assert.equal(ambiguo.tarjetaId, null);
-  assert.equal(ambiguo.cuotas, null);
+  assert.equal(ambiguo.ok, false);
+  assert.match(ambiguo.error, /tarjeta/);
 });
 
 test('rápido: tarjeta por alias, franquicia, red, últimos 4 o palabra genérica', () => {
