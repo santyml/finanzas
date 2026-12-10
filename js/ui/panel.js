@@ -233,7 +233,7 @@ export function crearPanelUI(ctx, ingesta) {
             porRevisar
               ? h(
                   'button',
-                  { class: 'btn-ghost boton-ancho margen-arriba-chico', onclick: irA('movimientos') },
+                  { class: 'btn-ghost boton-ancho margen-arriba-chico', onclick: irA('pendientes') },
                   `Revisar ${plural(porRevisar, 'movimiento', 'movimientos')}`,
                 )
               : null,
@@ -1121,7 +1121,7 @@ export function crearPanelUI(ctx, ingesta) {
         { class: 'card formulario' },
         h('button', { class: 'btn-accent', onclick: exportarMovimientosCsv }, 'Descargar movimientos CSV'),
         h('button', { class: 'btn-ghost', onclick: exportarCsv }, 'Descargar CSV (9 archivos)'),
-        h('button', { class: 'btn-ghost', onclick: exportarJson }, 'Descargar JSON'),
+        h('button', { class: 'btn-ghost', onclick: exportarJson }, 'Descargar JSON para Power BI'),
       ),
       encabezado('Diagnóstico', `v${VERSION_APP}`),
       h(

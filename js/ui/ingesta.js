@@ -207,7 +207,7 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
       return;
     }
     if (!c.activa || !c.url || !c.token) {
-      if (manual) avisar('Configura la conexión en Más > Ingesta');
+      if (manual) avisar('Configura la conexión en Más > Ajustes > Conexión y respaldo');
       return;
     }
     sincronizando = true;

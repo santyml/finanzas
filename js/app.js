@@ -78,9 +78,10 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
   const ICONO_CUENTA = { ahorros:'banco', corriente:'banco', efectivo:'efectivo', billetera:'billetera' };
   const HISTORY_FILTROS = {
     todos: ()=>true,
-    ingresos: t=>t.type==='income' || t.type==='withdraw_out',
-    gastos: t=>['expense','interes','cuota_manejo'].includes(t.type),
-    traslados: t=>['transferencia','pago_tarjeta','pago_deuda','avance','transfer_in'].includes(t.type),
+    // Igual que las cifras del mes: un retiro de bolsillo o meta es un traslado, no un ingreso.
+    ingresos: t=>t.type==='income',
+    gastos: t=>TIPOS_GASTO.has(t.type),
+    traslados: t=>['transferencia','pago_tarjeta','pago_deuda','avance','transfer_in','withdraw_out'].includes(t.type),
   };
   let historyFiltro = 'todos';
   let historyBusqueda = '';

@@ -249,7 +249,7 @@ export async function iniciarInterfaz(interfaz, ctx) {
   };
 
   document.addEventListener('ir-a', (e) => {
-    if (e.detail === 'importar' || e.detail === 'analisis') {
+    if (['importar', 'analisis', 'pendientes'].includes(e.detail)) {
       nav.ir('movimientos');
       ingesta.abrirSubtab?.(e.detail);
       return;
@@ -354,7 +354,6 @@ export async function iniciarInterfaz(interfaz, ctx) {
     }
     ctx.renderAll();
   });
-  document.getElementById('fabRegistrar').addEventListener('click', abrirRegistro);
 
   await panel.exigirPin();
   panel.iniciarControlBloqueo();
