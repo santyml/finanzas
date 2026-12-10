@@ -14,6 +14,17 @@ const POR_TIPO = {
   iva: 'Cobros bancarios',
 };
 
+/** La regla cuyo comercio aparece como palabras completas dentro de `clave`; gana la más larga. */
+function contenidoMasLargo(clave, reglas) {
+  let mejor = null;
+  for (const r of reglas) {
+    const nombre = r.comercioNormalizado;
+    if (!nombre || !` ${clave} `.includes(` ${nombre} `)) continue;
+    if (!mejor || nombre.length > mejor.comercioNormalizado.length) mejor = r;
+  }
+  return mejor;
+}
+
 /**
  * @param {string|null} comercio
  * @param {string} tipo tipo devuelto por el parser
@@ -24,15 +35,15 @@ const POR_TIPO = {
 export function categorizar(comercio, tipo, reglas = [], diccionario = {}) {
   const clave = normalizarComercio(comercio);
   if (clave) {
-    const regla = reglas.find((r) => r.comercioNormalizado === clave);
+    const regla = reglas.find((r) => r.comercioNormalizado === clave) ?? contenidoMasLargo(clave, reglas);
     if (regla) return { categoria: regla.categoria, fuente: 'usuario' };
     if (diccionario[clave]) return { categoria: diccionario[clave], fuente: 'diccionario' };
     // Coincidencia por palabras completas: "EXITO CALLE 80" encuentra "EXITO". La más larga gana.
-    let mejor = null;
-    for (const nombre of Object.keys(diccionario)) {
-      if (` ${clave} `.includes(` ${nombre} `) && (!mejor || nombre.length > mejor.length)) mejor = nombre;
-    }
-    if (mejor) return { categoria: diccionario[mejor], fuente: 'diccionario' };
+    const mejor = contenidoMasLargo(
+      clave,
+      Object.keys(diccionario).map((nombre) => ({ comercioNormalizado: nombre })),
+    );
+    if (mejor) return { categoria: diccionario[mejor.comercioNormalizado], fuente: 'diccionario' };
   }
   if (POR_TIPO[tipo]) return { categoria: POR_TIPO[tipo], fuente: 'tipo' };
   return { categoria: 'Otros', fuente: 'defecto' };

@@ -1,9 +1,9 @@
-import { diasEntre, esDiaValido } from '../domain/fechas.js';
+import { esDiaValido } from '../domain/fechas.js';
 import { interpretarMonto } from '../domain/money.js';
 import { categorizar } from './categorizacion.js';
-import { comerciosParecidos } from './deduplicacion.js';
+import { completarDesdeFuente, fechasCercanas } from './deduplicacion.js';
 import { tipoCanonico } from '../domain/movimientos.js';
-import { hashTexto } from './ingesta.js';
+import { hashTexto, registrarDiferida } from './ingesta.js';
 import { detectarBanco } from './bancosExtracto.js';
 
 const columnas = {
@@ -281,8 +281,48 @@ export function extraerReferencia(texto) {
   return /^[A-Z0-9-]{4,}$/.test(ref) ? ref : null;
 }
 
+/**
+ * Monto con que el banco informó cada movimiento. Las partes de una división son un solo
+ * movimiento original: solo la cabeza (la que no tiene `divididoDe`) participa, con el monto
+ * ingerido o, si no se guardó, la suma de todas sus partes.
+ */
+function montosOriginales(existentes) {
+  const partes = new Map();
+  for (const t of existentes) {
+    if (t.divididoDe != null && t.estado !== 'descartado')
+      partes.set(t.divididoDe, (partes.get(t.divididoDe) ?? 0) + Math.abs(t.amount));
+  }
+  return (t) => {
+    if (t.divididoDe != null) return null;
+    if (t.montoIngerido != null) return Math.abs(t.montoIngerido);
+    return Math.abs(t.amount) + (partes.get(t.id) ?? 0);
+  };
+}
+
+/** ¿El tipo de la fila del extracto describe el mismo evento que el movimiento existente? */
+function tiposEquivalentes(fila, t, { accountId, tarjetaId }) {
+  if (t.type === fila.type) return accountId == null || t.accountId == null || t.accountId === accountId;
+  if (t.type === 'transferencia')
+    return (
+      accountId != null &&
+      ((fila.type === 'income' && t.cuentaDestinoId === accountId) ||
+        (fila.type === 'expense' && t.accountId === accountId))
+    );
+  if (t.type === 'pago_tarjeta')
+    return (
+      // En el extracto de la cuenta el pago sale como débito; en el de la tarjeta, como abono.
+      (fila.type === 'expense' && accountId != null && t.accountId === accountId) ||
+      (fila.type === 'income' && tarjetaId != null && t.tarjetaId === tarjetaId)
+    );
+  // Abonos de tarjeta importados antes como ingreso con tarjetaId.
+  if (fila.type === 'pago_tarjeta' && t.type === 'income')
+    return tarjetaId != null && t.tarjetaId === tarjetaId;
+  return false;
+}
+
 export function buscarCoincidenciaExistente(fila, existentes, { accountId, tarjetaId } = {}) {
-  const vigentes = existentes.filter((t) => t.estado !== 'descartado' && Math.abs(t.amount) === fila.amount);
+  const montoOriginal = montosOriginales(existentes);
+  const vigentes = existentes.filter((t) => t.estado !== 'descartado' && montoOriginal(t) === fila.amount);
   const ref = extraerReferencia(fila.referencia);
   if (ref) {
     const existente = vigentes.find((t) =>
@@ -293,30 +333,9 @@ export function buscarCoincidenciaExistente(fila, existentes, { accountId, tarje
     if (existente) return { existente, motivo: 'Misma referencia' };
   }
   for (const t of vigentes) {
-    if (t.amount !== fila.amount || (tarjetaId != null && t.tarjetaId != null && tarjetaId !== t.tarjetaId))
-      continue;
-    if (t.type === 'transferencia' && fila.type !== t.type) {
-      if (
-        accountId == null ||
-        !(
-          (fila.type === 'income' && t.cuentaDestinoId === accountId) ||
-          (fila.type === 'expense' && t.accountId === accountId)
-        )
-      )
-        continue;
-    } else if (
-      t.type !== fila.type ||
-      (accountId != null && t.accountId != null && t.accountId !== accountId)
-    )
-      continue;
-    const dias = Math.abs(diasEntre(t.date, fila.fecha));
-    if (
-      dias <= 1 ||
-      (dias <= 3 &&
-        fila.descripcion?.trim() &&
-        t.comercio?.trim() &&
-        comerciosParecidos(fila.descripcion, t.comercio))
-    ) {
+    if (tarjetaId != null && t.tarjetaId != null && tarjetaId !== t.tarjetaId) continue;
+    if (!tiposEquivalentes(fila, t, { accountId, tarjetaId })) continue;
+    if (fechasCercanas(t.date, fila.fecha, fila.descripcion, t.comercio)) {
       return {
         existente: t,
         motivo: (t.origen === 'gmail' ? 'Coincide con correo del ' : 'Ya existe el ') + t.date,
@@ -358,8 +377,10 @@ export function analizarExtractoCsv(
   // Solo las líneas previas al encabezado: las filas de datos ("TRANSFERENCIA A NEQUI")
   // no deben influir en la detección del banco.
   const banco = detectarBanco(encabezados, metadatos);
-  // En extractos de tarjeta las compras vienen positivas: por defecto se invierte el signo.
-  const invertir = invertirSigno ?? banco?.tarjeta ?? false;
+  // En extractos de tarjeta las compras vienen positivas: por defecto se invierte el signo. Si el
+  // banco no se reconoce, decide el destino: solo una tarjeta implica extracto de tarjeta.
+  const invertir = invertirSigno ?? banco?.tarjeta ?? (tarjetaId != null && accountId == null);
+  const esTarjeta = tarjetaId != null || !!banco?.tarjeta;
   if (c.fecha < 0 || (c.monto < 0 && c.debito < 0 && c.credito < 0))
     throw new Error('El extracto requiere encabezados de fecha y valor, débito o crédito');
   const filas = [];
@@ -370,17 +391,21 @@ export function analizarExtractoCsv(
     if (!fecha || !monto || registro.length !== encabezados.length) continue;
     const descripcion = registro[c.descripcion]?.trim() ?? '';
     const cuotas = normalizarCuotas(registro[c.cuotas]);
+    const abono = (invertir && columnaUnica ? -monto : monto) > 0;
+    // Un abono en el extracto de una tarjeta es un pago a la tarjeta (baja la deuda), no un ingreso.
     const type =
       tiposExportados.get(registro[c.tipo]?.trim().toLowerCase()) ??
-      ((invertir && columnaUnica ? -monto : monto) < 0 ? 'expense' : 'income');
+      (abono ? (esTarjeta ? 'pago_tarjeta' : 'income') : 'expense');
     const fila = {
       fecha,
       descripcion,
       amount: Math.abs(monto),
       type,
       category:
-        registro[c.categoria]?.trim() ||
-        categorizar(descripcion, type, datos.reglas ?? [], diccionario).categoria,
+        type === 'pago_tarjeta'
+          ? ''
+          : registro[c.categoria]?.trim() ||
+            categorizar(descripcion, type, datos.reglas ?? [], diccionario).categoria,
       referencia:
         extraerReferencia(registro[c.referencia]) ?? extraerReferencia(referenciaEmbebida(descripcion)),
       nota: [registro[c.nota]?.trim(), cuotas && cuotas !== '1' ? `Cuotas: ${cuotas}` : '']
@@ -434,6 +459,34 @@ export function analizarVariosCsv(archivos, datos, opciones = {}) {
   return resumen;
 }
 
+/** "k/N" o "N" → { cuotaActual: k, nCuotas: N }; sin cuotas → null. */
+export function interpretarCuotas(cuotas) {
+  const m = /^(\d+)(?:\/(\d+))?$/.exec(String(cuotas ?? ''));
+  if (!m) return null;
+  const nCuotas = Number(m[2] ?? m[1]);
+  const cuotaActual = m[2] ? Number(m[1]) : 1;
+  if (!nCuotas || cuotaActual < 1 || cuotaActual > nCuotas) return null;
+  return { cuotaActual, nCuotas };
+}
+
+/** Campos de compra a cuotas del movimiento a partir del texto "k/N" de la fila. */
+function camposCuotas(f) {
+  const info = interpretarCuotas(f.cuotas);
+  if (!info || info.nCuotas < 2)
+    return { esCuota: false, cuotaInfo: null, cuotaActual: info?.cuotaActual ?? 1 };
+  return { esCuota: true, cuotaInfo: { nCuotas: info.nCuotas }, cuotaActual: info.cuotaActual };
+}
+
+/** Crea el plan de cuotas si el movimiento es una compra a cuotas confirmada en una tarjeta. */
+function planDeCuotas(datos, mov, cuotaActual, nuevoId) {
+  if (!mov.esCuota || !mov.tarjetaId || mov.estado !== 'confirmado' || mov.type !== 'expense') return;
+  datos.comprasDiferidas ??= [];
+  datos.tarjetas ??= [];
+  // La cuota k del extracto implica que ya se facturaron las k-1 anteriores.
+  const previas = Math.max(0, cuotaActual - 1);
+  registrarDiferida(datos, mov, nuevoId, { cuotasPagadas: previas, cuotasCausadas: previas });
+}
+
 export function importarFilasCsv(
   filas,
   datos,
@@ -441,16 +494,23 @@ export function importarFilasCsv(
 ) {
   const nuevos = [];
   for (const f of filas) {
-    if (f.duplicado && f.referencia && !(f.forzar === true && f.seleccionada !== false)) {
+    const cuotas = camposCuotas(f);
+    if (f.duplicado && !(f.forzar === true && f.seleccionada !== false)) {
       const existente =
         f.duplicadoDe != null
           ? datos.transactions.find((t) => t.id === f.duplicadoDe && t.estado !== 'descartado')
-          : buscarCoincidenciaExistente(f, nuevos, { accountId, tarjetaId })?.existente;
+          : f.referencia
+            ? buscarCoincidenciaExistente(f, nuevos, { accountId, tarjetaId })?.existente
+            : null;
       if (existente) {
-        existente.referenciaBanco ??= f.referencia;
-        existente.fuentes ??= [];
-        if (!existente.fuentes.some((s) => s.fuente === 'csv' && s.hash === f.hashLinea))
-          existente.fuentes.push({ fuente: 'csv', hash: f.hashLinea });
+        // El extracto completa lo que el correo o el registro previo no traían (cuotas, referencia).
+        completarDesdeFuente(existente, {
+          referenciaBanco: f.referencia ?? null,
+          esCuota: cuotas.esCuota,
+          cuotaInfo: cuotas.cuotaInfo,
+          fuentes: f.referencia ? [{ fuente: 'csv', hash: f.hashLinea }] : [],
+        });
+        if (nuevoId) planDeCuotas(datos, existente, cuotas.cuotaActual, nuevoId);
       }
     }
     if (
@@ -459,7 +519,9 @@ export function importarFilasCsv(
         (f.duplicado || buscarCoincidenciaExistente(f, datos.transactions, { accountId, tarjetaId })))
     )
       continue;
-    nuevos.push({
+    // Un pago de tarjeta tiene dos lados: sin la cuenta de origen queda para que el usuario la elija.
+    const pagoSinOrigen = f.type === 'pago_tarjeta' && (!accountId || !tarjetaId);
+    const mov = {
       id: nuevoId(),
       date: f.fecha,
       amount: f.amount,
@@ -467,16 +529,39 @@ export function importarFilasCsv(
       category: f.category,
       comercio: f.descripcion,
       origen: 'importacion',
-      estado,
+      estado: pagoSinOrigen ? 'pendiente_revision' : estado,
       accountId,
       tarjetaId,
       note: f.nota ?? '',
       referenciaBanco: f.referencia ?? null,
       method: tarjetaId ? 'Crédito' : '',
       ...(f.cuotas && { cuotas: f.cuotas }),
+      ...(cuotas.esCuota && { esCuota: true, cuotaInfo: cuotas.cuotaInfo }),
       fuentes: [{ fuente: 'csv', hash: f.hashLinea }],
-    });
+    };
+    nuevos.push(mov);
+    planDeCuotas(datos, mov, cuotas.cuotaActual, nuevoId);
   }
   for (const movimiento of nuevos) datos.transactions.push(movimiento);
   return { importados: nuevos.length, omitidos: filas.length - nuevos.length };
+}
+
+const sinTildes = (texto) =>
+  String(texto ?? '')
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase();
+
+/**
+ * Tarjeta sugerida como destino de un extracto de tarjeta: la abierta cuyo banco o alias
+ * coincide con el banco detectado (Nu, Falabella, Bancolombia…); si no hay, la primera abierta.
+ */
+export function sugerirTarjeta(tarjetas = [], banco) {
+  const abiertas = (tarjetas ?? []).filter((t) => t.estado !== 'cerrada');
+  const clave = sinTildes(banco?.nombre)
+    .split(/\s+/)
+    .find((p) => p && p !== 'banco');
+  const coincide = (t) =>
+    clave && new RegExp(`\\b${clave}\\b`).test(sinTildes(`${t.banco ?? ''} ${t.alias ?? ''}`));
+  return abiertas.find(coincide) ?? abiertas[0] ?? null;
 }

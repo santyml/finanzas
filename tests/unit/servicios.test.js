@@ -118,7 +118,11 @@ test('deduplicación: reglas de igualdad', () => {
   assert.equal(esMismoMovimiento(m, { ...m, amount: 11 }), false);
   assert.equal(esMismoMovimiento(m, { ...m, ultimos4: '2' }), false);
   assert.equal(esMismoMovimiento(m, { ...m, hora: null }), true);
-  assert.equal(esMismoMovimiento(m, { ...m, hora: null, date: '2026-11-06' }), false);
+  // Sin hora: ±1 día, o ±3 si los comercios se parecen (misma tolerancia que el importador).
+  assert.equal(esMismoMovimiento(m, { ...m, hora: null, date: '2026-11-06' }), true);
+  assert.equal(esMismoMovimiento(m, { ...m, hora: null, date: '2026-11-08' }), true);
+  assert.equal(esMismoMovimiento(m, { ...m, hora: null, date: '2026-11-09' }), false);
+  assert.equal(esMismoMovimiento(m, { ...m, hora: null, date: '2026-11-07', comercio: 'ALKOSTO' }), false);
   assert.equal(esMismoMovimiento({ ...m, referenciaBanco: 'A' }, { ...m, referenciaBanco: 'B' }), false);
   assert.match(huella(m), /expense\|10/);
   assert.equal(huella({ ...m, referenciaBanco: 'A' }), 'ref|A');

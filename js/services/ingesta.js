@@ -6,7 +6,7 @@
 import { aEntero } from '../domain/money.js';
 import { normalizarTexto } from '../parsers/bancolombia/comun.js';
 import { aprender, categorizar } from './categorizacion.js';
-import { buscarDuplicado } from './deduplicacion.js';
+import { buscarDuplicado, completarDesdeFuente } from './deduplicacion.js';
 import { buscarCandidatoManual } from './conciliacion.js';
 
 /** tipo del parser → cómo se registra. */
@@ -205,7 +205,15 @@ export function procesarMensaje(datos, entrada, contexto) {
   // Un rechazo no es el mismo evento que una compra aprobada igual.
   const existente = regla.descartar ? null : buscarDuplicado(mov, item.fuente, datos.transactions);
   if (existente) {
-    existente.fuentes.push(mov.fuentes[0]);
+    // El correo puede llegar después del extracto: completa lo que este no traía.
+    completarDesdeFuente(existente, mov);
+    if (
+      existente.esCuota &&
+      existente.tarjetaId &&
+      existente.estado === 'confirmado' &&
+      existente.type === 'expense'
+    )
+      registrarDiferida(datos, existente, contexto.nuevoId);
     item.movimientoId = existente.id;
     return { resultado: 'duplicado', movimientoId: existente.id };
   }
@@ -227,10 +235,20 @@ export function procesarMensaje(datos, entrada, contexto) {
   return { resultado, movimientoId: mov.id };
 }
 
-/** Crea el plan de cuotas de una compra diferida, usando la tasa de la tarjeta. */
-export function registrarDiferida(datos, mov, nuevoId) {
+/**
+ * Crea el plan de cuotas de una compra diferida, usando la tasa de la tarjeta. Si el movimiento
+ * ya tiene plan no hace nada. `cuotasPagadas`/`cuotasCausadas`: cuotas ya facturadas antes de
+ * registrarlo (p. ej. un extracto que muestra la cuota 3/12).
+ */
+export function registrarDiferida(
+  datos,
+  mov,
+  nuevoId,
+  { cuotasPagadas = 0, cuotasCausadas = cuotasPagadas } = {},
+) {
+  datos.comprasDiferidas ??= [];
   if (datos.comprasDiferidas.some((c) => c.movimientoId === mov.id)) return;
-  const tarjeta = datos.tarjetas.find((t) => t.id === mov.tarjetaId);
+  const tarjeta = (datos.tarjetas ?? []).find((t) => t.id === mov.tarjetaId);
   if (!tarjeta || !mov.cuotaInfo?.nCuotas) return;
   datos.comprasDiferidas.push({
     id: nuevoId(),
@@ -238,7 +256,8 @@ export function registrarDiferida(datos, mov, nuevoId) {
     movimientoId: mov.id,
     montoOriginal: mov.amount,
     nCuotas: mov.cuotaInfo.nCuotas,
-    cuotasPagadas: 0,
+    cuotasPagadas,
+    ...(cuotasCausadas > 0 && { cuotasCausadas }),
     tasaEA: tarjeta.tasaEA,
     mesInicio: mov.date.slice(0, 7),
     fechaCompra: mov.date,
