@@ -1169,13 +1169,11 @@ test('reportes del mes en curso hasta hoy: resumen imprimible y prompt (decisió
     accounts: [{ id: 'a', startBalance: 0 }],
     tarjetas: [],
     deudas: [],
+    goals: [],
+    pockets: [],
+    investments: [],
     settings: {},
   };
-  const r = resumenMes(datos, '2026-12', { hoy: '2026-12-10' });
-  assert.equal(r.gastos ?? r.expense ?? r.totales?.gastos, 1000000);
-  assert.equal(
-    agregados(datos, '2026-12', { hoy: '2026-12-10' }).gastos ??
-      agregados(datos, '2026-12', { hoy: '2026-12-10' }).actual?.expense,
-    1000000,
-  );
+  assert.equal(resumenMes(datos, '2026-12', { hoy: '2026-12-10' }).gastos, 1000000);
+  assert.equal(agregados(datos, '2026-12', { hoy: '2026-12-10' }).gastos, 1000000);
 });
