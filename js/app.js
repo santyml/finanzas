@@ -88,11 +88,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
   let bloqueoGuardado = null;
   async function saveData(){
     if(bloqueoGuardado) throw new Error(bloqueoGuardado);
-    // Un pago puede llegar por el banco, por revisión o a mano: el estado de los ciclos se recalcula siempre.
-    sincronizarCiclos(data);
-    // El interés real del banco reemplaza a los estimados de ese corte (ver causacion.js).
-    cubrirInteresesEstimados(data);
-    limpiarConciliaciones(data.transactions);
+    ajustarAlCargar(data);
     await guardarDb(data);
   }
 
@@ -639,6 +635,14 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
   // ---- Cuentas ----
   // Saldos al día de hoy, como la portada: lo programado a futuro entra en su fecha (flujo de caja).
   function txHastaHoy(){ return movimientosHasta(data.transactions, hoyKey()); }
+  /** Lo que se recalcula siempre antes de guardar, también al restaurar una copia. */
+  function ajustarAlCargar(d){
+    // Un pago puede llegar por el banco, por revisión o a mano: el estado de los ciclos se recalcula.
+    sincronizarCiclos(d);
+    // El interés real del banco reemplaza a los estimados de ese corte (ver causacion.js).
+    cubrirInteresesEstimados(d);
+    limpiarConciliaciones(d.transactions);
+  }
   function accountBalance(acc){ return saldoCuenta(acc, txHastaHoy()); }
   function renderAccounts(){
     const listEl = document.getElementById('accountsList');
@@ -1702,9 +1706,10 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
       if(file.size > 10 * 1024 * 1024) throw new Error('El archivo supera 10 MB');
       let parsed = JSON.parse(await file.text());
       if(estaCifrado(parsed)) parsed = await descifrar(parsed, claveEl.value);
-      const nuevos = prepararRestauracion(data, parsed, migrar);
+      // Primero la confirmación: lo que se sincronice mientras el aviso está abierto también se conserva.
       if(!await askConfirm('Esto reemplazará tus datos actuales en esta app. ¿Continuar?')) return;
-      sincronizarCiclos(nuevos);
+      const nuevos = prepararRestauracion(data, parsed, migrar);
+      ajustarAlCargar(nuevos);
       await guardarDb(nuevos);
       data = nuevos;
       generacionDatos++;
@@ -1811,7 +1816,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
       datos: ()=>data,
       guardar: saveData,
       reemplazarDatos: async (nuevos)=>{
-        sincronizarCiclos(nuevos);
+        ajustarAlCargar(nuevos);
         await guardarDb(nuevos);
         data = nuevos;
         generacionDatos++;

@@ -138,7 +138,9 @@ function conservarSincronizados(nuevos, actuales) {
     const mov = (actuales.transactions ?? []).find((t) => t.id === item.movimientoId);
     if (mov && !idsCopia.has(mov.id)) {
       const copia = structuredClone(mov);
-      const candidato = buscarCandidatoManual(copia, nuevos.transactions ?? []);
+      // Lo que el usuario ya descartó sigue descartado.
+      const candidato =
+        copia.estado === 'descartado' ? null : buscarCandidatoManual(copia, nuevos.transactions ?? []);
       if (candidato) {
         copia.estado = 'pendiente_revision';
         copia.conciliarCon = candidato.id;
@@ -168,7 +170,30 @@ function conservarSincronizados(nuevos, actuales) {
     }
   }
   (nuevos.transactions ??= []).push(...traidos);
-  if (actuales.settings?.sync) (nuevos.settings ??= {}).sync = structuredClone(actuales.settings.sync);
+  (nuevos.settings ??= {}).sync = unirSync(nuevos.settings.sync, actuales.settings?.sync);
+}
+
+/**
+ * El cursor de sincronización más avanzado de los dos (un dispositivo recién instalado lo tiene en
+ * blanco: tomar el suyo obligaría a releer todo), los acuses de ambos y la fecha más reciente.
+ */
+function unirSync(copia, actual) {
+  if (!actual) return copia;
+  if (!copia) return structuredClone(actual);
+  // El cursor es opaco: manda el del dispositivo, salvo que esté en blanco o ambos sean números.
+  const vacio = (c) => c == null || c === '';
+  const cursor = vacio(actual.cursor)
+    ? (copia.cursor ?? null)
+    : /^\d+$/.test(String(actual.cursor)) && /^\d+$/.test(String(copia.cursor ?? ''))
+      ? String(Math.max(Number(actual.cursor), Number(copia.cursor)))
+      : actual.cursor;
+  return {
+    ...structuredClone(copia),
+    ...structuredClone(actual),
+    cursor,
+    ackPendientes: [...new Set([...(copia.ackPendientes ?? []), ...(actual.ackPendientes ?? [])])],
+    ultima: [copia.ultima, actual.ultima].filter(Boolean).sort().at(-1) ?? null,
+  };
 }
 
 function b64(bytes) {

@@ -535,3 +535,34 @@ test('restaurar trae las partes divididas, la compra a cuotas y sus intereses de
     ['d1'],
   );
 });
+
+test('restaurar en un dispositivo nuevo conserva el cursor de la copia y no revive lo descartado', () => {
+  const copia = {
+    transactions: [
+      { id: 'm', type: 'expense', amount: 50000, date: '2026-12-01', origen: 'manual', estado: 'confirmado' },
+    ],
+    ingesta: [],
+    settings: { sync: { cursor: '450', ackPendientes: ['a'], ultima: '2026-12-01T10:00:00' } },
+  };
+  const actuales = {
+    settings: { sync: { cursor: null, ackPendientes: [], ultima: null } },
+    ingesta: [{ rowId: 'r9', estado: 'descartado', movimientoId: 'g' }],
+    transactions: [
+      {
+        id: 'g',
+        type: 'expense',
+        amount: 50000,
+        date: '2026-12-01',
+        origen: 'gmail',
+        estado: 'descartado',
+        fuentes: [{ fuente: 'gmail', rowId: 'r9' }],
+      },
+    ],
+  };
+  const r = prepararRestauracion(actuales, copia, migrar);
+  assert.equal(r.settings.sync.cursor, '450');
+  assert.equal(r.settings.sync.ultima, '2026-12-01T10:00:00');
+  const g = r.transactions.find((t) => t.id === 'g');
+  assert.equal(g.estado, 'descartado');
+  assert.equal(g.conciliarCon, undefined);
+});
