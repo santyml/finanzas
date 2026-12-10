@@ -135,7 +135,13 @@ export function tiposCompatibles(a, b) {
 
 /** ¿Son el mismo movimiento bancario? Ver reglas al inicio del archivo. */
 export function esMismoMovimiento(a, b) {
-  if (a.referenciaBanco && b.referenciaBanco) return a.referenciaBanco === b.referenciaBanco;
+  // La misma referencia con otro monto es otro movimiento (otro banco puede repetir el número).
+  if (a.referenciaBanco && b.referenciaBanco)
+    return (
+      a.referenciaBanco === b.referenciaBanco &&
+      (a.montoIngerido ?? a.amount) === (b.montoIngerido ?? b.amount) &&
+      !!tiposCompatibles(a, b)
+    );
   // Tras dividir un movimiento, sigue valiendo el monto que informó el banco.
   const tipos = tiposCompatibles(a, b);
   if (!tipos || (a.montoIngerido ?? a.amount) !== (b.montoIngerido ?? b.amount)) return false;
@@ -164,8 +170,15 @@ export function esMismoMovimiento(a, b) {
  */
 export function buscarDuplicado(nuevo, fuente, existentes) {
   for (const t of existentes) {
-    // Sin fuentes: es manual o una parte dividida; lo manual se ofrece en Conciliación.
-    if (!t.fuentes?.length || t.estado === 'descartado') continue;
+    // Sin fuentes: es manual o una parte dividida; lo manual se ofrece en Conciliación. Un cargo
+    // del extracto que el usuario descartó sí cuenta: el correo se une a él y sigue descartado.
+    // Un rechazo (o lo descartado de otra fuente) no es la compra aprobada.
+    if (!t.fuentes?.length) continue;
+    if (
+      t.estado === 'descartado' &&
+      (t.tipoMensaje === 'rechazo' || !t.fuentes.some((f) => f.fuente === 'csv'))
+    )
+      continue;
     if (t.fuentes.some((f) => f.fuente === fuente)) continue;
     if (esMismoMovimiento(nuevo, t)) return t;
   }

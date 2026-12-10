@@ -1253,9 +1253,12 @@ test('aceptar todos: un pago de tarjeta sin cuenta se queda pendiente; con cuent
   assert.equal(cambiosParaLote(pago, null), null);
   assert.deepEqual(cambiosParaLote(pago, 'a'), { accountId: 'a' });
   assert.equal(cambiosParaLote({ type: 'avance', accountId: 'a', tarjetaId: null }, 'a'), null);
-  assert.deepEqual(cambiosParaLote({ type: 'expense', amount: 5000, accountId: null, tarjetaId: null }, 'a'), {
-    accountId: 'a',
-  });
+  assert.deepEqual(
+    cambiosParaLote({ type: 'expense', amount: 5000, accountId: null, tarjetaId: null }, 'a'),
+    {
+      accountId: 'a',
+    },
+  );
 });
 
 test('el correo de pago de tarjeta precisa el débito que ya trajo el extracto de la cuenta', async () => {
@@ -1395,4 +1398,23 @@ test('aceptar todos: retiro sin destino, compra a crédito sin tarjeta y cargo a
     null,
   );
   assert.equal(cambiosParaLote({ type: 'expense', amount: 0 }, 'a'), null);
+});
+
+test('deduplicación: misma referencia con otro monto no se funde; un cargo del extracto descartado absorbe su correo', async () => {
+  const { buscarDuplicado, esMismoMovimiento } = await import('../../js/services/deduplicacion.js');
+  const a = { type: 'expense', amount: 20000, date: '2026-12-01', accountId: 'a', referenciaBanco: '123456' };
+  const b = { type: 'expense', amount: 90000, date: '2026-12-05', accountId: 'b', referenciaBanco: '123456' };
+  assert.equal(esMismoMovimiento(a, b), false);
+  const descartado = {
+    id: 'x',
+    type: 'expense',
+    amount: 80000,
+    date: '2026-12-03',
+    comercio: 'TIENDA',
+    accountId: 'a',
+    estado: 'descartado',
+    fuentes: [{ fuente: 'csv', hash: 'h' }],
+  };
+  const correo = { type: 'expense', amount: 80000, date: '2026-12-03', comercio: 'TIENDA', accountId: 'a' };
+  assert.equal(buscarDuplicado(correo, 'gmail', [descartado])?.id, 'x');
 });
