@@ -53,6 +53,7 @@ const ICONOS = {
   check: [p('m5 12.5 4.5 4.5L19 7.5')],
   circulo: [c(12, 12, 8)],
   cerrar: [p('M6 6l12 12'), p('M18 6 6 18')],
+  buscar: [c(11, 11, 6.5), p('m20 20-4.4-4.4')],
   pausa: [p('M9 6v12'), p('M15 6v12')],
   reanudar: [p('M8 5.5v13l10.5-6.5Z')],
   enviar: [p('M5 12h14'), p('m13 6 6 6-6 6')],

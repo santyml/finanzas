@@ -1774,6 +1774,7 @@ import { VALOR_OTRA } from './ui/categoriaSelector.js';
       preguntar: askConfirm,
       uid,
       descargar,
+      abrirEdicion: openEditModal,
     });
     sesionDesbloqueada = true;
     renderAll();
