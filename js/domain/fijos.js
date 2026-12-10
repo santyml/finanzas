@@ -85,8 +85,22 @@ export function cobrosDelFijo(transacciones, fijo, mes) {
       cuenta(t) &&
       String(t.date).slice(0, 7) === mes &&
       (t.fijoId === fijo.id ||
-        (!t.fijoId && esDelTipo(t) && nombres.has(normalizarComercio(t.comercio || t.note)))),
+        (!t.fijoId &&
+          esDelTipo(t) &&
+          nombres.has(normalizarComercio(t.comercio || t.note)) &&
+          mismoMedio(t, fijo))),
   );
+}
+
+/**
+ * Si el fijo y el movimiento dicen con qué se pagan, deben coincidir: dos servicios "Claro" en
+ * cuentas distintas son dos cobros. Si alguno no lo dice, basta el comercio.
+ */
+function mismoMedio(t, fijo) {
+  const medio = (x) => (x.tarjetaId ? `t:${x.tarjetaId}` : x.accountId ? `a:${x.accountId}` : null);
+  const a = medio(t);
+  const b = medio(fijo);
+  return !a || !b || a === b;
 }
 
 /** ¿Ya hay un movimiento (no descartado) de este fijo en el mes, o su cobro real? */

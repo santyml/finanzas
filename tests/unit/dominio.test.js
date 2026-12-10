@@ -823,3 +823,22 @@ test('extracto: corte y límite propuestos son del mismo ciclo', async () => {
   assert.deepEqual(r, { corte: '2026-11-15', limitePago: '2026-12-12' });
   assert.ok(r.limitePago >= r.corte);
 });
+
+test('fijos: dos servicios del mismo comercio en cuentas distintas no se cubren con un solo cobro', async () => {
+  const { cobrosDelFijo } = await import('../../js/domain/fijos.js');
+  const a = { id: 'fa', nombre: 'Claro', tipo: 'expense', accountId: 'A' };
+  const b = { id: 'fb', nombre: 'Claro', tipo: 'expense', accountId: 'B' };
+  const tx = [
+    {
+      id: 'c',
+      type: 'expense',
+      amount: 60000,
+      date: '2026-12-05',
+      comercio: 'CLARO',
+      accountId: 'A',
+      estado: 'confirmado',
+    },
+  ];
+  assert.equal(cobrosDelFijo(tx, a, '2026-12').length, 1);
+  assert.equal(cobrosDelFijo(tx, b, '2026-12').length, 0);
+});
