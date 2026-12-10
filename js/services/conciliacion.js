@@ -72,7 +72,9 @@ export function vincular(datos, ingeridoId, { nuevoId } = {}) {
   const manual = ingerido && datos.transactions.find((t) => t.id === ingerido.conciliarCon);
   if (!ingerido || !manual || manual.estado === 'descartado')
     throw new Error('No hay un movimiento manual para vincular');
-  completarDesdeFuente(manual, ingerido);
+  completarDesdeFuente(manual, ingerido, { precisarTipo: true });
+  // Un cobro fijo que esperaba confirmación: el correo del banco confirma que ocurrió.
+  if (manual.estado === 'pendiente_revision' && manual.origen === 'fijo') manual.estado = 'confirmado';
   // El plan creado para el ingerido pasa al manual; si no había, se crea.
   for (const c of datos.comprasDiferidas ?? [])
     if (c.movimientoId === ingerido.id) c.movimientoId = manual.id;

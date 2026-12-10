@@ -61,7 +61,7 @@ export function fechasCercanas(fechaA, fechaB, comercioA, comercioB) {
  * que falten.
  * @returns {object} el existente
  */
-export function completarDesdeFuente(existente, nuevo) {
+export function completarDesdeFuente(existente, nuevo, { precisarTipo = false } = {}) {
   for (const campo of ['hora', 'ultimos4', 'tipoMensaje', 'referenciaBanco', 'cuotaInfo']) {
     if (nuevo[campo] != null) existente[campo] ??= nuevo[campo];
   }
@@ -76,7 +76,9 @@ export function completarDesdeFuente(existente, nuevo) {
   // qué es. Si el existente solo vino del banco (nadie lo clasificó a mano), toma el tipo preciso
   // para que la deuda baje o el efectivo suba, y deje de contarse como gasto.
   const precisos = ['pago_tarjeta', 'transferencia'];
-  const delBanco = existente.origen !== 'manual' && (existente.fuentes ?? []).length > 0;
+  // `precisarTipo`: el usuario dijo que son el mismo (Conciliar); entonces lo que sabe el banco
+  // también corrige un registro manual.
+  const delBanco = precisarTipo || (existente.origen !== 'manual' && (existente.fuentes ?? []).length > 0);
   if (
     delBanco &&
     ['expense', 'income'].includes(existente.type) &&

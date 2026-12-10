@@ -1470,3 +1470,72 @@ test('importar: la misma referencia en un débito y en un abono son dos movimien
   );
   assert.equal(r, null);
 });
+
+test('conciliar: "es el mismo" con el correo de un pago de tarjeta lo vuelve pago y no gasto', async () => {
+  const { vincular } = await import('../../js/services/conciliacion.js');
+  const datos = {
+    ingesta: [],
+    comprasDiferidas: [],
+    transactions: [
+      {
+        id: 'man',
+        type: 'expense',
+        amount: 500000,
+        date: '2026-12-05',
+        accountId: 'acc1',
+        origen: 'manual',
+        estado: 'confirmado',
+        category: 'Otros',
+        fuentes: [],
+      },
+      {
+        id: 'ing',
+        type: 'pago_tarjeta',
+        amount: 500000,
+        date: '2026-12-05',
+        accountId: 'acc1',
+        tarjetaId: 'tc1',
+        origen: 'gmail',
+        estado: 'pendiente_revision',
+        conciliarCon: 'man',
+        fuentes: [{ fuente: 'gmail', rowId: 'r' }],
+      },
+    ],
+  };
+  const m = vincular(datos, 'ing');
+  assert.equal(m.type, 'pago_tarjeta');
+  assert.equal(m.tarjetaId, 'tc1');
+  assert.equal(datos.transactions.length, 1);
+});
+
+test('conciliar: un cobro fijo pendiente unido a su correo queda confirmado', async () => {
+  const { vincular } = await import('../../js/services/conciliacion.js');
+  const datos = {
+    ingesta: [],
+    transactions: [
+      {
+        id: 'f',
+        type: 'expense',
+        amount: 45000,
+        date: '2026-12-10',
+        accountId: 'acc1',
+        origen: 'fijo',
+        fijoId: 'n',
+        estado: 'pendiente_revision',
+        fuentes: [],
+      },
+      {
+        id: 'g',
+        type: 'expense',
+        amount: 45000,
+        date: '2026-12-10',
+        accountId: 'acc1',
+        origen: 'gmail',
+        estado: 'pendiente_revision',
+        conciliarCon: 'f',
+        fuentes: [{ fuente: 'gmail', rowId: 'r' }],
+      },
+    ],
+  };
+  assert.equal(vincular(datos, 'g').estado, 'confirmado');
+});

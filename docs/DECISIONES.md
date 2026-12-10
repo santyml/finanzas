@@ -21,3 +21,5 @@ Decisiones tomadas sin consultar porque la respuesta no era obvia. En cada una s
 15. **Restaurar.** Un archivo sin ningún campo de respaldo (por ejemplo `{}`) se rechaza: reemplazaría el libro por uno vacío.
 16. **Metas sin "Abonos manuales".** Si la meta ya tiene dinero abonado, ese dinero sigue contando en su avance, como en el patrimonio. Desmarcar la opción no lo esconde: solo deja de pedir abonos propios.
 17. **Dos pestañas abiertas.** Si otra pestaña guardó después de que esta cargó, esta no guarda encima: avisa que hay que recargar. Lo último hecho en la pestaña vieja se pierde, pero no borra lo que se guardó en la otra.
+18. **"Es el mismo" en Conciliar.** Si el usuario une un gasto anotado a mano con el correo de un pago de tarjeta o de un retiro, manda lo que dice el banco: el gasto pasa a pago o traslado, la deuda baja o el efectivo sube, y deja de contar como gasto. Un cobro fijo que esperaba confirmación queda confirmado al unirlo con su correo.
+19. **Pago visto en el extracto de la tarjeta.** Se une solo con un débito de la cuenta que también vino del banco. Si el débito se anotó a mano, la unión la decide el usuario en Conciliar.
