@@ -176,6 +176,24 @@ function conservarSincronizados(nuevos, actuales) {
     }
   }
   (nuevos.transactions ??= []).push(...traidos);
+  // Las cuentas y tarjetas creadas después de la copia a las que pertenecen esos movimientos
+  // vienen con ellos: si no, su dinero quedaría en el historial sin sumar a ningún saldo.
+  for (const [lista, campos] of [
+    ['accounts', ['accountId', 'cuentaDestinoId']],
+    ['tarjetas', ['tarjetaId']],
+  ]) {
+    const ids = new Set((nuevos[lista] ?? []).map((x) => x?.id));
+    for (const t of traidos)
+      for (const c of campos) {
+        const id = t[c];
+        if (!id || ids.has(id)) continue;
+        const original = (actuales[lista] ?? []).find((x) => x.id === id);
+        if (original) {
+          (nuevos[lista] ??= []).push(structuredClone(original));
+          ids.add(id);
+        }
+      }
+  }
   (nuevos.settings ??= {}).sync = unirSync(nuevos.settings.sync, actuales.settings?.sync);
 }
 

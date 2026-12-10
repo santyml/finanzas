@@ -577,3 +577,28 @@ test('restaurar un JSON que no es respaldo ({} u otra app) no borra el libro', (
     /no es un respaldo/,
   );
 });
+
+test('restaurar trae la cuenta nueva de un movimiento sincronizado después de la copia', () => {
+  const copia = { accounts: [{ id: 'a', name: 'Banco', startBalance: 0 }], transactions: [], ingesta: [] };
+  const actuales = {
+    accounts: [
+      { id: 'a', name: 'Banco', startBalance: 0 },
+      { id: 'n', name: 'Nómina', startBalance: 0 },
+    ],
+    ingesta: [{ rowId: 'r', estado: 'importado', movimientoId: 'g' }],
+    transactions: [
+      {
+        id: 'g',
+        type: 'income',
+        amount: 900000,
+        date: '2026-12-08',
+        accountId: 'n',
+        origen: 'gmail',
+        estado: 'confirmado',
+        fuentes: [{ fuente: 'gmail', rowId: 'r' }],
+      },
+    ],
+  };
+  const r = prepararRestauracion(actuales, copia, migrar);
+  assert.ok(r.accounts.some((a) => a.id === 'n'));
+});
