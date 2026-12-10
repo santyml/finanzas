@@ -587,3 +587,18 @@ test('rápido: los últimos 4 de una tarjeta no se leen como monto', () => {
   assert.equal(r.monto ?? r.amount, 50000);
   assert.equal(r.tarjetaId, 'v');
 });
+
+test('rápido: "tc" con dos tarjetas y sin nombrar cuál pregunta, no lo carga al banco', () => {
+  const d = {
+    accounts: [{ id: 'a', name: 'Bancolombia' }],
+    tarjetas: [
+      { id: 'v', alias: 'Visa' },
+      { id: 'm', alias: 'Mastercard' },
+    ],
+    reglas: [],
+  };
+  const r = parsearEntradaRapida('mercado 250k tc', d, { hoy: HOY });
+  assert.equal(r.ok, false);
+  assert.match(r.error, /tarjeta/);
+  assert.equal(parsearEntradaRapida('mercado 250k tc visa', d, { hoy: HOY }).tarjetaId, 'v');
+});

@@ -335,6 +335,15 @@ export function parsearEntradaRapida(texto, datos = {}, { diccionario = {}, hoy 
       ok: false,
       error: `¿En qué tarjeta? Escribe su nombre (${activas.map((t) => t.alias).join(', ')}).`,
     };
+  // "tc" o "crédito" sin decir cuál (y sin cuenta nombrada): cargarlo al banco sería un error.
+  const pideCredito = tokens.some((t) => !t.usado && (t.n === 'tc' || t.n === 'credito'));
+  if (!tarjetaId && pideCredito && type === 'expense' && !accountId)
+    return {
+      ok: false,
+      error: activas.length
+        ? `¿En qué tarjeta? Escribe su nombre (${activas.map((t) => t.alias).join(', ')}).`
+        : 'No tienes tarjetas de crédito activas. Agrégala en Deudas › Tarjetas.',
+    };
   // Con tarjeta, la cuenta no se toca: el gasto sube la deuda, no baja el banco.
   if (tarjetaId) accountId = null;
   const cuentaDetectada = Boolean(accountId || tarjetaId);
