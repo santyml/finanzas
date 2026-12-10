@@ -1443,10 +1443,15 @@ test('deduplicación: el pago del extracto de la tarjeta es el débito que el ba
     type: 'expense',
     amount: 500000,
     accountId: 'acc1',
+    descripcion: 'PAGO TARJETA VISA',
     origen: 'importacion',
     fuentes: [{ fuente: 'csv' }],
   };
   assert.equal(tiposCompatibles(pago, debitoBanco), 'cruzado');
+  // Otro débito del mismo monto (el arriendo a un tercero) no es el pago de la tarjeta.
+  assert.equal(tiposCompatibles(pago, { ...debitoBanco, descripcion: 'TRANSFERENCIA A JUAN PEREZ' }), null);
+  assert.equal(tiposCompatibles(pago, { ...debitoBanco, descripcion: 'RECARGA DE TARJETA CIVICA' }), null);
+  assert.equal(tiposCompatibles(pago, { ...debitoBanco, descripcion: 'C MANEJO TARJ DEB' }), null);
   // Un gasto anotado a mano no se absorbe solo: se decide en Conciliar.
   assert.equal(tiposCompatibles(pago, { ...debitoBanco, origen: 'manual', fuentes: [] }), null);
 });
@@ -1737,4 +1742,37 @@ test('importar: un extracto de tarjeta no entra a una cuenta aunque se elija en 
     extractoAdmiteDestino([{ banco: { nombre: 'Bancolombia', tarjeta: false } }], { tarjetaId: null }),
     true,
   );
+});
+
+test('importar: el pago del extracto de la tarjeta no se une con el arriendo del mismo monto', () => {
+  const existentes = [
+    {
+      id: 'arr',
+      type: 'expense',
+      amount: 500000,
+      date: '2026-12-10',
+      accountId: 'A',
+      comercio: 'JUAN PEREZ',
+      origen: 'gmail',
+      estado: 'confirmado',
+      fuentes: [{ fuente: 'gmail' }],
+    },
+    {
+      id: 'pg',
+      type: 'pago_tarjeta',
+      amount: 500000,
+      date: '2026-12-10',
+      accountId: 'A',
+      tarjetaId: 'T',
+      origen: 'gmail',
+      estado: 'confirmado',
+      fuentes: [{ fuente: 'gmail' }],
+    },
+  ];
+  const r = buscarCoincidenciaExistente(
+    { type: 'pago_tarjeta', amount: 500000, fecha: '2026-12-10', descripcion: 'ABONO PAGO GRACIAS' },
+    existentes,
+    { tarjetaId: 'T' },
+  );
+  assert.equal(r?.existente.id, 'pg');
 });

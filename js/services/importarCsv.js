@@ -346,7 +346,14 @@ function tiposEquivalentes(fila, t, { accountId, tarjetaId }) {
   // La fila viene del banco (como el débito del extracto de la cuenta): así se une con el pago que
   // ya se vio en el extracto de la tarjeta, en cualquier orden.
   return !!tiposCompatibles(
-    { type: fila.type, accountId, tarjetaId, origen: 'importacion', fuentes: [{ fuente: 'csv' }] },
+    {
+      type: fila.type,
+      accountId,
+      tarjetaId,
+      descripcion: fila.descripcion,
+      origen: 'importacion',
+      fuentes: [{ fuente: 'csv' }],
+    },
     t,
   );
 }

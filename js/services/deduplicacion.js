@@ -108,6 +108,23 @@ export function completarDesdeFuente(existente, nuevo, { precisarTipo = false } 
 }
 
 /**
+ * ¿El texto del débito dice que es un pago de tarjeta de crédito? ("PAGO TARJETA VISA", "ABONO TC").
+ * No basta "tarjeta": "RECARGA DE TARJETA CIVICA" o "MANEJO TARJETA DEB" son otros cargos.
+ */
+export function esTextoDePagoTarjeta(t) {
+  const texto = [t.comercio, t.descripcion, t.note].filter(Boolean).join(' ');
+  const s = texto
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase();
+  if (/\bDEB(ITO)?\b/.test(s)) return false;
+  return (
+    /\b(PAGO|PAG|ABONO|PG)\b.*\b(TARJ\w*|TC|T\.C\.?|CREDITO|VISA|MASTER\w*|AMEX|DINERS)\b/.test(s) ||
+    /\b(TC|VISA|MASTERCARD|AMEX)\b.*\b(PAGO|ABONO)\b/.test(s)
+  );
+}
+
+/**
  * ¿Describen el mismo evento dos movimientos de tipos que pueden diferir según la fuente? El
  * extracto de la cuenta ve un retiro o un pago de tarjeta como débito; el correo los reconoce como
  * traslado o pago. Es simétrica: la usan el correo y el importador de extractos.
@@ -142,7 +159,10 @@ export function tiposCompatibles(a, b) {
           t.accountId == null &&
           !o.tarjetaId &&
           o.origen !== 'manual' &&
-          (o.fuentes ?? []).length > 0) ||
+          (o.fuentes ?? []).length > 0 &&
+          // Y solo si el débito dice que es un pago de tarjeta: otro débito del mismo monto (el
+          // arriendo a un tercero) no se convierte en pago de tarjeta.
+          esTextoDePagoTarjeta(o)) ||
         ((o.type === 'income' || o.type === 'pago_tarjeta') &&
           o.tarjetaId != null &&
           t.tarjetaId === o.tarjetaId)
