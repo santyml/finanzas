@@ -1289,3 +1289,30 @@ test('el correo de pago de tarjeta precisa el débito que ya trajo el extracto d
   completarDesdeFuente(manual, { type: 'pago_tarjeta', accountId: 'a', tarjetaId: 'c1', fuentes: [] });
   assert.equal(manual.type, 'expense');
 });
+
+test('conciliar: un fijo descartado no recibe el correo real y la sugerencia se limpia', async () => {
+  const { paresPorConciliar, vincular, limpiarConciliaciones } = await import(
+    '../../js/services/conciliacion.js'
+  );
+  const datos = {
+    transactions: [
+      { id: 'f', type: 'expense', amount: 1500000, date: '2026-12-05', origen: 'fijo', estado: 'descartado' },
+      {
+        id: 'g',
+        type: 'expense',
+        amount: 1500000,
+        date: '2026-12-05',
+        origen: 'gmail',
+        estado: 'pendiente_revision',
+        conciliarCon: 'f',
+        fuentes: [{ fuente: 'gmail', rowId: '1' }],
+      },
+    ],
+    ingesta: [],
+  };
+  assert.equal(paresPorConciliar(datos.transactions).length, 0);
+  assert.throws(() => vincular(datos, 'g'));
+  assert.equal(datos.transactions.length, 2);
+  assert.equal(limpiarConciliaciones(datos.transactions), 1);
+  assert.equal(datos.transactions[1].conciliarCon, undefined);
+});

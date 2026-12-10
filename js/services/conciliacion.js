@@ -43,7 +43,23 @@ export function paresPorConciliar(transacciones) {
       ingerido,
       manual: transacciones.find((t) => t.id === ingerido.conciliarCon) ?? null,
     }))
-    .filter((par) => par.manual);
+    .filter((par) => par.manual && par.manual.estado !== 'descartado');
+}
+
+/**
+ * Quita la sugerencia "¿es el mismo?" cuando el registro sugerido ya no existe o fue descartado:
+ * el pendiente vuelve a revisión normal (y a "Aceptar todos"). Se llama al guardar. Muta.
+ * @returns {number} sugerencias quitadas
+ */
+export function limpiarConciliaciones(transacciones) {
+  const vivos = new Set(transacciones.filter((t) => t.estado !== 'descartado').map((t) => t.id));
+  let n = 0;
+  for (const t of transacciones)
+    if (t.conciliarCon && !vivos.has(t.conciliarCon)) {
+      delete t.conciliarCon;
+      n++;
+    }
+  return n;
 }
 
 /**
@@ -54,7 +70,8 @@ export function paresPorConciliar(transacciones) {
 export function vincular(datos, ingeridoId, { nuevoId } = {}) {
   const ingerido = datos.transactions.find((t) => t.id === ingeridoId);
   const manual = ingerido && datos.transactions.find((t) => t.id === ingerido.conciliarCon);
-  if (!ingerido || !manual) throw new Error('No hay un movimiento manual para vincular');
+  if (!ingerido || !manual || manual.estado === 'descartado')
+    throw new Error('No hay un movimiento manual para vincular');
   completarDesdeFuente(manual, ingerido);
   // El plan creado para el ingerido pasa al manual; si no había, se crea.
   for (const c of datos.comprasDiferidas ?? [])

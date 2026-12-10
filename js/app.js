@@ -11,6 +11,7 @@ import { proyeccionCdt } from './domain/deudas.js';
 import { diaBogota, plural } from './domain/fechas.js';
 import { sincronizarCiclos } from './domain/tarjetas.js';
 import { quitarDiferidasDe, sincronizarDiferidas, cubrirInteresesEstimados } from './domain/causacion.js';
+import { limpiarConciliaciones } from './services/conciliacion.js';
 import { cargar, guardar as guardarDb } from './db.js';
 import { migrar } from './services/migraciones.js';
 import { exportable, cifrar, descifrar, estaCifrado, prepararRestauracion } from './services/backup.js';
@@ -91,6 +92,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     sincronizarCiclos(data);
     // El interés real del banco reemplaza a los estimados de ese corte (ver causacion.js).
     cubrirInteresesEstimados(data);
+    limpiarConciliaciones(data.transactions);
     await guardarDb(data);
   }
 
