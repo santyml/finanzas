@@ -851,3 +851,83 @@ test('meta sin abonos manuales: lo que se le abonó igual cuenta en su avance, c
   assert.equal(saldoMeta(datos, meta), 600000);
   assert.equal(patrimonio(datos).desglose.metas, 500000);
 });
+
+test('CDT: borrar su cobro también quita el rendimiento; deshacerlo lo devuelve; los aportes no se vuelven negativos', async () => {
+  const { cobrarCdt, revisarCobrosCdt, valorAlVencimientoCdt } = await import(
+    '../../js/domain/patrimonio.js'
+  );
+  let n = 0;
+  const inv = {
+    id: 'c',
+    entity: 'Banco',
+    amount: 1000000,
+    rate: 10,
+    termMonths: 12,
+    startDate: '2025-12-01',
+  };
+  const datos = {
+    accounts: [{ id: 'a', startBalance: 0 }],
+    investments: [inv],
+    transactions: [
+      {
+        id: 'ap1',
+        type: 'transfer_out',
+        amount: 200000,
+        date: '2026-01-05',
+        accountId: 'a',
+        targetType: 'investment',
+        targetId: 'c',
+        transferencia_id: 'x',
+        estado: 'confirmado',
+      },
+      {
+        id: 'ap2',
+        type: 'transfer_in',
+        amount: 200000,
+        date: '2026-01-05',
+        targetType: 'investment',
+        targetId: 'c',
+        transferencia_id: 'x',
+        estado: 'confirmado',
+      },
+    ],
+  };
+  const antes = valorAlVencimientoCdt(datos, inv);
+  const movs = cobrarCdt(datos, inv, { accountId: 'a', fecha: '2026-12-02', nuevoId: () => `m${++n}` });
+  assert.equal(valorAlVencimientoCdt(datos, inv).aportes, 200000);
+  assert.equal(valorAlVencimientoCdt(datos, inv).neto, antes.neto);
+  const rendimiento = movs.find((t) => t.type === 'income');
+  const retiro = datos.transactions.filter((t) => t.transferencia_id === inv.cobroId);
+  datos.transactions = datos.transactions.filter((t) => t.transferencia_id !== inv.cobroId);
+  revisarCobrosCdt(datos);
+  assert.equal(inv.cobrado, undefined);
+  assert.equal(rendimiento.estado, 'descartado');
+  datos.transactions.push(...retiro);
+  revisarCobrosCdt(datos);
+  assert.equal(inv.cobrado, '2026-12-02');
+  assert.equal(rendimiento.estado, 'confirmado');
+});
+
+test('CDT: no se cobra con un aporte fechado después del cobro', async () => {
+  const { cobrarCdt } = await import('../../js/domain/patrimonio.js');
+  const inv = { id: 'c', amount: 1000000, rate: 10, termMonths: 12, startDate: '2025-12-01' };
+  const datos = {
+    accounts: [{ id: 'a' }],
+    investments: [inv],
+    transactions: [
+      {
+        id: 'f',
+        type: 'transfer_in',
+        amount: 200000,
+        date: '2026-12-20',
+        targetType: 'investment',
+        targetId: 'c',
+        estado: 'confirmado',
+      },
+    ],
+  };
+  assert.throws(
+    () => cobrarCdt(datos, inv, { accountId: 'a', fecha: '2026-12-10', nuevoId: () => 'x' }),
+    /posterior/,
+  );
+});

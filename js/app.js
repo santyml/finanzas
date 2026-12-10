@@ -597,6 +597,10 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
       const termMonths = parseInt(document.getElementById('editInvTerm').value);
       const startDate = document.getElementById('editInvStart').value;
       if(!entity || !amount || amount<=0 || !rate || rate<0 || !termMonths || termMonths<=0 || !startDate) { showToast('Completa entidad, monto, tasa, plazo y fecha de inicio del CDT'); return; }
+      // Cobrado, sus términos ya se liquidaron: cambiarlos crearía o borraría dinero sin moverlo.
+      if(inv.cobrado && (amount!==aEntero(inv.amount) || rate!==Number(inv.rate) || termMonths!==Number(inv.termMonths) || startDate!==inv.startDate)){
+        showToast('Este CDT ya se cobró: solo puedes cambiar el nombre. Para corregirlo, elimina su cobro en Movs.'); return;
+      }
       inv.entity = entity; inv.amount = amount; inv.rate = rate; inv.termMonths = termMonths; inv.startDate = startDate;
 
     } else if(type==='transaction'){
@@ -1414,7 +1418,7 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     const cdt = valorAlVencimientoCdt(data, inv);
     const projected = cdt.neto;
     const daysLeft = Math.ceil((maturity - new Date(hoyKey()+'T00:00:00'))/86400000);
-    return { maturityKey: toKey(maturity), projected, daysLeft, rendimiento: cdt.rendimiento, retencion: cdt.retencion };
+    return { maturityKey: toKey(maturity), projected, daysLeft, rendimiento: cdt.rendimiento, retencion: cdt.retencion, aportes: cdt.aportes };
   }
 
   function renderInvestments(){
@@ -1424,16 +1428,17 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
       return;
     }
     listEl.innerHTML = data.investments.slice().sort((a,b)=>investmentMaturity(a).daysLeft-investmentMaturity(b).daysLeft).map(inv=>{
-      const { maturityKey, projected, daysLeft, rendimiento, retencion } = investmentMaturity(inv);
+      const { maturityKey, projected, daysLeft, rendimiento, retencion, aportes } = investmentMaturity(inv);
       const matured = daysLeft <= 0;
       const soon = !matured && daysLeft<=7;
       const statusCls = inv.cobrado ? 'matured' : matured ? 'matured' : (soon ? 'soon' : 'active');
       const statusTxt = inv.cobrado ? `Cobrado el ${inv.cobrado}` : matured ? 'Vencido' : (soon ? 'Vence pronto' : 'Activo');
       const cobrar = matured && !inv.cobrado && data.accounts.length
-        ? `<div class="mini-transfer-row" data-inv-cobrar="${escapeAttr(inv.id)}"><select class="mini-acc-select" aria-label="Cuenta donde entra el dinero">${accountTransferOptions()}</select><button class="btn-accent inv-cobrar-btn">Cobrar ${formatCOP(projected)}</button></div>`
+        ? `<div class="mini-transfer-row" data-inv-cobrar="${escapeAttr(inv.id)}"><select class="mini-acc-select" aria-label="Cuenta donde entra el dinero">${accountTransferOptions()}</select><button class="btn-accent inv-cobrar-btn">Cobrar <span class="monto">${formatCOP(projected)}</span></button></div>`
         : '';
       const maturityFmt = fromKey(maturityKey).toLocaleDateString('es-CO', {day:'numeric', month:'short', year:'numeric'});
-      const extra = investmentExtra(inv);
+      // Del dominio: en un CDT cobrado, su retiro no cuenta como aporte negativo.
+      const extra = aportes;
       return `<div class="inv-card" data-inv="${escapeAttr(inv.id)}">
         <div class="inv-top"><span class="name">${escapeAttr(inv.entity)}</span><span class="inv-status ${statusCls}">${statusTxt}</span></div>
         <div class="inv-grid">

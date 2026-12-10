@@ -255,7 +255,9 @@ export function textoPlan(p) {
  */
 export function valorAlVencimientoCdt(datos, inv) {
   const v = vencimientoCdt(inv);
-  const aportes = inv.cobrado ? 0 : saldoRecurso(datos.transactions || [], 'investment', inv.id);
+  // Cobrado, el retiro de su cobro no es un aporte negativo: los aportes son los de antes.
+  const tx = (datos.transactions || []).filter((t) => !(inv.cobroId && t.transferencia_id === inv.cobroId));
+  const aportes = saldoRecurso(tx, 'investment', inv.id);
   return {
     fecha: v.fecha,
     neto: v.neto + aportes,
@@ -275,6 +277,19 @@ export function cobrarCdt(datos, inv, { accountId, fecha, nuevoId }) {
   if (inv.cobrado) throw new Error('Este CDT ya se cobró');
   if (!(datos.accounts || []).some((a) => a.id === accountId))
     throw new Error('Elige la cuenta donde entra el dinero');
+  // Un aporte con fecha posterior al cobro todavía no entró al CDT: cobrar ahora lo dejaría
+  // atrapado o lo contaría antes de que salga de la cuenta.
+  const futuro = (datos.transactions || []).find(
+    (t) =>
+      t.targetType === 'investment' &&
+      t.targetId === inv.id &&
+      cuenta(t) &&
+      String(t.date).slice(0, 10) > String(fecha).slice(0, 10),
+  );
+  if (futuro)
+    throw new Error(
+      `Este CDT tiene un movimiento con fecha ${String(futuro.date).slice(0, 10)}, posterior al cobro. Corrígelo antes de cobrar.`,
+    );
   const v = valorAlVencimientoCdt(datos, inv);
   const sale = v.capital + v.aportes;
   const rendimientoNeto = v.neto - sale;
@@ -307,6 +322,8 @@ export function cobrarCdt(datos, inv, { accountId, fecha, nuevoId }) {
       accountId,
       category: 'Rendimientos',
       comercio: `Rendimientos CDT ${inv.entity ?? ''}`.trim(),
+      // Va y viene con el cobro: si se borra el retiro, el rendimiento tampoco se recibió.
+      cobroCdtId: tr,
     });
   datos.transactions.push(...movs);
   inv.cobrado = fecha;
@@ -321,19 +338,36 @@ export function cobrarCdt(datos, inv, { accountId, fecha, nuevoId }) {
  */
 export function revisarCobrosCdt(datos) {
   let n = 0;
-  for (const inv of datos.investments || []) {
-    if (!inv.cobrado) continue;
-    const sigue = (datos.transactions || []).some(
+  const tx = datos.transactions || [];
+  const retiro = (inv, tr) =>
+    tx.find(
       (t) =>
         t.type === 'withdraw_out' &&
         t.targetType === 'investment' &&
         t.targetId === inv.id &&
         cuenta(t) &&
-        (inv.cobroId ? t.transferencia_id === inv.cobroId : String(t.date) === String(inv.cobrado)),
+        (tr ? t.transferencia_id === tr : String(t.date) === String(inv.cobrado)),
     );
-    if (!sigue) {
+  const rendimientoDe = (tr, estado) => {
+    for (const t of tx) if (tr && t.cobroCdtId === tr) t.estado = estado;
+  };
+  for (const inv of datos.investments || []) {
+    if (inv.cobrado) {
+      if (retiro(inv, inv.cobroId)) continue;
+      // Se borró el retiro: el CDT vuelve a estar por cobrar y su rendimiento no se recibió.
+      rendimientoDe(inv.cobroId, 'descartado');
+      if (inv.cobroId) inv.cobroAnulado = inv.cobroId;
       delete inv.cobrado;
       delete inv.cobroId;
+      n++;
+    } else if (inv.cobroAnulado) {
+      // Deshacer el borrado trae el retiro de vuelta: el cobro (y su rendimiento) también vuelven.
+      const t = retiro(inv, inv.cobroAnulado);
+      if (!t) continue;
+      inv.cobrado = String(t.date).slice(0, 10);
+      inv.cobroId = inv.cobroAnulado;
+      delete inv.cobroAnulado;
+      rendimientoDe(inv.cobroId, 'confirmado');
       n++;
     }
   }
