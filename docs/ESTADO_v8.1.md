@@ -380,6 +380,25 @@ Casos de borde, de texto o que exigen varias condiciones raras. Quedan anotados 
   - No se puede generar el reporte de un mes pasado a mano.
   - Respaldo y restauración están en dos secciones de Ajustes.
 
+### Sexta ronda de auditoría (en curso)
+Flujos de datos (agente de Claude): 5 hallazgos verificados y arreglados, 2 ALTO (los dos regresiones de la ronda 5) y 3 MEDIO:
+- El pago visto en el extracto de la tarjeta solo se une con un débito que dice ser pago de tarjeta.
+- Editar un fijo no copia el monto en las partes de su pendiente dividido.
+- Los cobros se reparten entre los fijos uno a uno, y la ventana de 3 días cruza de mes.
+- El correo del abono de un CDT cobrado se ofrece en Conciliar.
+
+Funcionalidad (Astra): sin resultado. ChatGPT llegó a su límite de uso; hay que repetirla.
+
+Pantallas y cifras (Neon): 10 hallazgos.
+- Arreglados: el tope de cuotas con un ciclo ya pagado (ALTO, regresión) y el mínimo del mes cuando el extracto ya está pagado (MEDIO).
+- Faltan por arreglar:
+  - Regresiones de la decisión 26 (ALTO): `resumenMes` y `agregados` en `js/services/reportes.js` y la nota de 50/30/20 (`js/ui/panel.js:698`) no cortan el mes en curso en hoy.
+  - Regresión del tope de la ronda 5 (ALTO): una deuda saldada este mes desaparece de Compromisos por mes, porque su cuota queda en 0 (`compromisosDeDeuda` y `js/ui/tarjetas.js:862`). Debe sumar lo pagado en el mes.
+  - MEDIO: en la última cuota de un préstamo, `compromisosDeDeuda` topa al saldo sin el interés. Con `origen === 'prestamo'` no debe topar.
+  - MEDIO: `filaDiferida` (`js/ui/tarjetas.js:464`) muestra el capital pendiente según los cortes al lado del saldo según "+1 cuota". Se contradicen.
+  - MEDIO: `ritmoCategorias` (`js/domain/alertas.js:233`) no excluye los cobros de fijos (`t.fijoId`) de la extrapolación diaria.
+  - BAJO (anotar): "Ahorro promedio" en Salud muestra "-300 %" en vez de "Déficit".
+
 ### Validación con extractos reales
 La importación se probó en local con los extractos reales del usuario. Esos archivos y lo que se deriva de ellos no están en el repositorio ni en `tests/fixtures`. Resultados:
 - Cada archivo se lee sin errores, con el banco detectado y las fechas dentro del periodo.
