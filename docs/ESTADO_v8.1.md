@@ -373,6 +373,9 @@ Casos de borde, de texto o que exigen varias condiciones raras. Quedan anotados 
   - Si guardar falla (almacenamiento lleno), el registro manual no se deshace y reintentar lo duplica. Registro rápido sí lo deshace.
   - Dos pestañas que guardan en el mismo milisegundo pueden pasar la comprobación de revisión a la vez.
   - Una sincronización de fondo que termina mientras se llena un formulario de varios campos lo redibuja al salir del campo; se pierde lo escrito, no dinero.
+- **Textos (ronda 6):**
+  - En Compras a cuotas, la línea "según cortes" muestra el capital pendiente por cortes al lado del saldo por "+1 cuota", y a veces no coinciden.
+  - "Ahorro promedio" en Salud muestra "-300 %" en vez de "Déficit".
 - **Textos y ajustes:**
   - Cuando la caja limita "Puedes gastar hoy", la explicación nombra las salidas pero no las entradas esperadas antes de la fecha crítica.
   - "Otras deudas" no tiene el tipo "Préstamo".
@@ -389,17 +392,14 @@ Flujos de datos (agente de Claude): 5 hallazgos verificados y arreglados, 2 ALTO
 
 Funcionalidad (Astra): sin resultado. ChatGPT llegó a su límite de uso; hay que repetirla.
 
-Pantallas y cifras (Neon): 10 hallazgos.
-- Arreglados:
-  - El tope de cuotas con un ciclo ya pagado (ALTO, regresión).
-  - El mínimo del mes cuando el extracto ya está pagado (MEDIO).
-  - Las 3 regresiones de la decisión 26 (ALTO): resumen imprimible, texto para Claude y nota de 50/30/20.
-- Faltan por arreglar:
-  - Regresión del tope de la ronda 5 (ALTO): una deuda saldada este mes desaparece de Compromisos por mes, porque su cuota queda en 0 (`compromisosDeDeuda` y `js/ui/tarjetas.js:862`). Debe sumar lo pagado en el mes.
-  - MEDIO: en la última cuota de un préstamo, `compromisosDeDeuda` topa al saldo sin el interés. Con `origen === 'prestamo'` no debe topar.
-  - MEDIO: `filaDiferida` (`js/ui/tarjetas.js:464`) muestra el capital pendiente según los cortes al lado del saldo según "+1 cuota". Se contradicen.
-  - MEDIO: `ritmoCategorias` (`js/domain/alertas.js:233`) no excluye los cobros de fijos (`t.fijoId`) de la extrapolación diaria.
-  - BAJO (anotar): "Ahorro promedio" en Salud muestra "-300 %" en vez de "Déficit".
+Pantallas y cifras (Neon): 10 hallazgos verificados, 0 falsos positivos. 5 ALTO (todos regresiones de la ronda 5), 3 MEDIO y 2 BAJO. Los ALTO y MEDIO están arreglados, cada uno con su prueba:
+- Un ciclo de tarjeta ya pagado no consume el tope de cuotas.
+- El mínimo del mes es la próxima cuota aunque el extracto esté pagado.
+- El resumen imprimible, el texto para Claude y la nota de 50/30/20 van hasta hoy (decisión 26).
+- En Compromisos por mes, una deuda saldada este mes cuenta lo pagado y la última cuota de un préstamo lleva su interés.
+- Las alertas no extrapolan un cobro fijo como gasto diario.
+
+Total de la ronda hasta ahora (sin funcionalidad): 7 ALTO (todos regresiones), 6 MEDIO y 2 BAJO. No es una ronda limpia.
 
 ### Validación con extractos reales
 La importación se probó en local con los extractos reales del usuario. Esos archivos y lo que se deriva de ellos no están en el repositorio ni en `tests/fixtures`. Resultados:
