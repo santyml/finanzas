@@ -30,7 +30,13 @@ import {
   actualizarCiclos,
   cicloVigente,
 } from '../domain/tarjetas.js';
-import { compararEstrategias, flujoCaja, pagarVsCdt } from '../domain/deudas.js';
+import {
+  compararEstrategias,
+  flujoCaja,
+  pagarVsCdt,
+  deudasDelUsuario,
+  tablaAmortizacionPrestamo,
+} from '../domain/deudas.js';
 import {
   avanceDiferida,
   fechaDeCompra,
@@ -579,6 +585,20 @@ export function crearTarjetasUI(ctx) {
       h(
         'div',
         { class: 'card' },
+        // Los préstamos con tabla de amortización también son pasivo: se listan aquí y se manejan en Amortizaciones.
+        (datos.prestamos ?? []).map((p) => {
+          const e = tablaAmortizacionPrestamo(p);
+          return h(
+            'div',
+            { class: 'presupuesto' },
+            h('div', { class: 'fila-simple' }, h('span', {}, p.nombre), monto(e.saldoActual)),
+            h(
+              'div',
+              { class: 'nota' },
+              `Préstamo con amortización: ${e.cuotasRestantes} de ${p.plazoMeses} cuotas por pagar. Se maneja en Amortizaciones.`,
+            ),
+          );
+        }),
         datos.deudas.length
           ? datos.deudas.map((d) => {
               const saldoHoy = saldoDeuda(d, movimientosHasta(datos.transactions, diaBogota()));
@@ -634,7 +654,9 @@ export function crearTarjetasUI(ctx) {
                   : null,
               );
             })
-          : vacio('Sin otras deudas', 'Agrega préstamos o libranzas para verlos en tu pasivo.'),
+          : (datos.prestamos ?? []).length
+            ? null
+            : vacio('Sin otras deudas', 'Agrega préstamos o libranzas para verlos en tu pasivo.'),
         h(
           'details',
           { class: 'detalle' },
@@ -671,13 +693,10 @@ export function crearTarjetasUI(ctx) {
       });
     return [
       ...tarjetas,
-      ...datos.deudas.map((d) => ({
-        id: d.id,
-        nombre: d.nombre,
-        saldo: saldoDeuda(d, movimientosHasta(datos.transactions, diaBogota())),
-        tasaEA: d.tasaEA,
-        pagoMinimo: d.pagoMinimo || 0,
-      })),
+      // Otras deudas y préstamos de Amortización, la misma lista del patrimonio.
+      ...deudasDelUsuario({ ...datos, transactions: movimientosHasta(datos.transactions, diaBogota()) }).map(
+        (d) => ({ id: d.id, nombre: d.nombre, saldo: d.saldo, tasaEA: d.tasaEA, pagoMinimo: d.cuota }),
+      ),
     ].filter((d) => d.saldo > 0);
   }
 
@@ -779,9 +798,9 @@ export function crearTarjetasUI(ctx) {
     const fijos = [
       ...gastosFijos.map((f) => ({ monto: aEntero(f.monto) })),
       ...recurrentes,
-      ...datos.deudas
-        .filter((d) => saldoDeuda(d, movimientosHasta(datos.transactions, diaBogota())) > 0)
-        .map((d) => ({ monto: d.pagoMinimo || 0 })),
+      ...deudasDelUsuario({ ...datos, transactions: movimientosHasta(datos.transactions, diaBogota()) })
+        .filter((d) => d.saldo > 0)
+        .map((d) => ({ monto: d.cuota })),
     ];
     // Las cuotas que faltan se cuentan desde las ya facturadas (causadas), no desde "+1 cuota".
     const filas = flujoCaja({

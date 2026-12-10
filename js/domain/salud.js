@@ -11,7 +11,8 @@
 
 import { aEntero, sumar, formatear } from './money.js';
 import { sumarMeses, ultimoDiaMes } from './fechas.js';
-import { estadisticasMes, saldoCuenta, saldoDeuda } from './movimientos.js';
+import { estadisticasMes, saldoCuenta } from './movimientos.js';
+import { deudasDelUsuario } from './deudas.js';
 import { saldoTarjeta, minimoTarjeta } from './tarjetas.js';
 import { avancePresupuestos, saldoRecurso, datosAlCorte } from './presupuesto.js';
 
@@ -155,7 +156,9 @@ export function indicadoresSalud(datos, mesActual, hoy) {
         .map((t) => minimoTarjeta(t, datos, hoy)),
     ) +
     sumar(
-      (datos.deudas || []).filter((d) => saldoDeuda(d, datos.transactions) > 0).map((d) => d.pagoMinimo || 0),
+      deudasDelUsuario(datos)
+        .filter((d) => d.saldo > 0)
+        .map((d) => d.cuota),
     );
   if (minimos > 0 && prom.ingreso > 0) {
     const carga = Math.round((minimos / prom.ingreso) * 100);

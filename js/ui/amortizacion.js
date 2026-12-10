@@ -3,6 +3,7 @@
 import { h, montar, monto, campo, entradaMonto, vacio, encabezado, seguro } from './dom.js';
 import { icono } from './iconos.js';
 import { aEntero, formatear } from '../domain/money.js';
+import { diaBogota } from '../domain/fechas.js';
 import { tasaMvAEa, tablaAmortizacionPrestamo, simularAbonoCapital } from '../domain/deudas.js';
 
 const pl = (n, s, p) => `${n} ${Math.abs(n) === 1 ? s : p}`;
@@ -203,6 +204,8 @@ export function crearAmortizacionUI(ctx) {
                 onclick: accion(async () => {
                   if (prestamo.cuotasPagadas >= prestamo.plazoMeses) return;
                   prestamo.cuotasPagadas++;
+                  // El flujo de caja y Próximos pagos ya no esperan la cuota de este mes.
+                  prestamo.ultimaCuotaMes = diaBogota().slice(0, 7);
                   await ctx.guardar();
                   ctx.toast(`Cuota ${prestamo.cuotasPagadas}/${prestamo.plazoMeses} marcada como pagada`);
                   ctx.renderAll();

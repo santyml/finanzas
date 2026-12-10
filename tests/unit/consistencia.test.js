@@ -372,3 +372,44 @@ test('el pendiente del fijo cuyo cobro real ya llegó no cuenta como por revisar
   });
   assert.equal(contarPorRevisar(d), 1);
 });
+
+test('préstamos de Amortización: el mismo saldo en patrimonio, simulador y flujo de caja', async () => {
+  const { deudasDelUsuario, tablaAmortizacionPrestamo } = await import('../../js/domain/deudas.js');
+  const prestamo = {
+    id: 'pr1',
+    nombre: 'Vehículo',
+    montoInicial: 24000000,
+    plazoMeses: 48,
+    tasaMV: 1.2,
+    cuotasPagadas: 10,
+    diaPago: 15,
+  };
+  const datos = {
+    accounts: [{ id: 'a', name: 'Banco', startBalance: 5000000 }],
+    transactions: [],
+    tarjetas: [],
+    deudas: [],
+    prestamos: [prestamo],
+    pockets: [],
+    goals: [],
+    investments: [],
+    comprasDiferidas: [],
+    gastosFijos: [],
+  };
+  const e = tablaAmortizacionPrestamo(prestamo);
+  const lista = deudasDelUsuario(datos);
+  assert.equal(lista.length, 1);
+  assert.equal(lista[0].saldo, e.saldoActual);
+  assert.equal(patrimonio(datos, { corte: '2026-12-10' }).pasivos, e.saldoActual, 'el préstamo es pasivo');
+  const cuotas = eventosProyeccion(datos, '2026-12-10', '2027-01-31').filter((ev) => ev.tipo === 'deuda');
+  assert.deepEqual(
+    cuotas.map((c) => [c.fecha, c.monto]),
+    [
+      ['2026-12-15', e.cuotaMensual],
+      ['2027-01-15', e.cuotaMensual],
+    ],
+  );
+  // Marcar la cuota del mes la saca del flujo de caja de este mes.
+  prestamo.ultimaCuotaMes = '2026-12';
+  assert.equal(eventosProyeccion(datos, '2026-12-10', '2027-01-31').filter((ev) => ev.tipo === 'deuda').length, 1);
+});

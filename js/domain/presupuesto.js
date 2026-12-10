@@ -2,14 +2,8 @@
 
 import { aEntero, sumar, mediana as medianaBase } from './money.js';
 import { sumarMeses, ultimoDiaMes } from './fechas.js';
-import {
-  cuenta,
-  estadisticasMes,
-  saldoCuenta,
-  saldoDeuda,
-  TIPOS_GASTO,
-  movimientosHasta,
-} from './movimientos.js';
+import { cuenta, estadisticasMes, saldoCuenta, TIPOS_GASTO, movimientosHasta } from './movimientos.js';
+import { deudasDelUsuario } from './deudas.js';
 import { saldoTarjeta } from './tarjetas.js';
 import { normalizarComercio } from './categorias.js';
 
@@ -121,7 +115,8 @@ export function patrimonio(datos, { corte } = {}) {
   const tarjetas = sumar(
     (datos.tarjetas || []).filter((t) => t.estado !== 'cerrada').map((t) => Math.max(0, saldoTarjeta(t, tx))),
   );
-  const otrasDeudas = sumar((datos.deudas || []).map((d) => saldoDeuda(d, tx)));
+  // Otras deudas y préstamos de Amortización: la misma lista del simulador y la carga de deuda.
+  const otrasDeudas = sumar(deudasDelUsuario(datos).map((d) => d.saldo));
   const activos = cuentas + bolsillos + metas + inversiones;
   const pasivos = tarjetas + otrasDeudas;
   return {

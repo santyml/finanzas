@@ -17,13 +17,13 @@
 
 import { aEntero, sumar, formatear } from './money.js';
 import { sumarDias, sumarMeses, ultimoDiaMes, diaDelMes, diasEntre } from './fechas.js';
-import { cuenta, saldoDeuda, TIPOS_GASTO, efectoEnCuenta } from './movimientos.js';
+import { cuenta, TIPOS_GASTO, efectoEnCuenta } from './movimientos.js';
 import { detectarRecurrentes } from './presupuesto.js';
 import { normalizarComercio } from './categorias.js';
 import { diaEfectivoDelMes, estadoFijoEnMes, cobrosDelFijo } from './fijos.js';
 import { liquidez } from './salud.js';
 import { pagosEsperadosTarjeta } from './tarjetas.js';
-import { vencimientoCdt } from './deudas.js';
+import { vencimientoCdt, deudasDelUsuario } from './deudas.js';
 
 const MESES_LARGOS = [
   'enero',
@@ -338,21 +338,17 @@ export function eventosProyeccion(datos, hoy, fin) {
     }
   }
 
-  // Otras deudas: cuota mensual mientras quede saldo.
-  for (const d of datos.deudas || []) {
-    const cuota = aEntero(d.pagoMinimo);
-    let pendiente = saldoDeuda(d, tx);
+  // Otras deudas y préstamos: cuota mensual mientras quede saldo (o cuotas, en un préstamo).
+  for (const d of deudasDelUsuario(datos)) {
+    const cuota = d.cuota;
+    let pendiente = d.saldo;
+    let restantes = d.cuotasRestantes ?? Infinity;
     if (!(cuota > 0)) continue;
     for (const mes of meses) {
-      if (pendiente <= 0) break;
-      const abonado =
-        mes === mesActual &&
-        tx.some(
-          (t) =>
-            t.type === 'pago_deuda' && t.deudaId === d.id && cuenta(t) && String(t.date).slice(0, 7) === mes,
-        );
-      if (abonado) continue;
-      const pago = Math.min(cuota, pendiente);
+      if (pendiente <= 0 || restantes <= 0) break;
+      if (mes === mesActual && d.pagadaEn(mes)) continue;
+      restantes--;
+      const pago = d.origen === 'prestamo' ? cuota : Math.min(cuota, pendiente);
       agregar({
         fecha: diaDelMes(mes, Number(d.diaPago) || 31),
         tipo: 'deuda',

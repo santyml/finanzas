@@ -3,6 +3,7 @@
 import { aEntero, sumar } from './money.js';
 import { sumarMeses, diaDelMes, diasEntre } from './fechas.js';
 import { tasaMensual, amortizacion } from './tarjetas.js';
+import { cuenta, saldoDeuda } from './movimientos.js';
 
 const MAX_MESES = 600;
 
@@ -296,4 +297,45 @@ export function vencimientoCdt(inv) {
   const fecha = diaDelMes(sumarMeses(inicio.slice(0, 7), plazo), Number(inicio.slice(8, 10)));
   const cdt = proyeccionCdt({ monto: inv.amount, tasaEA: inv.rate, dias: diasEntre(inicio, fecha) });
   return { fecha, ...cdt };
+}
+
+/**
+ * Todas las deudas que no son tarjeta, en un solo formato: las de "Otras deudas" (bajan con abonos
+ * registrados) y los préstamos de Amortización (bajan con "+1 cuota"). Es la única lista que usan
+ * patrimonio, carga de deuda, simulador, flujo de caja, Próximos pagos y compromisos por mes.
+ * @returns {Array<{id:string, nombre:string, origen:'deuda'|'prestamo', saldo:number, cuota:number,
+ *   tasaEA:number, diaPago:number|null, cuotasRestantes:number|null, pagadaEn:(mes:string)=>boolean}>}
+ */
+export function deudasDelUsuario(datos) {
+  const tx = datos.transactions || [];
+  const otras = (datos.deudas || []).map((d) => ({
+    id: d.id,
+    nombre: d.nombre,
+    origen: 'deuda',
+    saldo: saldoDeuda(d, tx),
+    cuota: aEntero(d.pagoMinimo),
+    tasaEA: Number(d.tasaEA) || 0,
+    diaPago: Number(d.diaPago) || null,
+    cuotasRestantes: null,
+    pagadaEn: (mes) =>
+      tx.some(
+        (t) =>
+          t.type === 'pago_deuda' && t.deudaId === d.id && cuenta(t) && String(t.date).slice(0, 7) === mes,
+      ),
+  }));
+  const prestamos = (datos.prestamos || []).map((p) => {
+    const e = tablaAmortizacionPrestamo(p);
+    return {
+      id: p.id,
+      nombre: p.nombre,
+      origen: 'prestamo',
+      saldo: e.saldoActual,
+      cuota: e.cuotasRestantes > 0 ? e.cuotaMensual : 0,
+      tasaEA: Number(tasaMvAEa(Number(p.tasaMV) || 0).toFixed(2)),
+      diaPago: Number(p.diaPago) || null,
+      cuotasRestantes: e.cuotasRestantes,
+      pagadaEn: (mes) => p.ultimaCuotaMes === mes,
+    };
+  });
+  return [...otras, ...prestamos];
 }
