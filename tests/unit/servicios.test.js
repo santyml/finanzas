@@ -1418,3 +1418,11 @@ test('deduplicación: misma referencia con otro monto no se funde; un cargo del 
   const correo = { type: 'expense', amount: 80000, date: '2026-12-03', comercio: 'TIENDA', accountId: 'a' };
   assert.equal(buscarDuplicado(correo, 'gmail', [descartado])?.id, 'x');
 });
+
+test('importar: un lote con extracto de tarjeta y de cuenta se pide por separado', async () => {
+  const { mezclaTarjetaYCuenta } = await import('../../js/ui/ingesta.js');
+  assert.equal(mezclaTarjetaYCuenta([{ banco: { tarjeta: true } }, { banco: { tarjeta: false } }]), true);
+  assert.equal(mezclaTarjetaYCuenta([{ banco: { tarjeta: true } }, { banco: null }]), true);
+  assert.equal(mezclaTarjetaYCuenta([{ banco: { tarjeta: true } }, { banco: { tarjeta: true } }]), false);
+  assert.equal(mezclaTarjetaYCuenta([{ banco: null }]), false);
+});

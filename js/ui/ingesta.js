@@ -1034,6 +1034,19 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
         zonaPreview.append(h('p', { class: 'nota', role: 'alert' }, err.message));
         return;
       }
+      // Un extracto de tarjeta y uno de cuenta no comparten destino ni signo: juntos, uno de los dos
+      // quedaría cargado al producto equivocado.
+      if (mezclaTarjetaYCuenta(analisisActual.archivos)) {
+        analisisActual = null;
+        zonaPreview.append(
+          h(
+            'p',
+            { class: 'nota', role: 'alert' },
+            'Elegiste extractos de tarjeta y de cuenta a la vez. Impórtalos por separado, cada uno con su destino.',
+          ),
+        );
+        return;
+      }
       const bancoTarjeta = analisisActual.archivos.find((a) => a.banco?.tarjeta)?.banco ?? null;
       if (bancoTarjeta && !tarjetaId && !destinoSugerido && !destinoTocado) {
         destinoSugerido = true;
@@ -1368,4 +1381,10 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
   }
 
   return { render, renderAjustes, iniciar, contarPendientes, abrirSubtab };
+}
+
+/** ¿Hay en el lote extractos de tarjeta junto con extractos de cuenta (o sin banco reconocido)? */
+export function mezclaTarjetaYCuenta(archivos) {
+  const tarjeta = archivos.filter((a) => a.banco?.tarjeta).length;
+  return tarjeta > 0 && tarjeta < archivos.length;
 }
