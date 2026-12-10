@@ -413,8 +413,7 @@ export function crearAnalisisUI(ctx) {
         )
       : null;
 
-    montar(contenedor, controles, resumen, listaEtiquetas, listaEtiquetasLibres, detalleEtiqueta);
-    montar(contenedor, tarjetaAlertas(datos), controles, resumen, listaEtiquetas, detalleEtiqueta);
+    montar(contenedor, tarjetaAlertas(datos), controles, resumen, listaEtiquetas, listaEtiquetasLibres, detalleEtiqueta);
   }
 
   return { render };

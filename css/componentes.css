@@ -2889,6 +2889,7 @@ body.bloqueado > :not(#overlayPin) {
   .sum-card:hover {
     background-color: var(--surface-3);
   }
+}
 /* Patrimonio en el tiempo y plan de metas (Inicio). */
 .grafico-neto {
   display: block;
@@ -2945,6 +2946,7 @@ body.bloqueado > :not(#overlayPin) {
 }
 .tabla-neto td.monto {
   white-space: nowrap;
+}
 /* ---------- Búsqueda global (paleta de comandos) ---------- */
 .barra-superior .busqueda-lupa {
   margin-left: auto;
@@ -3082,6 +3084,7 @@ body.bloqueado > :not(#overlayPin) {
 }
 .busqueda-op-monto.neutral {
   color: var(--muted);
+}
 /* Ritmo del presupuesto y sugerencias. */
 .presupuesto-ritmo.encima {
   color: var(--warn);
@@ -3192,6 +3195,7 @@ body.bloqueado > :not(#overlayPin) {
   .resumen-tabla tr {
     break-inside: avoid;
   }
+}
 /* Alertas locales (pestaña Análisis) */
 .alertas-lista {
   list-style: none;

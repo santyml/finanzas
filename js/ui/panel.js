@@ -308,8 +308,7 @@ export function crearPanelUI(ctx, ingesta) {
         : null,
       flujo,
     );
-    contenedor.hidden = !sinMovimientos && !tarjetaHoy && !compromisos.length;
-    contenedor.hidden = !tarjetaHoy && !compromisos.length && !flujo;
+    contenedor.hidden = !sinMovimientos && !tarjetaHoy && !compromisos.length && !flujo;
   }
 
   function renderPanel() {
