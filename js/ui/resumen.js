@@ -1,7 +1,7 @@
 /** "Resumen del mes" imprimible: vista limpia que se guarda como PDF con el diálogo de impresión. */
 
-import { h, monto } from './dom.js';
-import { formatear } from '../domain/money.js';
+import { h, monto, atraparTab } from './dom.js';
+import { formatear, formatearConSigno } from '../domain/money.js';
 import { resumenMes } from '../services/reportes.js';
 
 const MESES = [
@@ -30,8 +30,6 @@ function textoCambio(c) {
   if (c.porcentaje == null) return c.absoluto ? 'nuevo' : '—';
   return `${c.porcentaje > 0 ? '+' : ''}${c.porcentaje} %`;
 }
-
-const signo = (v) => `${v > 0 ? '+' : ''}${formatear(v)}`;
 
 function cifra(titulo, valor, c, anterior) {
   return h(
@@ -104,7 +102,7 @@ export function vistaResumen(r) {
                       'li',
                       {},
                       `${c.categoria}: `,
-                      h('span', { class: 'monto' }, signo(c.cambio.absoluto)),
+                      h('span', { class: 'monto' }, formatearConSigno(c.cambio.absoluto)),
                       ` (${textoCambio(c.cambio)})`,
                     ),
                   ),
@@ -118,16 +116,27 @@ export function vistaResumen(r) {
 
 /**
  * Abre el resumen a pantalla completa con botones para imprimir (o guardar como PDF) y cerrar.
- * Al imprimir, el CSS de `@media print` oculta todo lo demás de la página.
+ * Es un diálogo modal: el foco queda atrapado dentro, Escape lo cierra sin afectar lo de debajo y
+ * el foco vuelve al botón que lo abrió. Al imprimir, `@media print` oculta todo lo demás.
  */
 export function abrirResumenMes(datos, mes) {
   document.getElementById('resumenImprimible')?.remove();
+  const previo = document.activeElement;
   const cerrar = () => {
     capa.remove();
-    document.removeEventListener('keydown', alTeclear);
+    document.removeEventListener('keydown', alTeclear, true);
+    if (!document.querySelector('.modal-overlay.show, #menuDrawer:not([hidden])'))
+      document.body.classList.remove('con-modal');
+    if (previo?.isConnected) previo.focus();
   };
   const alTeclear = (e) => {
-    if (e.key === 'Escape') cerrar();
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      cerrar();
+      return;
+    }
+    atraparTab(e, capa);
   };
   const capa = h(
     'div',
@@ -150,7 +159,9 @@ export function abrirResumenMes(datos, mes) {
     ),
     vistaResumen(resumenMes(datos, mes)),
   );
-  document.addEventListener('keydown', alTeclear);
+  // En captura: el Escape se atiende aquí antes que en la búsqueda global o el menú.
+  document.addEventListener('keydown', alTeclear, true);
+  document.body.classList.add('con-modal');
   document.body.append(capa);
   capa.querySelector('button')?.focus();
   return capa;

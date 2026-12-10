@@ -1,6 +1,6 @@
 /** Simulador de escalera (laddering) de CDT en la sección de Ahorro. Sin innerHTML: respeta la CSP. */
 
-import { h, montar, monto, campo, entradaMonto, encabezado } from './dom.js';
+import { h, montar, monto, campo, entradaMonto } from './dom.js';
 import { aEntero, formatear } from '../domain/money.js';
 import { diaBogota, fechaCorta } from '../domain/fechas.js';
 import { simularLaddering, interpretarEscalones } from '../domain/laddering.js';
@@ -150,7 +150,6 @@ export function crearLadderingUI() {
           h(
             'div',
             { class: 'formulario margen-arriba-chico' },
-            encabezado('Escalera de CDT', 'simulador'),
             h(
               'div',
               { class: 'fila-campos' },

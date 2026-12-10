@@ -238,7 +238,7 @@ export function crearAmortizacionUI(ctx) {
                 }),
               },
               icono('eliminar'),
-              'Borrar',
+              'Eliminar',
             ),
           ),
         ),

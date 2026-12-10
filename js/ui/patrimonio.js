@@ -1,7 +1,7 @@
-/** Inicio: patrimonio neto mes a mes (gráfico SVG propio) y plan de las metas de ahorro. */
+/** Inicio: patrimonio neto mes a mes (gráfico SVG propio) y estado de las metas de ahorro. */
 
 import { h, s, monto, encabezado } from './dom.js';
-import { formatear } from '../domain/money.js';
+import { formatear, formatearConSigno } from '../domain/money.js';
 import { plural } from '../domain/fechas.js';
 import { resumenSerie, etiquetaMes, textoPlan } from '../domain/patrimonio.js';
 
@@ -16,7 +16,7 @@ function compacto(v) {
   return `${signo}${abs}`;
 }
 
-const firmado = (v) => `${v >= 0 ? '+' : '−'}${formatear(Math.abs(v))}`;
+const firmado = formatearConSigno;
 
 /** Gráfico de línea con eje Y (mín., máx. y cero si cae en el rango) y meses en el eje X. */
 function grafico(serie) {
@@ -87,65 +87,83 @@ function grafico(serie) {
   );
 }
 
-/** Tarjeta "Patrimonio en el tiempo": gráfico, resumen y tabla con la variación mes a mes. */
-export function seccionEvolucion(serie) {
+/**
+ * Evolución del patrimonio para ir dentro de la tarjeta de Patrimonio: subtítulo, gráfico,
+ * resumen y tabla mes a mes. null si aún no hay dos meses que comparar.
+ */
+export function bloqueEvolucion(serie) {
   if (serie.length < 2) return null;
   const r = resumenSerie(serie);
   const claseCambio = (v) => (v > 0 ? 'sube' : v < 0 ? 'baja' : '');
   return [
-    encabezado('Patrimonio en el tiempo', plural(serie.length, 'mes', 'meses')),
+    h('h3', { class: 'subtitulo' }, `Evolución · ${plural(serie.length, 'mes', 'meses')}`),
+    grafico(serie),
     h(
-      'div',
-      { class: 'card' },
-      grafico(serie),
+      'p',
+      { class: `patrimonio-cambio ${claseCambio(r.cambioTotal)}` },
+      `${firmado(r.cambioTotal)} desde ${etiquetaMes(serie[0].mes)} (${firmado(r.promedioMensual)} al mes en promedio).`,
+    ),
+    h(
+      'p',
+      { class: 'nota' },
+      `Mejor mes: ${etiquetaMes(r.mejor.mes)} (${firmado(r.mejor.variacion)}). Peor: ${etiquetaMes(r.peor.mes)} (${firmado(r.peor.variacion)}). Reconstruido desde tu historial; el mes actual va a la fecha.`,
+    ),
+    h(
+      'details',
+      { class: 'detalle' },
+      h('summary', {}, 'Ver mes a mes'),
       h(
-        'p',
-        { class: `patrimonio-cambio ${claseCambio(r.cambioTotal)}` },
-        `${firmado(r.cambioTotal)} desde ${etiquetaMes(serie[0].mes)} (${firmado(r.promedioMensual)} al mes en promedio).`,
-      ),
-      h(
-        'p',
-        { class: 'nota' },
-        `Mejor mes: ${etiquetaMes(r.mejor.mes)} (${firmado(r.mejor.variacion)}). Peor: ${etiquetaMes(r.peor.mes)} (${firmado(r.peor.variacion)}). Reconstruido desde tu historial; el mes actual va a la fecha.`,
-      ),
-      h(
-        'details',
-        { class: 'detalle' },
-        h('summary', {}, 'Ver mes a mes'),
+        'div',
+        { class: 'tabla-neto-caja' },
         h(
-          'div',
-          { class: 'tabla-neto-caja' },
+          'table',
+          { class: 'tabla tabla-neto' },
+          h('thead', {}, h('tr', {}, h('th', {}, 'Mes'), h('th', {}, 'Neto'), h('th', {}, 'Variación'))),
           h(
-            'table',
-            { class: 'tabla tabla-neto' },
-            h('thead', {}, h('tr', {}, h('th', {}, 'Mes'), h('th', {}, 'Neto'), h('th', {}, 'Variación'))),
-            h(
-              'tbody',
-              {},
-              [...serie]
-                .reverse()
-                .map((p) =>
+            'tbody',
+            {},
+            [...serie]
+              .reverse()
+              .map((p) =>
+                h(
+                  'tr',
+                  {},
+                  h('td', {}, etiquetaMes(p.mes)),
+                  h('td', {}, monto(p.neto)),
                   h(
-                    'tr',
-                    {},
-                    h('td', {}, etiquetaMes(p.mes)),
-                    h('td', {}, monto(p.neto)),
-                    h(
-                      'td',
-                      { class: `monto ${claseCambio(p.variacion)}` },
-                      p.variacion == null
-                        ? '—'
-                        : `${firmado(p.variacion)}${p.variacionPct == null ? '' : ` (${p.variacionPct.toString().replace('.', ',')} %)`}`,
-                    ),
+                    'td',
+                    { class: `monto ${claseCambio(p.variacion)}` },
+                    p.variacion == null
+                      ? '—'
+                      : `${firmado(p.variacion)}${p.variacionPct == null ? '' : ` (${p.variacionPct.toString().replace('.', ',')} %)`}`,
                   ),
                 ),
-            ),
+              ),
           ),
         ),
       ),
     ),
   ];
 }
+
+/**
+ * Estado de las metas en pocas palabras: "2 metas atrasadas", "3 metas al día · 1 sin fecha" o
+ * "2 metas sin fecha". Nunca dice "al día" de una meta que no tiene fecha para medirla.
+ * @returns {{texto:string, nivel:'ok'|'mal'|'sin_datos'}|null}
+ */
+export function resumenMetas(planes) {
+  if (!planes.length) return null;
+  const cuantas = (estado) => planes.filter((p) => p.estado === estado).length;
+  const atrasadas = cuantas('atrasada');
+  const sinFecha = cuantas('sin_fecha');
+  const alDia = planes.length - atrasadas - sinFecha;
+  const extra = sinFecha && (atrasadas || alDia) ? ` · ${sinFecha} sin fecha` : '';
+  if (atrasadas)
+    return { texto: `${plural(atrasadas, 'meta atrasada', 'metas atrasadas')}${extra}`, nivel: 'mal' };
+  if (alDia) return { texto: `${plural(alDia, 'meta al día', 'metas al día')}${extra}`, nivel: 'ok' };
+  return { texto: plural(sinFecha, 'meta sin fecha', 'metas sin fecha'), nivel: 'sin_datos' };
+}
+
 
 /** Rótulo y clase de cada estado del plan (compartido con la pantalla de Ahorro). */
 export const ESTADO_PLAN = {
@@ -157,10 +175,10 @@ export const ESTADO_PLAN = {
 
 /** Tarjeta "Plan de metas": aporte necesario, fecha estimada y estado de cada meta. */
 export function seccionPlanMetas(planes) {
-  if (!planes.length) return null;
-  const atrasadas = planes.filter((p) => p.estado === 'atrasada').length;
+  const resumen = resumenMetas(planes);
+  if (!resumen) return null;
   return [
-    encabezado('Plan de metas', atrasadas ? `${atrasadas} atrasada${atrasadas > 1 ? 's' : ''}` : 'al día'),
+    encabezado('Plan de metas', resumen.texto),
     h(
       'div',
       { class: 'card' },
@@ -183,6 +201,7 @@ export function seccionPlanMetas(planes) {
               'aria-valuemin': '0',
               'aria-valuemax': '100',
               'aria-valuenow': String(p.porcentaje),
+              'aria-label': `Avance de ${p.nombre || 'la meta'}: ${p.porcentaje} %`,
             },
             h('span', { style: { width: `${p.porcentaje}%` } }),
           ),

@@ -11,6 +11,8 @@
 
 import { interpretarMonto } from './money.js';
 import { diaBogota, sumarDias, ultimoDiaMes } from './fechas.js';
+import { etiquetasDe } from './etiquetas.js';
+import { cuenta } from './movimientos.js';
 
 /** Minúsculas, sin tildes y con espacios simples. La ñ se conserva como n (como el resto de la app). */
 export function normalizar(texto) {
@@ -69,9 +71,7 @@ export function interpretarMontoBusqueda(texto) {
   const crudo = normalizar(texto);
   // Un año suelto ("2025") no es monto salvo que lleve "$".
   if (ANIO_RE.test(crudo)) return null;
-  const t = crudo
-    .replace(/^\$\s*/, '')
-    .replace(/^cop\s*/, '');
+  const t = crudo.replace(/^\$\s*/, '').replace(/^cop\s*/, '');
   const conSufijo = t.match(/^(\d+(?:[.,]\d+)*)\s*(k|mil|mm|m|millon|millones|palos?)$/);
   if (conSufijo) return numeroConSufijo(conSufijo[1], conSufijo[2]);
   if (!/^\d{1,3}(?:[.,]\d{3})+$|^\d+$/.test(t)) return null;
@@ -171,7 +171,10 @@ const ES_GASTO = new Set(['expense', 'interes', 'cuota_manejo']);
 // La otra mitad de un abono/retiro duplicaría el resultado; el historial tampoco la muestra.
 const OCULTOS = new Set(['transfer_out', 'withdraw_in']);
 
-/** Texto en el que se busca un movimiento: comercio, concepto, categoría, cuenta, tarjeta y tipo. */
+/**
+ * Texto en el que se busca un movimiento: comercio, concepto, categoría, etiquetas, cuenta, tarjeta
+ * y tipo.
+ */
 export function textoMovimiento(t, datos = {}) {
   const cuenta = (id) => (datos.accounts ?? []).find((a) => a.id === id)?.name;
   const tarjeta = t.tarjetaId ? (datos.tarjetas ?? []).find((x) => x.id === t.tarjetaId)?.alias : null;
@@ -182,6 +185,7 @@ export function textoMovimiento(t, datos = {}) {
       t.note,
       t.descripcion,
       t.category,
+      ...etiquetasDe(t),
       t.method,
       cuenta(t.accountId),
       cuenta(t.cuentaDestinoId),
@@ -194,9 +198,12 @@ export function textoMovimiento(t, datos = {}) {
   );
 }
 
-/** ¿El movimiento cumple la consulta? Todos los términos deben aparecer (búsqueda "y"). */
+/**
+ * ¿El movimiento cumple la consulta? Todos los términos deben aparecer (búsqueda "y"). Los
+ * descartados no aparecen: para la app no existen.
+ */
 export function coincideMovimiento(t, consulta, datos = {}) {
-  if (consulta.vacia || OCULTOS.has(t.type)) return false;
+  if (consulta.vacia || OCULTOS.has(t.type) || t.estado === 'descartado') return false;
   if (consulta.rango && !(t.date >= consulta.rango.desde && t.date <= consulta.rango.hasta)) return false;
   const monto = Number(t.amount) || 0;
   if (consulta.monto && (monto < consulta.monto.min || monto > consulta.monto.max)) return false;
@@ -207,6 +214,7 @@ export function coincideMovimiento(t, consulta, datos = {}) {
 
 /**
  * Busca movimientos: los más recientes primero, con el total encontrado (no solo los mostrados).
+ * Los totales de ingresos y gastos suman solo lo que cuenta (un pendiente aparece, pero no suma).
  * @returns {{items:object[], total:number, ingresos:number, gastos:number}}
  */
 export function buscarMovimientos(datos, consulta, { limite = 30 } = {}) {
@@ -216,6 +224,7 @@ export function buscarMovimientos(datos, consulta, { limite = 30 } = {}) {
   let ingresos = 0;
   let gastos = 0;
   for (const t of encontrados) {
+    if (!cuenta(t)) continue;
     if (t.type === 'income') ingresos += Number(t.amount) || 0;
     else if (ES_GASTO.has(t.type)) gastos += Number(t.amount) || 0;
   }

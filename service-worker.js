@@ -72,6 +72,7 @@ const APP_SHELL = [
   './js/ui/reglas.js',
   './js/ui/tarjetas.js',
   './js/ui/combobox.js',
+  './js/ui/cobertura.js',
 ];
 
 self.addEventListener('install', (event) => {

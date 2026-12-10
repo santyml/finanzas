@@ -1,6 +1,7 @@
 /** Gestión visual de reglas aprendidas: comercio → categoría y reglas de parser ("Enseñar a la app"). */
 
 import { h, campo, selector } from './dom.js';
+import { icono } from './iconos.js';
 import { CATEGORIAS_GASTO, CATEGORIAS_INGRESO } from '../domain/categorias.js';
 import { plural } from '../domain/fechas.js';
 import {
@@ -14,13 +15,18 @@ import {
 import { TIPOS_PARSER } from './ingesta.js';
 
 /**
- * Tarjeta con buscador y listas editables. Se redibuja sola al editar o borrar.
+ * Tarjeta con buscador y listas editables. Se crea una sola vez: `actualizar()` redibuja las listas
+ * con los datos vigentes sin perder la búsqueda, si está abierta ni lo que se lleva editado.
  * @param {{datos:()=>object, guardar:()=>Promise, preguntar:(t:string)=>Promise<boolean>, toast:(t:string)=>void}} ctx
  * @param {(fn:Function)=>Function} accion envoltura que muestra errores como aviso
+ * @returns {{elemento:HTMLElement, actualizar:()=>void}}
  */
-export function seccionReglas(ctx, accion) {
+export function crearSeccionReglas(ctx, accion) {
   let busqueda = '';
+  // Cambios sin guardar en las filas de comercio, por comercio original.
+  const editados = new Map();
   const contenido = h('div', { class: 'margen-arriba-chico' });
+  const resumen = h('summary', {});
   const buscador = h('input', {
     type: 'search',
     placeholder: 'Buscar comercio, categoría o patrón',
@@ -36,45 +42,87 @@ export function seccionReglas(ctx, accion) {
     return lista.map((c) => [c, c]);
   };
 
-  function filaComercio(regla) {
-    const nombre = h('input', { type: 'text', value: regla.comercioNormalizado, 'aria-label': 'Comercio' });
-    const categoria = selector(categoriasPara(regla.categoria), regla.categoria, {
-      'aria-label': 'Categoría',
+  /**
+   * Tras redibujar, el foco vuelve a la fila `i` de la lista (o a la que ocupa su lugar si se
+   * eliminó): a `selector` dentro de ella, y al buscador si la lista quedó vacía.
+   */
+  const enfocarFila = (lista, i, selector = 'input, select') => {
+    const filas = contenido.querySelectorAll(`[data-lista="${lista}"] > li`);
+    const fila = filas[Math.min(i, filas.length - 1)];
+    (fila?.querySelector(selector) ?? buscador).focus();
+  };
+
+  function filaComercio(regla, i) {
+    const clave = regla.comercioNormalizado;
+    const borrador = editados.get(clave) ?? {};
+    const recordar = () => editados.set(clave, { comercio: nombre.value, categoria: categoria.value });
+    const nombre = h('input', {
+      type: 'text',
+      value: borrador.comercio ?? clave,
+      'aria-label': `Comercio de la regla ${clave}`,
+      oninput: recordar,
+    });
+    const categoria = selector(categoriasPara(regla.categoria), borrador.categoria ?? regla.categoria, {
+      'aria-label': `Categoría de la regla ${clave}`,
+      onchange: recordar,
     });
     const guardarCambio = accion(async () => {
       const datos = ctx.datos();
-      datos.reglas = editarRegla(datos.reglas, regla.comercioNormalizado, {
+      datos.reglas = editarRegla(datos.reglas, clave, {
         comercio: nombre.value,
         categoria: categoria.value,
       });
       await ctx.guardar();
+      editados.delete(clave);
       ctx.toast('Regla actualizada');
       pintar();
+      enfocarFila('comercios', i, 'button');
     });
     const borrar = accion(async () => {
-      if (!(await ctx.preguntar(`¿Borrar la regla de ${regla.comercioNormalizado}?`))) return;
+      if (!(await ctx.preguntar(`¿Eliminar la regla de ${clave}?`))) return;
       const datos = ctx.datos();
-      datos.reglas = borrarRegla(datos.reglas, regla.comercioNormalizado);
+      datos.reglas = borrarRegla(datos.reglas, clave);
       await ctx.guardar();
-      ctx.toast('Regla borrada');
+      editados.delete(clave);
+      ctx.toast('Regla eliminada');
       pintar();
+      enfocarFila('comercios', i);
     });
     return h(
       'li',
       { class: 'formulario separador-bloque' },
       nombre,
       categoria,
-      h('button', { type: 'button', class: 'btn-ghost', onclick: guardarCambio }, 'Guardar'),
-      h('button', { type: 'button', class: 'btn-ghost peligro', onclick: borrar }, 'Borrar'),
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'btn-ghost',
+          'aria-label': `Guardar regla de ${clave}`,
+          onclick: guardarCambio,
+        },
+        'Guardar',
+      ),
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'btn-ghost peligro',
+          'aria-label': `Eliminar regla de ${clave}`,
+          onclick: borrar,
+        },
+        icono('eliminar'),
+        'Eliminar',
+      ),
     );
   }
 
-  function filaParser(regla) {
+  function filaParser(regla, i) {
     const opciones = TIPOS_PARSER.some(([v]) => v === regla.tipo)
       ? TIPOS_PARSER
       : [...TIPOS_PARSER, [regla.tipo, regla.tipo]];
     const tipo = selector(opciones, regla.tipo, {
-      'aria-label': 'Tipo de movimiento',
+      'aria-label': `Tipo de movimiento para el patrón ${regla.regex}`,
       onchange: accion(async (e) => {
         const datos = ctx.datos();
         datos.reglasParser = editarTipoReglaParser(datos.reglasParser, regla.id, e.target.value);
@@ -83,30 +131,43 @@ export function seccionReglas(ctx, accion) {
       }),
     });
     const borrar = accion(async () => {
-      if (!(await ctx.preguntar('¿Borrar esta regla de lectura de mensajes?'))) return;
+      if (!(await ctx.preguntar('¿Eliminar esta regla de lectura de mensajes?'))) return;
       const datos = ctx.datos();
       datos.reglasParser = borrarReglaParser(datos.reglasParser, regla.id);
       await ctx.guardar();
-      ctx.toast('Regla borrada');
+      ctx.toast('Regla eliminada');
       pintar();
+      enfocarFila('parser', i);
     });
     return h(
       'li',
       { class: 'formulario separador-bloque' },
       h('code', {}, regla.regex),
       tipo,
-      h('button', { type: 'button', class: 'btn-ghost peligro', onclick: borrar }, 'Borrar'),
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'btn-ghost peligro',
+          'aria-label': `Eliminar regla del patrón ${regla.regex}`,
+          onclick: borrar,
+        },
+        icono('eliminar'),
+        'Eliminar',
+      ),
     );
   }
 
   function pintar() {
     const datos = ctx.datos();
+    const total = (datos.reglas?.length ?? 0) + (datos.reglasParser?.length ?? 0);
+    resumen.textContent = `Reglas aprendidas · ${plural(total, 'regla', 'reglas')}`;
     const comercios = filtrarReglas(datos.reglas ?? [], busqueda);
     const parser = filtrarReglasParser(datos.reglasParser ?? [], busqueda);
     contenido.replaceChildren(
       h('h3', {}, `Comercio → categoría (${comercios.length})`),
       comercios.length
-        ? h('ul', { class: 'lista-reglas' }, comercios.map(filaComercio))
+        ? h('ul', { class: 'lista-reglas', 'data-lista': 'comercios' }, comercios.map(filaComercio))
         : h(
             'p',
             { class: 'nota' },
@@ -116,7 +177,7 @@ export function seccionReglas(ctx, accion) {
           ),
       h('h3', {}, `Lectura de mensajes (${parser.length})`),
       parser.length
-        ? h('ul', { class: 'lista-reglas' }, parser.map(filaParser))
+        ? h('ul', { class: 'lista-reglas', 'data-lista': 'parser' }, parser.map(filaParser))
         : h(
             'p',
             { class: 'nota' },
@@ -127,17 +188,22 @@ export function seccionReglas(ctx, accion) {
     );
   }
 
-  pintar();
-  const datos = ctx.datos();
-  const total = (datos.reglas?.length ?? 0) + (datos.reglasParser?.length ?? 0);
-  return h(
+  const elemento = h(
     'div',
     { class: 'card' },
     h(
       'details',
       { class: 'detalle' },
-      h('summary', {}, `Reglas aprendidas · ${plural(total, 'regla', 'reglas')}`),
+      resumen,
       h('div', { class: 'margen-arriba-chico' }, campo('Buscar', buscador), contenido),
     ),
   );
+  pintar();
+  return {
+    elemento,
+    /** Redibuja con los datos vigentes salvo que la persona esté escribiendo dentro. */
+    actualizar: () => {
+      if (!elemento.contains(document.activeElement)) pintar();
+    },
+  };
 }

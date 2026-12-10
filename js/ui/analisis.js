@@ -1,9 +1,10 @@
 /**
- * Pestaña Análisis: alertas locales, desglose mensual o anual por etiqueta, detalle de pagos y
- * reetiquetado en lote.
+ * Pestaña Análisis: alertas locales, desglose mensual o anual por categoría (y por etiqueta libre),
+ * detalle de pagos y unificación de categorías en lote.
  */
 
 import { h, montar, monto, campo, selector, vacio, irA, encabezado, seguro } from './dom.js';
+import { icono } from './iconos.js';
 import { CATEGORIAS_GASTO, CATEGORIAS_INGRESO } from '../domain/categorias.js';
 import { diaBogota } from '../domain/fechas.js';
 import { desglosePorEtiqueta } from '../domain/etiquetas.js';
@@ -18,6 +19,8 @@ export function crearAnalisisUI(ctx) {
   let clase = 'gastos';
   let etiquetaActiva = '';
   let editandoEtiqueta = '';
+  // Lo escrito en "Editar / unificar categoría" sobrevive a los redibujos: `{ para, texto }`.
+  let borradorNombre = null;
 
   const avisar = ctx.toast;
   const accion = (fn) => seguro(fn, avisar);
@@ -31,7 +34,7 @@ export function crearAnalisisUI(ctx) {
     return confirmados.filter((t) => (clase === 'ingresos' ? t.type === 'income' : esGasto(t)));
   }
 
-  function agruparPorEtiqueta(movimientos) {
+  function agruparPorCategoria(movimientos) {
     const grupos = new Map();
     for (const m of movimientos) {
       const cat = (m.category || '').trim() || 'Sin categoría';
@@ -55,13 +58,18 @@ export function crearAnalisisUI(ctx) {
   function tarjetaAlertas(datos) {
     const alertas = generarAlertas(datos, diaBogota());
     if (!alertas.length) return null;
-    const descartarAlerta = (id) =>
+    const descartarAlerta = (id, i) =>
       accion(async () => {
         datos.settings ??= {};
         datos.settings.alertasDescartadas = descartar(datos.settings.alertasDescartadas, id);
         await ctx.guardar();
         avisar('Alerta descartada. No volverá a aparecer.');
         render();
+        // El foco pasa a la alerta que ocupa su lugar o, si no quedan, al selector de mes.
+        const quedan = document.querySelectorAll('#vistaAnalisis .alerta-descartar');
+        (
+          quedan[Math.min(i, quedan.length - 1)] ?? document.querySelector('#vistaAnalisis .mes-compacto')
+        )?.focus();
       });
     return h(
       'div',
@@ -70,7 +78,7 @@ export function crearAnalisisUI(ctx) {
       h(
         'ul',
         { class: 'alertas-lista' },
-        alertas.map((a) =>
+        alertas.map((a, i) =>
           h(
             'li',
             { class: `alerta alerta-${a.severidad}` },
@@ -88,8 +96,9 @@ export function crearAnalisisUI(ctx) {
                 type: 'button',
                 class: 'btn-ghost alerta-descartar',
                 'aria-label': `Descartar alerta: ${a.titulo}`,
-                onclick: descartarAlerta(a.id),
+                onclick: descartarAlerta(a.id, i),
               },
+              icono('cerrar'),
               'Descartar',
             ),
           ),
@@ -108,7 +117,7 @@ export function crearAnalisisUI(ctx) {
     if (!contenedor) return;
     const datos = ctx.datos();
     const movimientos = filtrarMovimientos(datos);
-    const grupos = agruparPorEtiqueta(movimientos);
+    const grupos = agruparPorCategoria(movimientos);
     const total = grupos.reduce((s, g) => s + g.total, 0);
 
     if (etiquetaActiva && !grupos.some((g) => g.nombre === etiquetaActiva)) etiquetaActiva = '';
@@ -195,7 +204,7 @@ export function crearAnalisisUI(ctx) {
           todoElAnio
             ? `No hay ${clase} registrados todavía.`
             : `No hay ${clase} en ${mesSeleccionado}. Prueba con otro mes o toca "Todo el historial".`,
-          todoElAnio ? { texto: 'Importar un extracto', alHacer: irA('importar') } : null,
+          todoElAnio ? { texto: 'Importar extractos', alHacer: irA('importar') } : null,
         ),
       );
       return;
@@ -222,7 +231,7 @@ export function crearAnalisisUI(ctx) {
       h(
         'div',
         { class: 'summary-card' },
-        h('div', { class: 'label' }, 'Mayor etiqueta'),
+        h('div', { class: 'label' }, 'Mayor categoría'),
         h('div', { class: 'value analisis-pct' }, `${pctMayor}%`),
       ),
     );
@@ -230,7 +239,7 @@ export function crearAnalisisUI(ctx) {
     const listaEtiquetas = h(
       'div',
       { class: 'card' },
-      encabezado('Por etiqueta', `${grupos.length} ${grupos.length === 1 ? 'categoría' : 'categorías'}`),
+      encabezado('Por categoría', pl(grupos.length, 'categoría', 'categorías')),
       h(
         'div',
         { class: 'analisis-lista' },
@@ -270,13 +279,18 @@ export function crearAnalisisUI(ctx) {
       'button',
       {
         type: 'button',
+        id: 'analisisEditarBtn',
         class: 'btn-ghost',
+        'aria-expanded': String(editandoEtiqueta === grupoActivo.nombre),
         onclick: () => {
-          editandoEtiqueta = editandoEtiqueta === grupoActivo.nombre ? '' : grupoActivo.nombre;
+          const abrir = editandoEtiqueta !== grupoActivo.nombre;
+          editandoEtiqueta = abrir ? grupoActivo.nombre : '';
+          borradorNombre = null;
           render();
+          document.getElementById(abrir ? 'analisisNuevoNombre' : 'analisisEditarBtn')?.focus();
         },
       },
-      editandoEtiqueta === grupoActivo.nombre ? 'Cancelar edición' : 'Editar / unificar etiqueta',
+      editandoEtiqueta === grupoActivo.nombre ? 'Cancelar edición' : 'Editar / unificar categoría',
     );
 
     let panelEditar = null;
@@ -285,21 +299,28 @@ export function crearAnalisisUI(ctx) {
         [['', 'Elige una categoría estándar…'], ...categoriasBase.map((c) => [c, c])],
         categoriasBase.includes(grupoActivo.nombre) ? grupoActivo.nombre : '',
       );
+      const recordar = (texto) => (borradorNombre = { para: grupoActivo.nombre, texto });
       const nuevoNombre = h('input', {
         type: 'text',
-        value: grupoActivo.nombre,
+        id: 'analisisNuevoNombre',
+        value: borradorNombre?.para === grupoActivo.nombre ? borradorNombre.texto : grupoActivo.nombre,
         placeholder: 'Nombre correcto (ej. Pensión y ahorro)',
-        'aria-label': 'Nuevo nombre de la etiqueta',
+        'aria-label': `Nuevo nombre de la categoría ${grupoActivo.nombre}`,
+        oninput: (e) => recordar(e.target.value),
       });
       sugerida.onchange = () => {
-        if (sugerida.value) nuevoNombre.value = sugerida.value;
+        if (!sugerida.value) return;
+        nuevoNombre.value = sugerida.value;
+        recordar(sugerida.value);
       };
       const guardarEtiqueta = accion(async () => {
         const destino = nuevoNombre.value.trim();
-        if (!destino) throw new Error('Escribe el nombre correcto de la etiqueta');
+        if (!destino) throw new Error('Escribe el nombre correcto de la categoría');
         if (destino === grupoActivo.nombre) {
           editandoEtiqueta = '';
+          borradorNombre = null;
           render();
+          document.getElementById('analisisEditarBtn')?.focus();
           return;
         }
         const coinciden = datos.transactions.filter((t) => {
@@ -309,7 +330,7 @@ export function crearAnalisisUI(ctx) {
         });
         if (
           !(await ctx.preguntar(
-            `¿Cambiar la etiqueta «${grupoActivo.nombre}» por «${destino}» en todos los ${pl(coinciden.length, 'movimiento', 'movimientos')} del historial?`,
+            `¿Cambiar la categoría «${grupoActivo.nombre}» por «${destino}» en todos los ${pl(coinciden.length, 'movimiento', 'movimientos')} del historial?`,
           ))
         )
           return;
@@ -322,14 +343,16 @@ export function crearAnalisisUI(ctx) {
         await ctx.guardar();
         etiquetaActiva = destino;
         editandoEtiqueta = '';
+        borradorNombre = null;
         avisar(
           `${pl(coinciden.length, 'movimiento actualizado', 'movimientos actualizados')} a «${destino}».`,
         );
         ctx.renderAll();
+        document.getElementById('analisisEditarBtn')?.focus();
       });
       panelEditar = h(
         'div',
-        { class: 'formulario analisis-editar' },
+        { class: 'formulario analisis-editar', role: 'group', 'aria-label': 'Unificar categoría' },
         campo('Elegir categoría estándar', sugerida),
         campo('O escribir el nombre exacto', nuevoNombre),
         h(
@@ -383,7 +406,7 @@ export function crearAnalisisUI(ctx) {
       ? h(
           'div',
           { class: 'card' },
-          encabezado('Por etiquetas adicionales', pl(porEtiquetaLibre.length, 'etiqueta', 'etiquetas')),
+          encabezado('Por etiqueta', pl(porEtiquetaLibre.length, 'etiqueta', 'etiquetas')),
           h(
             'p',
             { class: 'nota' },
@@ -413,7 +436,15 @@ export function crearAnalisisUI(ctx) {
         )
       : null;
 
-    montar(contenedor, tarjetaAlertas(datos), controles, resumen, listaEtiquetas, listaEtiquetasLibres, detalleEtiqueta);
+    montar(
+      contenedor,
+      tarjetaAlertas(datos),
+      controles,
+      resumen,
+      listaEtiquetas,
+      listaEtiquetasLibres,
+      detalleEtiqueta,
+    );
   }
 
   return { render };

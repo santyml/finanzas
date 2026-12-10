@@ -49,7 +49,7 @@ const datos = () =>
 
 try {
   await p.goto(BASE);
-  await p.waitForSelector('#vistaPanel .patrimonio-neto');
+  await p.waitForSelector('#vistaPanel .patrimonio-neto', { state: 'attached' });
   await p.evaluate(() => navigator.serviceWorker.ready);
   const caches = await p.evaluate(() => caches.keys());
   ok(
@@ -176,7 +176,7 @@ try {
   await p.waitForFunction(() => navigator.serviceWorker.controller);
   await contexto.setOffline(true);
   await p.reload();
-  await p.waitForSelector('#vistaPanel .patrimonio-neto');
+  await p.waitForSelector('#vistaPanel .patrimonio-neto', { state: 'attached' });
   ok('Abre sin conexión', true);
   await contexto.setOffline(false);
 

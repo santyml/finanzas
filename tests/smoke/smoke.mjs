@@ -168,14 +168,14 @@ prueba('abre datos v4 sin pérdida y conserva un respaldo', async () => {
     }
   }, v4);
   await p.goto(BASE);
-  await p.waitForSelector('#vistaPanel .patrimonio-neto');
+  await p.waitForSelector('#vistaPanel .patrimonio-neto', { state: 'attached' });
   const d = await datos(p);
   assert.equal(d.schemaVersion, 4);
   assert.equal(d.transactions.length, 6);
   // Disponible hoy = cuentas y efectivo ($2.919.999) + bolsillos ($280.000), como el flujo de caja.
   const disponible = await p.textContent('#headerTotalBalance');
   assert.equal(disponible, '$3.199.999', 'saldo de cuentas, efectivo y bolsillos');
-  const saldoHoy = p.locator('.proyeccion .fila-simple b').first();
+  const saldoHoy = p.locator('.flujo-caja .fila-simple b').first();
   if (await saldoHoy.count()) assert.equal(await saldoHoy.textContent(), disponible, 'hero = saldo hoy del flujo');
   assert.ok(
     await p.evaluate(() => localStorage.getItem('finance-data.respaldo.v1')),
@@ -308,13 +308,13 @@ prueba('tarjeta: compra a cuotas y pago no cuentan doble', async () => {
 prueba('pegado manual y registro funcionan sin conexión, y el SW sirve la app', async () => {
   const { pagina: p, contexto } = await nuevaPagina({ serviceWorkers: 'allow' });
   await p.goto(BASE);
-  await p.waitForSelector('#vistaPanel .patrimonio-neto');
+  await p.waitForSelector('#vistaPanel .patrimonio-neto', { state: 'attached' });
   await p.evaluate(() => navigator.serviceWorker.ready);
   await p.reload();
   await p.waitForFunction(() => navigator.serviceWorker.controller);
   await contexto.setOffline(true);
   await p.reload();
-  await p.waitForSelector('#vistaPanel .patrimonio-neto');
+  await p.waitForSelector('#vistaPanel .patrimonio-neto', { state: 'attached' });
   await tab(p, 'Movs');
   await p.locator('.subtab', { hasText: 'Importar' }).click();
   await p
@@ -376,7 +376,7 @@ prueba('montos de millones en 320, 360 y 390 px: sin desbordes ni cifras recorta
       json,
     );
     await p.reload();
-    await p.waitForSelector('#vistaPanel .patrimonio-neto');
+    await p.waitForSelector('#vistaPanel .patrimonio-neto', { state: 'attached' });
     for (const t of ['Inicio', 'Movs', 'Tarjetas', 'Ahorro', 'Análisis', 'Más']) {
       await tab(p, t);
       await p.evaluate(() => document.querySelectorAll('details').forEach((d) => (d.open = true)));
@@ -423,7 +423,7 @@ prueba(
         };
       }, instante);
       await p.goto(BASE);
-      await p.waitForSelector('#vistaPanel .patrimonio-neto');
+      await p.waitForSelector('#vistaPanel .patrimonio-neto', { state: 'attached' });
       const r = await p.evaluate(() => ({
         titular: document.getElementById('monthHeadline').textContent,
         historial: document.getElementById('historyMonth').value,
@@ -440,7 +440,7 @@ prueba(
 prueba('duplicar un movimiento del banco crea una copia manual que sí se concilia', async () => {
   const { pagina: p, contexto } = await nuevaPagina();
   await p.goto(BASE);
-  await p.waitForSelector('#vistaPanel .patrimonio-neto');
+  await p.waitForSelector('#vistaPanel .patrimonio-neto', { state: 'attached' });
   await tab(p, 'Ahorro');
   await p.click('#accFormToggle');
   await p.fill('#accName', 'Ahorros');
@@ -509,7 +509,7 @@ prueba(
       JSON.stringify(datosMal),
     );
     await p.reload();
-    await p.waitForSelector('#vistaPanel .patrimonio-neto');
+    await p.waitForSelector('#vistaPanel .patrimonio-neto', { state: 'attached' });
     for (const t of ['Inicio', 'Movs', 'Tarjetas', 'Ahorro', 'Análisis', 'Más']) {
       await tab(p, t);
       await p.evaluate(() => document.querySelectorAll('details').forEach((d) => (d.open = true)));
@@ -538,7 +538,7 @@ prueba('modo discreto oculta toda cifra de dinero y el bloqueo con PIN es opaco'
     JSON.stringify(d),
   );
   await p.reload();
-  await p.waitForSelector('#vistaPanel .patrimonio-neto');
+  await p.waitForSelector('#vistaPanel .patrimonio-neto', { state: 'attached' });
   for (const t of ['Inicio', 'Movs', 'Tarjetas', 'Ahorro', 'Análisis', 'Más']) {
     await tab(p, t);
     const fugas = await p.evaluate(() => {
@@ -574,7 +574,7 @@ prueba('modo discreto oculta toda cifra de dinero y el bloqueo con PIN es opaco'
 prueba('traslado entre cuentas, abono a una deuda y buscador del historial', async () => {
   const { pagina: p, contexto } = await nuevaPagina();
   await p.goto(BASE);
-  await p.waitForSelector('#vistaPanel .patrimonio-neto');
+  await p.waitForSelector('#vistaPanel .patrimonio-neto', { state: 'attached' });
   await tab(p, 'Ahorro');
   for (const [nombre, tipo, saldo] of [
     ['Ahorros', 'Ahorros', '1000000'],
@@ -631,7 +631,7 @@ prueba('traslado entre cuentas, abono a una deuda y buscador del historial', asy
   assert.equal(await p.textContent('#sumExpense'), '\u2212$20.000', 'solo el interés es gasto');
   assert.equal(await p.textContent('#headerTotalBalance'), '$700.000');
   assert.ok(
-    (await p.textContent('#vistaHoy')).includes('Próximos pagos') === false,
+    (await p.textContent('#vistaProximos')).includes('Próximos pagos') === false,
     'la cuota del mes ya se abonó',
   );
 
@@ -714,7 +714,7 @@ prueba(
     assert.match(await p.textContent('#historyList'), /Etiquetas: viaje/);
     await filtro.selectOption('');
     await tab(p, 'Análisis');
-    const libres = p.locator('#vistaAnalisis .card', { hasText: 'Por etiquetas adicionales' });
+    const libres = p.locator('#vistaAnalisis .card', { hasText: 'Por etiqueta' });
     await libres.waitFor();
     assert.match(await libres.textContent(), /viaje/);
     assert.match(await libres.textContent(), /1 pago/);
@@ -729,7 +729,7 @@ prueba('Inicio avisa del flujo de caja; Análisis muestra alertas y "Descartar" 
   await sembrar(p, datosConNovedades());
 
   await tab(p, 'Inicio');
-  const aviso = p.locator('#vistaHoy .card.proyeccion .chip');
+  const aviso = p.locator('#vistaPanel .card.flujo-caja .chip');
   assert.ok(await aviso.isVisible(), 'aviso del flujo de caja en Inicio');
   assert.match(await aviso.textContent(), /quedarías en|punto más bajo/);
 
@@ -816,7 +816,7 @@ prueba('escalera de CDT calcula; reglas aprendidas busca; resumen del mes cierra
       (x) => x.textContent === 'Comercio → categoría (1)',
     ),
   );
-  assert.equal(await reglas.locator('input[aria-label="Comercio"]').inputValue(), 'RAPPI');
+  assert.equal(await reglas.locator('input[aria-label^="Comercio de la regla"]').inputValue(), 'RAPPI');
   await reglas.getByPlaceholder('Buscar comercio, categoría o patrón').fill('no existe');
   await p.waitForFunction(() =>
     document.querySelector('#vistaAjustes').textContent.includes('Ninguna regla coincide'),
@@ -845,8 +845,8 @@ prueba('modo discreto oculta las cifras de las tarjetas nuevas', async () => {
   assert.ok(await p.evaluate(() => document.body.classList.contains('discreto')));
 
   await tab(p, 'Inicio');
-  assert.ok(await p.locator('#vistaHoy .card.proyeccion').isVisible());
-  assert.deepEqual(await cifrasVisibles(p, '#vistaHoy .card.proyeccion'), [], 'flujo de caja');
+  assert.ok(await p.locator('#vistaPanel .card.flujo-caja').isVisible());
+  assert.deepEqual(await cifrasVisibles(p, '#vistaPanel .card.flujo-caja'), [], 'flujo de caja');
 
   await tab(p, 'Análisis');
   await p.locator('#vistaAnalisis .card.alertas').waitFor();
