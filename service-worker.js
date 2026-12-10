@@ -38,6 +38,7 @@ const APP_SHELL = [
   './js/services/conciliacion.js',
   './js/services/deduplicacion.js',
   './js/services/exportacion.js',
+  './js/services/bancosExtracto.js',
   './js/services/importarCsv.js',
   './js/services/importarXlsx.js',
   './js/services/ingesta.js',

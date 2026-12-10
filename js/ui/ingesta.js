@@ -960,6 +960,9 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
         return;
       }
       const { nuevos, duplicados, omitidas, filas } = analisisActual;
+      const bancosDetectados = [
+        ...new Set(analisisActual.archivos.flatMap((a) => (a.banco ? [a.banco.nombre] : []))),
+      ].join(', ');
       const contarSeleccionadas = () => filas.filter((f) => f.seleccionada !== false).length;
       const botonImportar = h(
         'button',
@@ -997,7 +1000,7 @@ export function crearIngestaUI(ctx, recursos, opciones = {}) {
         h(
           'div',
           { class: 'csv-resumen' },
-          `${pl(archivosCargados.length, 'archivo', 'archivos')} · ${pl(nuevos, 'nuevo', 'nuevos')}, ${duplicados} ya existían${omitidas ? `, ${pl(omitidas, 'fila omitida', 'filas omitidas')}` : ''}.`,
+          `${pl(archivosCargados.length, 'archivo', 'archivos')} · ${pl(nuevos, 'nuevo', 'nuevos')}, ${duplicados} ya existían${omitidas ? `, ${pl(omitidas, 'fila omitida', 'filas omitidas')}` : ''}.${bancosDetectados ? ` Detectado: ${bancosDetectados}.` : ''}`,
         ),
         filas.length
           ? h(

@@ -50,6 +50,7 @@ test('encabezados acentuados y compuestos, alias y columnas ausentes', () => {
       tipo: -1,
       categoria: -1,
       nota: -1,
+      cuotas: -1,
     },
   );
   for (const texto of ['Descripción;Importe', 'Fecha;Detalle', '', 'sólo metadatos']) {
