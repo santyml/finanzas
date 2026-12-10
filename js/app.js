@@ -10,7 +10,7 @@ import { saldoMeta, planesMetas, textoPlan } from './domain/patrimonio.js';
 import { proyeccionCdt } from './domain/deudas.js';
 import { diaBogota, plural } from './domain/fechas.js';
 import { sincronizarCiclos } from './domain/tarjetas.js';
-import { quitarDiferidasDe, sincronizarDiferidas } from './domain/causacion.js';
+import { quitarDiferidasDe, sincronizarDiferidas, cubrirInteresesEstimados } from './domain/causacion.js';
 import { cargar, guardar as guardarDb } from './db.js';
 import { migrar } from './services/migraciones.js';
 import { exportable, cifrar, descifrar, estaCifrado, prepararRestauracion } from './services/backup.js';
@@ -89,6 +89,8 @@ import { parsearEtiquetas, textoEtiquetas, tieneEtiqueta, etiquetasDisponibles, 
     if(bloqueoGuardado) throw new Error(bloqueoGuardado);
     // Un pago puede llegar por el banco, por revisión o a mano: el estado de los ciclos se recalcula siempre.
     sincronizarCiclos(data);
+    // El interés real del banco reemplaza a los estimados de ese corte (ver causacion.js).
+    cubrirInteresesEstimados(data);
     await guardarDb(data);
   }
 

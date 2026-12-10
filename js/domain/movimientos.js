@@ -46,7 +46,8 @@ export function categoriaDe(t) {
 }
 
 export function cuenta(t) {
-  return !ESTADOS_QUE_NO_CUENTAN.has(t.estado);
+  // Un interés estimado que ya cubrió el cobro real del banco (`cubiertoPor`) no se suma dos veces.
+  return !ESTADOS_QUE_NO_CUENTAN.has(t.estado) && !t.cubiertoPor;
 }
 
 /** Efecto firmado del movimiento sobre una cuenta. */

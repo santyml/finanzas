@@ -16,7 +16,7 @@
  */
 
 import { aEntero } from './money.js';
-import { diaBogota, diaDelMes, sumarMeses } from './fechas.js';
+import { diaBogota, diaDelMes, sumarMeses, diasEntre } from './fechas.js';
 import { amortizacionDiferida } from './tarjetas.js';
 
 /** Fecha del primer corte en o después de `fechaCompra` (`AAAA-MM-DD`). */
@@ -172,6 +172,7 @@ export function aplicarCausacion(datos, propuestas) {
     if (nuevas > antes) cuotas += nuevas - antes;
     compra.cuotasCausadas = Math.max(antes, nuevas);
   }
+  cubrirInteresesEstimados(datos);
   return { intereses, cuotas };
 }
 
@@ -233,4 +234,39 @@ export function sincronizarDiferidas(datos, mov) {
     cambiadas++;
   }
   return cambiadas;
+}
+
+/** Días alrededor del corte en que un interés real (correo, extracto) cubre a los estimados. */
+const VENTANA_INTERES_REAL = 7;
+
+/**
+ * Cuando llega el interés que cobró el banco, los intereses estimados por la causación de esa
+ * tarjeta y ese corte quedan cubiertos (`cubiertoPor`) y dejan de sumar: el cobro real ya incluye
+ * todas las compras diferidas. Si el interés real se descarta o se borra, vuelven a contar.
+ * Idempotente; muta `datos`. @returns {number} cuántos estimados cambiaron
+ */
+export function cubrirInteresesEstimados(datos) {
+  const tx = datos.transactions || [];
+  const reales = tx.filter(
+    (t) =>
+      t.type === 'interes' &&
+      t.origen !== 'causacion' &&
+      t.tarjetaId &&
+      !['descartado', 'pendiente_revision'].includes(t.estado),
+  );
+  let cambios = 0;
+  for (const t of tx) {
+    if (t.origen !== 'causacion' || t.type !== 'interes') continue;
+    const real = reales.find(
+      (r) =>
+        r.tarjetaId === t.tarjetaId &&
+        Math.abs(diasEntre(String(r.date).slice(0, 10), String(t.date).slice(0, 10))) <= VENTANA_INTERES_REAL,
+    );
+    const nuevo = real?.id ?? null;
+    if ((t.cubiertoPor ?? null) === nuevo) continue;
+    if (nuevo) t.cubiertoPor = nuevo;
+    else delete t.cubiertoPor;
+    cambios++;
+  }
+  return cambios;
 }

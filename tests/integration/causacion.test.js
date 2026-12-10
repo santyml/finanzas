@@ -359,3 +359,35 @@ test('corte el día 31: en febrero se factura el 28 y el pago esperado lo sigue'
     saldoTarjeta(t31, datos.transactions),
   );
 });
+
+test('el interés real del banco reemplaza a los estimados del mismo corte, sin sumarse', async () => {
+  const { cubrirInteresesEstimados } = await import('../../js/domain/causacion.js');
+  const { saldoTarjeta } = await import('../../js/domain/tarjetas.js');
+  const tarjeta = { id: 'visa', saldoInicial: 0 };
+  const estimado = (id, monto) => ({
+    id,
+    type: 'interes',
+    amount: monto,
+    date: '2026-11-25',
+    tarjetaId: 'visa',
+    origen: 'causacion',
+    estado: 'confirmado',
+    causacionId: `diferida:${id}:1`,
+  });
+  const real = {
+    id: 'r',
+    type: 'interes',
+    amount: 61000,
+    date: '2026-11-25',
+    tarjetaId: 'visa',
+    origen: 'importacion',
+    estado: 'confirmado',
+  };
+  const datos = { transactions: [estimado('e1', 30000), estimado('e2', 28000), real] };
+  cubrirInteresesEstimados(datos);
+  assert.equal(saldoTarjeta(tarjeta, datos.transactions), 61000, 'solo el cobro real');
+  // Si el cobro real se descarta, los estimados vuelven a contar.
+  real.estado = 'descartado';
+  cubrirInteresesEstimados(datos);
+  assert.equal(saldoTarjeta(tarjeta, datos.transactions), 58000);
+});
