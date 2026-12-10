@@ -410,13 +410,17 @@ export function eventosProyeccion(datos, hoy, fin) {
       if (falta <= 0) continue;
       restantes--;
       const pago = d.origen === 'prestamo' ? falta : Math.min(falta, pendiente);
+      // La cuota de este mes que ya venció sin pagarse sigue por pagar: va hoy (como un fijo).
+      const fecha = diaDelMes(mes, Number(d.diaPago) || 31);
+      const vencida = fecha < hoy;
       agregar({
-        fecha: diaDelMes(mes, Number(d.diaPago) || 31),
+        fecha: vencida ? hoy : fecha,
         tipo: 'deuda',
         titulo: d.nombre,
         monto: pago,
         entra: false,
         detalle: mes === mesActual ? 'cuota de este mes' : 'cuota mensual',
+        ...(vencida && { vencio: fecha }),
         ...(!Number(d.diaPago) && { sinFecha: true }),
       });
       pendiente -= pago;

@@ -1229,3 +1229,27 @@ test('otras deudas: el mínimo no pasa de lo que falta (carga de deuda y simulad
   assert.equal(d.saldo, 100000);
   assert.equal(d.cuota, 100000);
 });
+
+test('próximos pagos: la cuota de este mes de un préstamo, vencida y sin pagar, sigue por pagar', async () => {
+  const { eventosProyeccion } = await import('../../js/domain/proyeccion.js');
+  const datos = {
+    accounts: [{ id: 'a', initialBalance: 0 }],
+    tarjetas: [],
+    transactions: [],
+    prestamos: [
+      {
+        id: 'm',
+        nombre: 'Moto',
+        montoInicial: 1000000,
+        plazoMeses: 2,
+        tasaMV: 0,
+        cuotasPagadas: 0,
+        diaPago: 5,
+      },
+    ],
+  };
+  const ev = eventosProyeccion(datos, '2026-12-10', '2027-02-08').filter((e) => e.titulo === 'Moto');
+  assert.equal(ev.length, 2);
+  assert.equal(ev[0].fecha, '2026-12-10');
+  assert.equal(ev[0].vencio, '2026-12-05');
+});
